@@ -75,6 +75,7 @@ CGColorSpaceRef   :: distinct rawptr
 
 CG_IMAGE_ALPHA_LAST :: u32(3) // kCGImageAlphaLast: RGBA, not premultiplied; default byte order
 
+CG_INTERPOLATION_NONE :: i32(1)
 CG_INTERPOLATION_HIGH :: i32(3)
 
 foreign import imageio "system:ImageIO.framework"
@@ -212,10 +213,10 @@ cg_image_rgba :: proc "contextless" (w, h: int, pixels: []u8) -> CGImageRef {
 
 // CGContextDrawImage draws bottom-up, so the image is flipped back inside the rect.
 @(private)
-_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64) {
+_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
 	ctx := CGContextRef(p.native)
 	CGContextSaveGState(ctx)
-	CGContextSetInterpolationQuality(ctx, CG_INTERPOLATION_HIGH)
+	CGContextSetInterpolationQuality(ctx, smooth ? CG_INTERPOLATION_HIGH : CG_INTERPOLATION_NONE)
 	CGContextTranslateCTM(ctx, NS.Float(x), NS.Float(y + h))
 	CGContextScaleCTM(ctx, 1, -1)
 	CGContextDrawImage(ctx, cg_rect(0, 0, w, h), CGImageRef(b.native))
@@ -559,12 +560,13 @@ _clip_pop :: proc(p: ^Painter) {
 	CGContextRestoreGState(CGContextRef(p.native))
 }
 
-// A turned CTM in the gstate, like the clips.
+// A turned (and scaled) CTM in the gstate, like the clips.
 @(private)
-_transform_push :: proc(p: ^Painter, cx, cy, angle: f64) {
+_transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 1) {
 	ctx := CGContextRef(p.native)
 	CGContextSaveGState(ctx)
 	CGContextTranslateCTM(ctx, NS.Float(cx), NS.Float(cy))
+	if sx != 1 || sy != 1 do CGContextScaleCTM(ctx, NS.Float(sx), NS.Float(sy))
 	CGContextRotateCTM(ctx, NS.Float(angle))
 	CGContextTranslateCTM(ctx, NS.Float(-cx), NS.Float(-cy))
 }

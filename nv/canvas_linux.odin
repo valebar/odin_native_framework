@@ -396,13 +396,14 @@ _clip_pop :: proc(p: ^Painter) {
 	cairo_restore((^cairo_t)(p.native))
 }
 
-// A turned matrix in the gstate (nanovg's state), like the clips.
+// A turned (and scaled) matrix in the gstate (nanovg's state), like the clips.
 @(private)
-_transform_push :: proc(p: ^Painter, cx, cy, angle: f64) {
-	if vg := gl_of(p); vg != nil { gl_transform_push(vg, cx, cy, angle); return }
+_transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 1) {
+	if vg := gl_of(p); vg != nil { gl_transform_push(vg, cx, cy, angle, sx, sy); return }
 	cr := (^cairo_t)(p.native)
 	cairo_save(cr)
 	cairo_translate(cr, cx, cy)
+	if sx != 1 || sy != 1 do cairo_scale(cr, sx, sy)
 	cairo_rotate(cr, angle)
 	cairo_translate(cr, -cx, -cy)
 }

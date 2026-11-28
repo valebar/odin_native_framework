@@ -161,14 +161,14 @@ test_transforms_nest_with_clips :: proc(t: ^testing.T) {
 			transform_push(p, 50, 25, 1)
 			clip_pop(p) // the transform is inside
 			transform_pop(p)
-			transform_push(p, 1, 2, 0.5)
+			transform_push(p, 1, 2, 0.5, -1)
 			clip_push(p, 1, 1, 2, 2) // both left pushed
 		}})
 		return view((^^Canvas_Handle)(user)^)
 	}})
 	mock_log_clear()
 	canvas_draw_notify(h, nil, 100, 50)
-	expect_log(t, "clip_push 0 0 100 50", "transform_push 50 25 1", "transform_pop", "transform_push 1 2 0.5", "clip_push 1 1 2 2",
+	expect_log(t, "clip_push 0 0 100 50", "transform_push 50 25 1", "transform_pop", "transform_push 1 2 0.5 -1 1", "clip_push 1 1 2 2",
 		"clip_pop", "transform_pop", "clip_pop")
 }
 

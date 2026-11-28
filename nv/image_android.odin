@@ -53,15 +53,18 @@ _bitmap_free :: proc(b: ^Bitmap) {
 	jni_delete_global_ref(g_android.env, jobject(b.native))
 }
 
-// The canvas is already scaled to dp. The fill Paint filters the bitmap when scaling; it is made
-// opaque first, since its alpha would fade the image. The destination is the canvas's one RectF.
+// The canvas is already scaled to dp. The fill Paint filters the bitmap when scaling (not while
+// drawing a nearest one); it is made opaque first, since its alpha would fade the image. The
+// destination is the canvas's one RectF.
 @(private)
-_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64) {
+_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
 	env := g_android.env
 	pt := paint(p, {0, 0, 0, 1})
 	dst := (^Android_Canvas)(p.h.extra).rect
 	rect_f_set(env, dst, f32(x), f32(y), f32(x + w), f32(y + h))
+	if !smooth do paint_set_filter_bitmap(env, pt, false)
 	canvas_draw_bitmap(env, jobject(p.native), jobject(b.native), nil, dst, pt)
+	if !smooth do paint_set_filter_bitmap(env, pt, true)
 }
 
 @(private)

@@ -606,10 +606,11 @@ const imports = {
 		cur.ctx.restore(); // colours, width and font go back to what clip_push saw
 		cur.fill = cur.stroke = cur.font = cur.lw = undefined;
 	},
-	js_transform_push: (cx, cy, angle) => {
+	js_transform_push: (cx, cy, angle, sx, sy) => {
 		const ctx = cur.ctx;
 		ctx.save(); // popped like a clip
 		ctx.translate(cx, cy);
+		if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
 		ctx.rotate(angle);
 		ctx.translate(-cx, -cy);
 	},
@@ -635,11 +636,14 @@ const imports = {
 		return cur.ctx.measureText(S(p, n)).width;
 	},
 	js_text_height: (size, weight, italic, font) => textFont(cur.ctx, size, weight, italic, font).height,
-	js_draw_image: (id, x, y, w, h) => {
+	js_draw_image: (id, x, y, w, h, smooth) => {
 		const b = bitmaps[id];
 		if (!b || !b.image) return; // still decoding: every canvas redraws once it is done
-		cur.ctx.imageSmoothingQuality = "high";
-		cur.ctx.drawImage(b.image, x, y, w, h);
+		const ctx = cur.ctx;
+		ctx.imageSmoothingEnabled = !!smooth;
+		ctx.imageSmoothingQuality = "high";
+		ctx.drawImage(b.image, x, y, w, h);
+		ctx.imageSmoothingEnabled = true;
 	},
 
 	js_bitmap: (p, n) => bitmapCreate(mem.loadBytes(p, n).slice()),

@@ -87,8 +87,8 @@ web_text_font :: proc(style: Text_Style) -> (weight: i32, italic: b32, font: i32
 }
 
 @(private)
-_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64) {
-	js_draw_image(i32(uintptr(b.native)), x, y, w, h)
+_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
+	js_draw_image(i32(uintptr(b.native)), x, y, w, h, b32(smooth))
 }
 
 // nv.js reads the points through a fresh view of wasm memory.
@@ -112,10 +112,10 @@ _clip_pop :: proc(p: ^Painter) {
 	js_clip_pop()
 }
 
-// ctx.save + the turn; popped by the same restore as a clip.
+// ctx.save + the turn and scale; popped by the same restore as a clip.
 @(private)
-_transform_push :: proc(p: ^Painter, cx, cy, angle: f64) {
-	js_transform_push(cx, cy, angle)
+_transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 1) {
+	js_transform_push(cx, cy, angle, sx, sy)
 }
 
 @(private)
