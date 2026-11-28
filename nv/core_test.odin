@@ -110,6 +110,33 @@ test_font_reference_counts :: proc(t: ^testing.T) {
 		"nav_release B", "on_pop B", "release label x", "font_free Tuffy", "release label B")
 }
 
+// http_get answers with the status and the body of any status; an image is decoded from a 2xx
+// answer only.
+@(test)
+test_http_get_status :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root := Mock_Page{name = "Root"}
+	mock_launch(&root)
+	Got :: struct { status, body, calls: int, no_image: bool }
+	got: Got
+	callback_enter()
+	http_get({url = "a", user_agent = "ua", timeout_ms = 30_000, user = &got, on_done = proc(user: rawptr, status: int, data: []u8) {
+		g := (^Got)(user)
+		g.status, g.body = status, len(data)
+		g.calls += 1
+	}})
+	bitmap_fetch("b", proc(user: rawptr, b: ^Bitmap) { (^Got)(user).no_image = b == nil }, &got)
+	testing.expect_value(t, mock.fetches[0].user_agent, "ua")
+	testing.expect_value(t, mock.fetches[0].timeout_ms, 30_000)
+	callback_exit()
+	mock_fetch_finish(0, transmute([]u8)string("gone"), 404)
+	testing.expect(t, got.status == 404 && got.body == 4 && got.calls == 1)
+	mock_fetch_finish(1, {8, 8}, 503) // no decode
+	testing.expect(t, got.no_image)
+	expect_log(t, "fetch_start a", "fetch_start b")
+}
+
 // A download that lost the race to image_set_bitmap is dropped, and so is one that lands after its
 // image's page is gone.
 @(test)

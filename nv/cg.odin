@@ -223,18 +223,43 @@ _draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64) {
 }
 
 // Downloads: runs on the worker thread (fetch_darwin.odin), which has no autorelease pool of its
-// own; allocates on the heap only.
+// own; allocates on the heap only. NSURLConnection's synchronous send, on that thread: the body
+// (an error status's too) and the NSHTTPURLResponse's status; a response that isn't HTTP's (a
+// file: URL) counts as 200.
 @(private)
-_http_get :: proc(url: string) -> []u8 {
+_http_get :: proc(f: ^Fetch) {
 	NS.scoped_autoreleasepool()
-	ns_url := send(^NS.URL, NS.URL, "URLWithString:", ns_string(url))
-	if ns_url == nil do return nil
-	data := send(^NS.Data, NS.Data, "dataWithContentsOfURL:", ns_url)
-	if data == nil do return nil
+	ns_url := send(^NS.URL, NS.URL, "URLWithString:", ns_string(f.url))
+	if ns_url == nil do return
+	timeout := NS.TimeInterval(f.timeout_ms > 0 ? f64(f.timeout_ms) / 1000 : 60)
+	req := send(^NS.Object, objc_class_object("NSMutableURLRequest"), "requestWithURL:cachePolicy:timeoutInterval:", ns_url, NS.UInteger(0), timeout)
+	if f.user_agent != "" do send(nil, req, "setValue:forHTTPHeaderField:", ns_string(f.user_agent), ns_string("User-Agent"))
+	response: ^NS.Object
+	err: ^NS.Object
+	data := send(^NS.Data, objc_class_object("NSURLConnection"), "sendSynchronousRequest:returningResponse:error:", req, &response, &err)
+	if response == nil do return
+	f.status = 200
+	if send(NS.BOOL, response, "isKindOfClass:", objc_class_object("NSHTTPURLResponse")) do f.status = int(send(NS.Integer, response, "statusCode"))
+	if data == nil do return
 	n := int(send(NS.UInteger, data, "length"))
-	out := make([]u8, n, nv_heap())
-	send(nil, data, "getBytes:length:", raw_data(out), NS.UInteger(n))
-	return out
+	f.data = make([]u8, n, nv_heap())
+	send(nil, data, "getBytes:length:", raw_data(f.data), NS.UInteger(n))
+}
+
+// NSWorkspace's openURL: / UIApplication's openURL:options:completionHandler: (asynchronous: true
+// once handed over).
+@(private)
+_open_url :: proc(url: string) -> bool {
+	ns_url := send(^NS.URL, NS.URL, "URLWithString:", ns_string(url))
+	if ns_url == nil do return false
+	when IS_IOS {
+		app := send(^NS.Object, objc_class_object("UIApplication"), "sharedApplication")
+		send(nil, app, "openURL:options:completionHandler:", ns_url, NS.Dictionary.dictionary(), rawptr(nil))
+		return true
+	} else {
+		ws := send(^NS.Object, objc_class_object("NSWorkspace"), "sharedWorkspace")
+		return bool(send(NS.BOOL, ws, "openURL:", ns_url))
+	}
 }
 
 @(private)
@@ -531,5 +556,20 @@ _clip_push :: proc(p: ^Painter, x, y, w, h: f64) {
 
 @(private)
 _clip_pop :: proc(p: ^Painter) {
+	CGContextRestoreGState(CGContextRef(p.native))
+}
+
+// A turned CTM in the gstate, like the clips.
+@(private)
+_transform_push :: proc(p: ^Painter, cx, cy, angle: f64) {
+	ctx := CGContextRef(p.native)
+	CGContextSaveGState(ctx)
+	CGContextTranslateCTM(ctx, NS.Float(cx), NS.Float(cy))
+	CGContextRotateCTM(ctx, NS.Float(angle))
+	CGContextTranslateCTM(ctx, NS.Float(-cx), NS.Float(-cy))
+}
+
+@(private)
+_transform_pop :: proc(p: ^Painter) {
 	CGContextRestoreGState(CGContextRef(p.native))
 }

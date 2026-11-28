@@ -4,10 +4,12 @@ package nv
 
 // iOS canvas backend: a UIView subclass, NVCanvasView, registered at runtime. It draws in
 // drawRect: through cg.odin and reports a single touch: the first one down (with on_scale the view
-// takes several, and a UIPinchGestureRecognizer reports the pinch, leaving the touches to the view).
+// takes several, and a UIPinchGestureRecognizer with a UIRotationGestureRecognizer beside it, both
+// at once through canvas_pinch_part, report the pinch, leaving the touches to the view).
 // There is no wheel: on_scroll is never called, and a list drags through on_pointer.
 
 import "base:intrinsics"
+import "core:math"
 import NS "core:sys/darwin/Foundation"
 
 @(private) canvas_class: NS.Class
@@ -22,7 +24,9 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 		{"touchesEnded:withEvent:", auto_cast canvas_touches_ended, "v@:@@"},
 		{"touchesCancelled:withEvent:", auto_cast canvas_touches_ended, "v@:@@"},
 		{"nvPinch:", auto_cast canvas_pinch, "v@:@"},
-	})
+		{"nvRotate:", auto_cast canvas_rotation, "v@:@"},
+		{"gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:", auto_cast canvas_simultaneous, "B@:@@"},
+	}, {"UIGestureRecognizerDelegate"})
 	obj := objc_alloc_with_handle(cls, h)
 	view := objc_own(send(^UI_View, (^UI_View)(obj), "initWithFrame:", NS.Rect{}))
 	send(nil, view, "setContentMode:", UI_VIEW_CONTENT_MODE_REDRAW) // redraw on resize instead of stretching
@@ -40,8 +44,15 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 		pinch := send(^NS.Object, objc_class_object("UIPinchGestureRecognizer"), "alloc")
 		pinch = send(^NS.Object, pinch, "initWithTarget:action:", (^NS.Object)(view), intrinsics.objc_find_selector("nvPinch:"))
 		send(nil, pinch, "setCancelsTouchesInView:", NS.BOOL(false))
+		send(nil, pinch, "setDelegate:", view)
 		send(nil, view, "addGestureRecognizer:", pinch)
 		pinch->release() // the view owns it
+		turn := send(^NS.Object, objc_class_object("UIRotationGestureRecognizer"), "alloc")
+		turn = send(^NS.Object, turn, "initWithTarget:action:", (^NS.Object)(view), intrinsics.objc_find_selector("nvRotate:"))
+		send(nil, turn, "setCancelsTouchesInView:", NS.BOOL(false))
+		send(nil, turn, "setDelegate:", view)
+		send(nil, view, "addGestureRecognizer:", turn)
+		turn->release()
 	}
 }
 
@@ -132,13 +143,42 @@ canvas_pinch :: proc "c" (self: NS.id, _: NS.SEL, rec: NS.id) {
 	switch state {
 	case 1:
 		h.scale_from = {span, 0}
-		canvas_scale_notify(h, .Down, 1, 1, f64(p.x), f64(p.y))
+		canvas_pinch_part(h, PINCH_ZOOM, .Down, f64(p.x), f64(p.y))
 	case 2:
-		v := h.scale_from.x > 0 && span > 0 ? span / h.scale_from.x : 1
-		canvas_scale_notify(h, .Move, scale, v, f64(p.x), f64(p.y))
+		h.pinch.scale = scale
+		h.pinch.vscale = h.scale_from.x > 0 && span > 0 ? span / h.scale_from.x : 1
+		canvas_pinch_part(h, PINCH_ZOOM, .Move, f64(p.x), f64(p.y))
 	case 3, 4, 5:
-		canvas_scale_notify(h, .Up, scale, 1, f64(p.x), f64(p.y))
+		h.pinch.scale = scale
+		canvas_pinch_part(h, PINCH_ZOOM, .Up, f64(p.x), f64(p.y))
 	}
+}
+
+// UIRotationGestureRecognizer: radians since it began, clockwise positive.
+@(private)
+canvas_rotation :: proc "c" (self: NS.id, _: NS.SEL, rec: NS.id) {
+	h := objc_handle(self, Canvas_Handle)
+	context = h.ctx
+	r := (^NS.Object)(rec)
+	state := send(NS.Integer, r, "state")
+	p := send(NS.Point, r, "locationInView:", self)
+	turn := f64(send(NS.Float, r, "rotation")) * 180 / math.PI
+	switch state {
+	case 1:
+		canvas_pinch_part(h, PINCH_ROTATE, .Down, f64(p.x), f64(p.y))
+		h.pinch.turn_from = h.pinch.rotation - turn
+	case 2:
+		h.pinch.rotation = h.pinch.turn_from + turn
+		canvas_pinch_part(h, PINCH_ROTATE, .Move, f64(p.x), f64(p.y))
+	case 3, 4, 5:
+		canvas_pinch_part(h, PINCH_ROTATE, .Up, f64(p.x), f64(p.y))
+	}
+}
+
+// The pinch and the rotation run together.
+@(private)
+canvas_simultaneous :: proc "c" (self: NS.id, _: NS.SEL, a, b: NS.id) -> NS.BOOL {
+	return true
 }
 
 @(private) canvas_touches_began :: proc "c" (self: NS.id, _: NS.SEL, t: NS.id, _: NS.id) { canvas_touch(self, t, .Down) }

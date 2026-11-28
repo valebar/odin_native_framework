@@ -206,15 +206,16 @@ jni_canvas_on_touch :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, action:
 	canvas_pointer_notify(h, kind, f64(x) / d, f64(y) / d, canvas_mods(meta))
 }
 
-// ScaleGestureDetector: phase 0 begin, 1 scale, 2 end; the scales since the begin, the focus in px.
+// ScaleGestureDetector: phase 0 begin, 1 scale, 2 end; the scales and the turn (degrees) since the
+// begin, the focus in px.
 @(export, link_name="Java_nv_NvCanvasView_nativeOnScale")
-jni_canvas_on_scale :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, phase: jint, scale, vscale, fx, fy: f32) {
+jni_canvas_on_scale :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, phase: jint, scale, vscale, fx, fy, rotation: f32) {
 	h := (^Canvas_Handle)(uintptr(handle))
 	context = h.ctx
 	g_android.env = env
 	kind := phase == 0 ? Pointer.Down : (phase == 1 ? Pointer.Move : Pointer.Up)
 	d := android_density()
-	canvas_scale_notify(h, kind, f64(scale), f64(vscale), f64(fx) / d, f64(fy) / d)
+	canvas_scale_notify(h, kind, f64(scale), f64(vscale), f64(fx) / d, f64(fy) / d, rotation = f64(rotation))
 }
 
 // A mouse wheel (MotionEvent.ACTION_SCROLL): AXIS_VSCROLL is positive towards the top, AXIS_HSCROLL
@@ -289,5 +290,21 @@ _clip_push :: proc(p: ^Painter, x, y, w, h: f64) {
 
 @(private)
 _clip_pop :: proc(p: ^Painter) {
+	canvas_restore(g_android.env, jobject(p.native))
+}
+
+// Canvas.save + rotate about the point (degrees) / restore, like the clips.
+@(private)
+_transform_push :: proc(p: ^Painter, cx, cy, angle: f64) {
+	env := g_android.env
+	cv := jobject(p.native)
+	canvas_save(env, cv)
+	canvas_translate(env, cv, f32(cx), f32(cy))
+	canvas_rotate(env, cv, f32(angle * 180 / math.PI))
+	canvas_translate(env, cv, f32(-cx), f32(-cy))
+}
+
+@(private)
+_transform_pop :: proc(p: ^Painter) {
 	canvas_restore(g_android.env, jobject(p.native))
 }

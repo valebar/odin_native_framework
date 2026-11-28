@@ -9,12 +9,13 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 
-// Custom-drawn view; onDraw, touches, two fingers' pinch and the mouse wheel go to Odin. `handle`
-// is a ^Canvas_Handle.
+// Custom-drawn view; onDraw, touches, two fingers' pinch (with their turn) and the mouse wheel go to
+// Odin. `handle` is a ^Canvas_Handle.
 public final class NvCanvasView extends View {
     private final long handle;
     private final ScaleGestureDetector pinch;
     private float span0, spanY0; // the pinch's spans when it began
+    private double angle = Double.NaN, lastAngle, turn; // the first two pointers' angle; the pinch's turn (degrees)
 
     public NvCanvasView(Context context, long handle) {
         super(context);
@@ -23,17 +24,19 @@ public final class NvCanvasView extends View {
             @Override public boolean onScaleBegin(ScaleGestureDetector d) {
                 span0 = d.getCurrentSpan();
                 spanY0 = d.getCurrentSpanY();
-                nativeOnScale(NvCanvasView.this.handle, 0, 1, 1, d.getFocusX(), d.getFocusY());
+                lastAngle = angle;
+                turn = 0;
+                nativeOnScale(NvCanvasView.this.handle, 0, 1, 1, d.getFocusX(), d.getFocusY(), 0);
                 return true;
             }
             @Override public boolean onScale(ScaleGestureDetector d) {
                 nativeOnScale(NvCanvasView.this.handle, 1, span0 > 0 ? d.getCurrentSpan() / span0 : 1,
-                        spanY0 > 0 ? d.getCurrentSpanY() / spanY0 : 1, d.getFocusX(), d.getFocusY());
+                        spanY0 > 0 ? d.getCurrentSpanY() / spanY0 : 1, d.getFocusX(), d.getFocusY(), (float) turned());
                 return true;
             }
             @Override public void onScaleEnd(ScaleGestureDetector d) {
                 nativeOnScale(NvCanvasView.this.handle, 2, span0 > 0 ? d.getCurrentSpan() / span0 : 1,
-                        spanY0 > 0 ? d.getCurrentSpanY() / spanY0 : 1, d.getFocusX(), d.getFocusY());
+                        spanY0 > 0 ? d.getCurrentSpanY() / spanY0 : 1, d.getFocusX(), d.getFocusY(), (float) turned());
             }
         });
         pinch.setQuickScaleEnabled(false); // a double tap stays the app's
@@ -43,6 +46,7 @@ public final class NvCanvasView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        angle = e.getPointerCount() >= 2 ? Math.atan2(e.getY(1) - e.getY(0), e.getX(1) - e.getX(0)) : Double.NaN;
         pinch.onTouchEvent(e);
         nativeOnTouch(handle, e.getActionMasked(), e.getX(), e.getY(), e.getMetaState());
         return true;
@@ -57,6 +61,19 @@ public final class NvCanvasView extends View {
             return true;
         }
         return super.onGenericMotionEvent(e);
+    }
+
+    // The turn since the pinch began, by the steps between events (clockwise on screen: y is down).
+    private double turned() {
+        if (Double.isNaN(angle)) return turn;
+        if (!Double.isNaN(lastAngle)) {
+            double d = angle - lastAngle;
+            while (d > Math.PI) d -= 2 * Math.PI;
+            while (d < -Math.PI) d += 2 * Math.PI;
+            turn += Math.toDegrees(d);
+        }
+        lastAngle = angle;
+        return turn;
     }
 
     private static final Path polyline = new Path(); // the UI thread's, reused
@@ -87,5 +104,5 @@ public final class NvCanvasView extends View {
     private static native void nativeOnDraw(long handle, Canvas c, int width, int height);
     private static native void nativeOnTouch(long handle, int action, float x, float y, int meta);
     private static native boolean nativeOnScroll(long handle, float h, float v, float x, float y, int meta);
-    private static native void nativeOnScale(long handle, int phase, float scale, float vscale, float fx, float fy);
+    private static native void nativeOnScale(long handle, int phase, float scale, float vscale, float fx, float fy, float rotation);
 }

@@ -111,3 +111,14 @@ _clip_push :: proc(p: ^Painter, x, y, w, h: f64) {
 _clip_pop :: proc(p: ^Painter) {
 	js_clip_pop()
 }
+
+// ctx.save + the turn; popped by the same restore as a clip.
+@(private)
+_transform_push :: proc(p: ^Painter, cx, cy, angle: f64) {
+	js_transform_push(cx, cy, angle)
+}
+
+@(private)
+_transform_pop :: proc(p: ^Painter) {
+	js_clip_pop()
+}

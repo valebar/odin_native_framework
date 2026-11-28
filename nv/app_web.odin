@@ -65,7 +65,15 @@ _asset_read :: proc(path: string, allocator := context.allocator) -> []u8 {
 
 // fetch() in nv.js; the bytes come back through nv_web_fetched. A cross-origin URL needs CORS
 // headers (Access-Control-Allow-Origin) to be readable, as for any fetch.
+// An image (bitmap_fetch) through an <img>, which needs no CORS headers; http_get's bytes through
+// fetch(), which does.
 @(private)
 _fetch_start :: proc(f: ^Fetch) {
-	js_fetch(f.url, f)
+	if f.on_done == nil do js_fetch_image(f.url, f)
+	else do js_fetch(f.url, f, i32(f.timeout_ms))
+}
+
+@(private)
+_open_url :: proc(url: string) -> bool {
+	return bool(js_open_url(url))
 }

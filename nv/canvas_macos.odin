@@ -4,8 +4,9 @@ package nv
 
 // macOS canvas backend: an NSView subclass, NVCanvasView, registered at runtime. It is flipped
 // (origin top-left), draws in drawRect: through cg.odin, and reports the left mouse button, the
-// scroll wheel / trackpad (scrollWheel:) and the trackpad's pinch (magnifyWithEvent:), each passed
-// on up the responder chain without its callback.
+// scroll wheel / trackpad (scrollWheel:) and the trackpad's pinch (magnifyWithEvent: and
+// rotateWithEvent:, one pinch through canvas_pinch_part), each passed on up the responder chain
+// without its callback.
 
 import NS "core:sys/darwin/Foundation"
 import AK "vendor:darwin/AppKit"
@@ -23,6 +24,7 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 		{"mouseUp:", auto_cast canvas_mouse_up, "v@:@"},
 		{"scrollWheel:", auto_cast canvas_scroll_wheel, "v@:@"},
 		{"magnifyWithEvent:", auto_cast canvas_magnify, "v@:@"},
+		{"rotateWithEvent:", auto_cast canvas_rotate, "v@:@"},
 	})
 	obj := objc_alloc_with_handle(cls, h)
 	view := objc_own(send(^AK.View, (^AK.View)(obj), "initWithFrame:", NS.Rect{{0, 0}, {400, 300}}))
@@ -112,25 +114,42 @@ canvas_scroll_wheel :: proc "c" (self: NS.id, _: NS.SEL, event: NS.id) {
 // the magnifications, as Flutter's macOS embedder does.
 @(private)
 canvas_magnify :: proc "c" (self: NS.id, _: NS.SEL, event: NS.id) {
+	canvas_gesture(self, event, PINCH_ZOOM)
+}
+
+// The trackpad's rotation: degrees, counterclockwise positive, added up.
+@(private)
+canvas_rotate :: proc "c" (self: NS.id, _: NS.SEL, event: NS.id) {
+	canvas_gesture(self, event, PINCH_ROTATE)
+}
+
+@(private)
+canvas_gesture :: proc "c" (self: NS.id, event: NS.id, part: u8) {
 	h := objc_handle(self, Canvas_Handle)
 	context = h.ctx
 	if h.canvas.on_scale == nil {
 		next := send(^NS.Object, (^NS.Object)(self), "nextResponder")
-		if next != nil do send(nil, next, "magnifyWithEvent:", event)
+		if next == nil do return
+		if part == PINCH_ZOOM do send(nil, next, "magnifyWithEvent:", event)
+		else do send(nil, next, "rotateWithEvent:", event)
 		return
 	}
 	e := (^NS.Object)(event)
 	phase := send(NS.UInteger, e, "phase")
-	mag := f64(send(NS.Float, e, "magnification"))
 	p := canvas_location(self, event)
 	mods := canvas_mods(event)
-	if phase & 1 != 0 {
-		h.scale_from = {1, 0}
-		canvas_scale_notify(h, .Down, 1, 1, f64(p.x), f64(p.y), mods)
+	if phase & 1 != 0 do canvas_pinch_part(h, part, .Down, f64(p.x), f64(p.y), mods)
+	if phase & (1 | 4) != 0 {
+		if part == PINCH_ZOOM {
+			mag := f64(send(NS.Float, e, "magnification"))
+			h.pinch.scale += mag
+			h.pinch.vscale = h.pinch.scale
+			if mag != 0 do canvas_pinch_part(h, part, .Move, f64(p.x), f64(p.y), mods)
+		} else {
+			turn := f64(send(f32, e, "rotation"))
+			h.pinch.rotation -= turn
+			if turn != 0 do canvas_pinch_part(h, part, .Move, f64(p.x), f64(p.y), mods)
+		}
 	}
-	if phase & (1 | 4) != 0 && mag != 0 {
-		h.scale_from.x += mag
-		canvas_scale_notify(h, .Move, h.scale_from.x, h.scale_from.x, f64(p.x), f64(p.y), mods)
-	}
-	if phase & (8 | 16) != 0 do canvas_scale_notify(h, .Up, h.scale_from.x, h.scale_from.x, f64(p.x), f64(p.y), mods)
+	if phase & (8 | 16) != 0 do canvas_pinch_part(h, part, .Up, f64(p.x), f64(p.y), mods)
 }

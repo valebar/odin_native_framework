@@ -49,13 +49,20 @@ canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
 	g_signal_connect(motion, "leave", rawptr(on_canvas_leave), h)
 	gtk_widget_add_controller(area, motion)
 
-	// Two fingers' or a touchpad's pinch.
+	// Two fingers' or a touchpad's pinch: the zoom and the rotation, grouped so both run, as one
+	// pinch (canvas_pinch_part).
 	if h.canvas.on_scale != nil {
 		zoom := gtk_gesture_zoom_new()
 		g_signal_connect(zoom, "begin", rawptr(on_canvas_zoom_begin), h)
 		g_signal_connect(zoom, "scale-changed", rawptr(on_canvas_zoom_changed), h)
 		g_signal_connect(zoom, "end", rawptr(on_canvas_zoom_end), h)
 		gtk_widget_add_controller(area, zoom)
+		turn := gtk_gesture_rotate_new()
+		g_signal_connect(turn, "begin", rawptr(on_canvas_turn_begin), h)
+		g_signal_connect(turn, "angle-changed", rawptr(on_canvas_turn_changed), h)
+		g_signal_connect(turn, "end", rawptr(on_canvas_turn_end), h)
+		gtk_widget_add_controller(area, turn)
+		gtk_gesture_group(zoom, turn)
 	}
 }
 
@@ -276,33 +283,50 @@ on_canvas_leave :: proc "c" (_: ^GtkEventController, user: gpointer) {
 	(^Linux_Canvas)((^Canvas_Handle)(user).extra).hovering = false
 }
 
-// GtkGestureZoom's scale is since its begin; the focal point is the touches' bounding box's centre.
+// GtkGestureZoom's scale and GtkGestureRotate's angle delta (radians, clockwise on screen) are since
+// their begin; the focal point is the touches' bounding box's centre.
 @(private)
-canvas_zoom :: proc "c" (g: ^GtkEventController, h: ^Canvas_Handle, kind: Pointer, scale: f64) {
+canvas_pinch_gtk :: proc "c" (g: ^GtkEventController, h: ^Canvas_Handle, part: u8, kind: Pointer) {
 	context = h.ctx
 	x, y: f64
 	gtk_gesture_get_bounding_box_center(g, &x, &y)
-	canvas_scale_notify(h, kind, scale, scale, x, y, canvas_mods(g))
+	canvas_pinch_part(h, part, kind, x, y, canvas_mods(g))
 }
 
 @(private)
 on_canvas_zoom_begin :: proc "c" (g: ^GtkEventController, _: rawptr, user: gpointer) {
-	h := (^Canvas_Handle)(user)
-	h.scale_from.x = 1
-	canvas_zoom(g, h, .Down, 1)
+	canvas_pinch_gtk(g, (^Canvas_Handle)(user), PINCH_ZOOM, .Down)
 }
 
 @(private)
 on_canvas_zoom_changed :: proc "c" (g: ^GtkEventController, scale: f64, user: gpointer) {
 	h := (^Canvas_Handle)(user)
-	h.scale_from.x = scale
-	canvas_zoom(g, h, .Move, scale)
+	h.pinch.scale, h.pinch.vscale = scale, scale
+	canvas_pinch_gtk(g, h, PINCH_ZOOM, .Move)
 }
 
 @(private)
 on_canvas_zoom_end :: proc "c" (g: ^GtkEventController, _: rawptr, user: gpointer) {
+	canvas_pinch_gtk(g, (^Canvas_Handle)(user), PINCH_ZOOM, .Up)
+}
+
+@(private)
+on_canvas_turn_begin :: proc "c" (g: ^GtkEventController, _: rawptr, user: gpointer) {
 	h := (^Canvas_Handle)(user)
-	canvas_zoom(g, h, .Up, h.scale_from.x)
+	canvas_pinch_gtk(g, h, PINCH_ROTATE, .Down)
+	h.pinch.turn_from = h.pinch.rotation
+}
+
+@(private)
+on_canvas_turn_changed :: proc "c" (g: ^GtkEventController, _, delta: f64, user: gpointer) {
+	h := (^Canvas_Handle)(user)
+	h.pinch.rotation = h.pinch.turn_from + delta * 180 / math.PI
+	canvas_pinch_gtk(g, h, PINCH_ROTATE, .Move)
+}
+
+@(private)
+on_canvas_turn_end :: proc "c" (g: ^GtkEventController, _: rawptr, user: gpointer) {
+	canvas_pinch_gtk(g, (^Canvas_Handle)(user), PINCH_ROTATE, .Up)
 }
 
 @(private)
@@ -368,6 +392,23 @@ _clip_push :: proc(p: ^Painter, x, y, w, h: f64) {
 
 @(private)
 _clip_pop :: proc(p: ^Painter) {
+	if vg := gl_of(p); vg != nil { gl_clip_pop(vg); return }
+	cairo_restore((^cairo_t)(p.native))
+}
+
+// A turned matrix in the gstate (nanovg's state), like the clips.
+@(private)
+_transform_push :: proc(p: ^Painter, cx, cy, angle: f64) {
+	if vg := gl_of(p); vg != nil { gl_transform_push(vg, cx, cy, angle); return }
+	cr := (^cairo_t)(p.native)
+	cairo_save(cr)
+	cairo_translate(cr, cx, cy)
+	cairo_rotate(cr, angle)
+	cairo_translate(cr, -cx, -cy)
+}
+
+@(private)
+_transform_pop :: proc(p: ^Painter) {
 	if vg := gl_of(p); vg != nil { gl_clip_pop(vg); return }
 	cairo_restore((^cairo_t)(p.native))
 }

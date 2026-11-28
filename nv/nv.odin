@@ -941,11 +941,13 @@ Canvas :: struct {
 	// Drawn on the GPU where the backend can (Linux: OpenGL through nanovg); elsewhere a plain
 	// canvas. Without on_pointer / on_scroll it is not a pointer target: what is under it gets them.
 	gpu:        bool,
-	// Optional: a pinch, two fingers on a touch screen or a touchpad's magnify. Down as it starts,
-	// Move as it changes, Up when it ends; `scale` and `vscale` (the fingers' vertical span, 1 when
-	// the platform has none) since Down, (fx, fy) the focal point. A press it interrupts gets no
-	// Up (the app ends it at the pinch's Down), and on_pointer waits until the pinch ends.
-	on_scale:   proc(user: rawptr, kind: Pointer, scale, vscale, fx, fy: f64),
+	// Optional: a pinch, two fingers on a touch screen or a touchpad's magnify / rotate. Down as it
+	// starts, Move as it changes, Up when it ends; `scale` and `vscale` (the fingers' vertical
+	// span, 1 when the platform has none) since Down, (fx, fy) the focal point, `rotation` the
+	// fingers' turn since Down in degrees, clockwise on screen (0 where the platform has none). A
+	// press it interrupts gets no Up (the app ends it at the pinch's Down), and on_pointer waits
+	// until the pinch ends.
+	on_scale:   proc(user: rawptr, kind: Pointer, scale, vscale, fx, fy, rotation: f64),
 }
 
 // Where on_scroll's scroll comes from: the pointer's place over the canvas, when the platform
@@ -971,6 +973,7 @@ Canvas_Handle :: struct {
 	scroll: Scroll_Source, // the last on_scroll's
 	scaling: bool,         // a pinch runs: on_pointer waits
 	scale_from: [2]f64,    // the backend's spans when the pinch started (its own use)
+	pinch:  Pinch_State,   // canvas_pinch_part's
 	extra:  rawptr, // per-backend draw state (Android_Canvas / Apple_Canvas / Linux_Canvas / Windows_Canvas)
 }
 
@@ -979,7 +982,15 @@ Painter :: struct {
 	h:      ^Canvas_Handle,
 	native: rawptr, // CGContextRef / android.graphics.Canvas / cairo_t* / GpGraphics*
 	dc:     rawptr, // Windows: the HDC behind `native`
-	clips:  int,    // clip_push depth; what on_draw leaves pushed is popped after it
+	clips:  int,    // clip_push + transform_push depth; what on_draw leaves pushed is popped after it
+	turns:  u64,    // bit i: level i is a transform_push (levels past 64 are refused)
+}
+
+// A pinch put together from a zoom and a rotation the platform reports as two gestures.
+@(private) Pinch_State :: struct {
+	scale, vscale, rotation: f64, // since the pinch's Down
+	turn_from: f64,               // the rotation when the platform's rotate gesture began (its own use)
+	parts: u8,                    // PINCH_ZOOM | PINCH_ROTATE running
 }
 
 canvas_create :: proc(c: Canvas) -> ^Canvas_Handle {
@@ -1081,7 +1092,7 @@ canvas_scroll_notify :: proc(h: ^Canvas_Handle, dx, dy: f64, source := Scroll_So
 // Called by the backends for a pinch (see Canvas.on_scale): Down sets `scaling`, which holds the
 // pointer back until the Up.
 @(private)
-canvas_scale_notify :: proc(h: ^Canvas_Handle, kind: Pointer, scale, vscale, fx, fy: f64, mods := Modifiers{}) {
+canvas_scale_notify :: proc(h: ^Canvas_Handle, kind: Pointer, scale, vscale, fx, fy: f64, mods := Modifiers{}, rotation: f64 = 0) {
 	if h.canvas.on_scale == nil || !scope_live(h.scope) do return
 	if kind == .Down do h.scaling = true
 	else if !h.scaling do return
@@ -1091,7 +1102,36 @@ canvas_scale_notify :: proc(h: ^Canvas_Handle, kind: Pointer, scale, vscale, fx,
 	was := g_modifiers
 	g_modifiers = mods
 	defer g_modifiers = was
-	h.canvas.on_scale(h.canvas.user, kind, scale, vscale, fx, fy)
+	h.canvas.on_scale(h.canvas.user, kind, scale, vscale, fx, fy, rotation)
+}
+
+@(private) PINCH_ZOOM   :: u8(1)
+@(private) PINCH_ROTATE :: u8(2)
+
+// For the platforms that report the zoom and the rotation as two gestures (macOS, iOS, GTK,
+// Windows): `part` began (Down), changed (Move, after the backend set h.pinch's value) or ended
+// (Up). The pinch is Down with the first part, moves with either and is Up with the last.
+@(private)
+canvas_pinch_part :: proc(h: ^Canvas_Handle, part: u8, kind: Pointer, fx, fy: f64, mods := Modifiers{}) {
+	s := &h.pinch
+	switch kind {
+	case .Down:
+		if s.parts & part != 0 do return
+		if s.parts == 0 {
+			s.scale, s.vscale, s.rotation = 1, 1, 0
+			s.parts = part
+			canvas_scale_notify(h, .Down, 1, 1, fx, fy, mods)
+			return
+		}
+		s.parts |= part
+	case .Move:
+		if s.parts & part == 0 do return
+		canvas_scale_notify(h, .Move, s.scale, s.vscale, fx, fy, mods, s.rotation)
+	case .Up:
+		if s.parts & part == 0 do return
+		s.parts &~= part
+		if s.parts == 0 do canvas_scale_notify(h, .Up, s.scale, s.vscale, fx, fy, mods, s.rotation)
+	}
 }
 
 // Called by the backends on repaint; `native` / `dc` as in Painter.
@@ -1102,7 +1142,10 @@ canvas_draw_notify :: proc(h: ^Canvas_Handle, native: rawptr, width, height: f64
 	defer callback_exit()
 	p := Painter{h = h, native = native, dc = dc}
 	h.canvas.on_draw(h.canvas.user, &p, width, height)
-	for p.clips > 0 do clip_pop(&p)
+	for p.clips > 0 {
+		if painter_top_turn(&p) do transform_pop(&p)
+		else do clip_pop(&p)
+	}
 }
 
 @(private)
@@ -1144,9 +1187,12 @@ fill_polygon :: proc(p: ^Painter, points: [][2]f64, color: Color) {
 }
 
 // Clips what is drawn next to the rect, inside any clip already pushed, until the matching
-// clip_pop; what on_draw leaves pushed is popped after it.
+// clip_pop; what on_draw leaves pushed is popped after it. Inside a transform_push the rect turns
+// with it (on Windows it clips to the turned rect's bounding box).
 clip_push :: proc(p: ^Painter, x, y, w, h: f64) {
+	if p.clips >= 64 do return
 	p.clips += 1
+	p.turns &~= 1 << uint(p.clips - 1)
 	if g_draw_mock != nil {
 		g_draw_mock("clip_push %v %v %v %v", x, y, w, h)
 		return
@@ -1154,15 +1200,46 @@ clip_push :: proc(p: ^Painter, x, y, w, h: f64) {
 	_clip_push(p, x, y, w, h)
 }
 
-// Ends the innermost clip_push; without one it does nothing.
+// Ends the innermost clip_push; without one (or with a transform_push inside it) it does nothing.
 clip_pop :: proc(p: ^Painter) {
-	if p.clips <= 0 do return
+	if p.clips <= 0 || painter_top_turn(p) do return
 	p.clips -= 1
 	if g_draw_mock != nil {
 		g_draw_mock("clip_pop")
 		return
 	}
 	_clip_pop(p)
+}
+
+// Turns what is drawn next by `angle` radians about (cx, cy), clockwise on screen for a positive
+// angle (as draw_text_rotated), until the matching transform_pop. It nests with the clips (each
+// pops in reverse order of the pushes); what on_draw leaves pushed is popped after it. At most 64
+// levels of both.
+transform_push :: proc(p: ^Painter, cx, cy, angle: f64) {
+	if p.clips >= 64 do return
+	p.clips += 1
+	p.turns |= 1 << uint(p.clips - 1)
+	if g_draw_mock != nil {
+		g_draw_mock("transform_push %v %v %v", cx, cy, angle)
+		return
+	}
+	_transform_push(p, cx, cy, angle)
+}
+
+// Ends the innermost transform_push; without one (or with a clip_push inside it) it does nothing.
+transform_pop :: proc(p: ^Painter) {
+	if p.clips <= 0 || !painter_top_turn(p) do return
+	p.clips -= 1
+	if g_draw_mock != nil {
+		g_draw_mock("transform_pop")
+		return
+	}
+	_transform_pop(p)
+}
+
+@(private)
+painter_top_turn :: proc "contextless" (p: ^Painter) -> bool {
+	return p.clips > 0 && p.turns & (1 << uint(p.clips - 1)) != 0
 }
 
 // The tests' draw log (mock_test.odin); nil in an app, where the draw procs go to the backend.
@@ -1229,11 +1306,38 @@ asset_read :: proc(path: string, allocator := context.allocator) -> ([]u8, bool)
 }
 
 // Downloads and decodes an image in the background. `on_load` runs later on the UI thread with
-// the bitmap, which the caller then owns, or nil if the download or the decode failed.
+// the bitmap, which the caller then owns, or nil if the download or the decode failed. On the web
+// an <img> loads it, so a server without CORS headers works (http_get's fetch() needs them).
 bitmap_fetch :: proc(url: string, on_load: proc(user: rawptr, b: ^Bitmap), user: rawptr) {
 	f := new(Fetch, nv_heap())
-	f^ = {url = strings.clone(url, nv_heap()), on_load = on_load, user = user, ctx = context}
+	f^ = {url = strings.clone(url, nv_heap()), user_agent = strings.clone("nv", nv_heap()), on_load = on_load, user = user, ctx = context}
 	g_backend.fetch_start(f)
+}
+
+// An HTTP(S) GET, in the background on a thread of its own (a Java one on Android, fetch() on the
+// web). Redirects are followed.
+Http_Get :: struct {
+	url:        string,
+	user_agent: string, // the User-Agent header ("" the platform's; the web always sends the browser's)
+	timeout_ms: int,    // the whole request; 0 the platform's default. The connect is at most 5 s
+	// Runs later on the UI thread: the response's status and body, or status 0 without a response
+	// (a transport failure, the timeout). `data` is valid only during the call. A response that
+	// is not HTTP's (a file: URL) counts as 200.
+	on_done:    proc(user: rawptr, status: int, data: []u8),
+	user:       rawptr,
+}
+
+http_get :: proc(r: Http_Get) {
+	f := new(Fetch, nv_heap())
+	f^ = {url = strings.clone(r.url, nv_heap()), user_agent = strings.clone(r.user_agent, nv_heap()), timeout_ms = r.timeout_ms,
+		on_done = r.on_done, user = r.user, ctx = context}
+	g_backend.fetch_start(f)
+}
+
+// Opens `url` in the system's browser (or the app registered for it). False when the platform
+// refused it at once.
+open_url :: proc(url: string) -> bool {
+	return g_backend.open_url(url)
 }
 
 bitmap_free :: proc(b: ^Bitmap) {
@@ -1300,28 +1404,54 @@ font_retain :: proc(f: ^Font) -> ^Font {
 	return f
 }
 
-// An image download in flight. Heap-allocated, since the worker thread has its own context:
-// only `url` and `data` are touched off the UI thread.
+// A download in flight (bitmap_fetch's or http_get's). Heap-allocated, since the worker thread
+// has its own context: only `url`, `user_agent`, `timeout_ms`, `status` and `data` are touched
+// off the UI thread.
 @(private) Fetch :: struct {
-	url:     string,
-	data:    []u8, // heap; nil on failure
-	on_load: proc(user: rawptr, b: ^Bitmap),
-	user:    rawptr,
-	ctx:     runtime.Context,
+	url:        string,
+	user_agent: string, // "" the platform's
+	timeout_ms: int,    // 0 the platform's
+	status:     int,    // the HTTP status, 0 without a response
+	data:       []u8,   // heap; nil without a response
+	on_load:    proc(user: rawptr, b: ^Bitmap),           // bitmap_fetch
+	on_done:    proc(user: rawptr, status: int, data: []u8), // http_get
+	user:       rawptr,
+	ctx:        runtime.Context,
 }
 
-// Backends call this on the UI thread once the download finished (see _fetch_start).
+// The web's bitmap_fetch: the <img> made the bitmap (nil if it failed).
+@(private)
+fetch_notify_bitmap :: proc(f: ^Fetch, b: ^Bitmap) {
+	callback_enter()
+	defer callback_exit()
+	on_load, user := f.on_load, f.user
+	delete(f.data, nv_heap())
+	delete(f.url, nv_heap())
+	delete(f.user_agent, nv_heap())
+	free(f, nv_heap())
+	if on_load != nil do on_load(user, b)
+	else do bitmap_free(b)
+}
+
+// Backends call this on the UI thread once the download finished (see _fetch_start). An image
+// is decoded only from a 2xx answer.
 @(private)
 fetch_notify :: proc(f: ^Fetch) {
 	callback_enter()
 	defer callback_exit()
-	b := bitmap_from_bytes(f.data)
-	on_load, user := f.on_load, f.user
-	delete(f.data, nv_heap())
-	delete(f.url, nv_heap())
-	free(f, nv_heap())
-	if on_load != nil {
-		on_load(user, b)
+	defer {
+		delete(f.data, nv_heap())
+		delete(f.url, nv_heap())
+		delete(f.user_agent, nv_heap())
+		free(f, nv_heap())
+	}
+	if f.on_done != nil {
+		f.on_done(f.user, f.status, f.data)
+		return
+	}
+	b := f.status / 100 == 2 ? bitmap_from_bytes(f.data) : nil
+	if f.on_load != nil {
+		f.on_load(f.user, b)
 	} else {
 		bitmap_free(b)
 	}
@@ -1340,6 +1470,10 @@ File_Open :: struct {
 	extensions: []string, // without the dot ("json"); empty for any file
 	on_done:    proc(user: rawptr, status: File_Status, name: string, data: []u8),
 	user:       rawptr,
+	// Optional: a full path the chosen file is copied to (streamed, replacing what is there)
+	// instead of being read; `data` is then nil. For files too large to hold. The web has none
+	// (.Failed).
+	copy_to:    string,
 }
 
 // Asks where to save `data` (copied) and writes it there; `name` in on_done is the file's name as
@@ -1351,6 +1485,9 @@ File_Save :: struct {
 	data:           []u8,
 	on_done:        proc(user: rawptr, status: File_Status, name: string), // optional
 	user:           rawptr,
+	// Optional: a full path whose file is saved (streamed) instead of `data`. For files too large
+	// to hold. The web has none (.Failed).
+	from_path:      string,
 }
 
 // Asks the user for a folder. `on_done` runs later on the main thread, never inside folder_open,
@@ -1372,12 +1509,14 @@ folder_open :: proc(o: Folder_Open) {
 file_open :: proc(o: File_Open) {
 	r := file_request_new(false, o.title, "", o.extensions, nil)
 	r.on_open, r.user = o.on_done, o.user
+	r.path = strings.clone(o.copy_to, nv_heap())
 	g_backend.file_open(r)
 }
 
 file_save :: proc(s: File_Save) {
 	r := file_request_new(true, s.title, s.suggested_name, s.extensions, s.data)
 	r.on_save, r.user = s.on_done, s.user
+	r.path = strings.clone(s.from_path, nv_heap())
 	g_backend.file_save(r)
 }
 
@@ -1390,6 +1529,7 @@ file_save :: proc(s: File_Save) {
 	name:       string,   // save: the suggestion in; both: the chosen name out (file_set_result)
 	extensions: []string,
 	data:       []u8,     // save: the bytes to write; open: the bytes read
+	path:       string,   // save: File_Save.from_path; open: File_Open.copy_to ("" none)
 	on_open:    proc(user: rawptr, status: File_Status, name: string, data: []u8),
 	on_save:    proc(user: rawptr, status: File_Status, name: string),
 	on_folder:  proc(user: rawptr, status: File_Status, path: string),
@@ -1478,6 +1618,7 @@ file_request_free :: proc(r: ^File_Request) {
 	for e in r.extensions do delete(e, nv_heap())
 	delete(r.extensions, nv_heap())
 	delete(r.data, nv_heap())
+	delete(r.path, nv_heap())
 	free(r, nv_heap())
 }
 

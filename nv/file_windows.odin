@@ -6,7 +6,6 @@ package nv
 // Common Controls v6 manifest), run from a posted timer so file_open returns first. Their modal
 // loop dispatches timers and post_main inside the callback bracket, as nv already allows.
 
-import "core:os"
 import "core:strings"
 import win "core:sys/windows"
 
@@ -102,11 +101,11 @@ file_dialog_run :: proc(user: rawptr) {
 		chosen, _ := win.utf16_to_utf8(path[:n], context.temp_allocator)
 		status = .Failed
 		if r.save {
-			if os.write_entire_file(chosen, r.data) == nil {
+			if file_write_to(r, chosen) {
 				file_set_result(r, chosen)
 				status = .Ok
 			}
-		} else if data, err := os.read_entire_file(chosen, nv_heap()); err == nil {
+		} else if data, ok := file_read_from(r, chosen); ok {
 			file_set_result(r, chosen, data)
 			status = .Ok
 		}

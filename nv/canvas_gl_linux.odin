@@ -260,6 +260,13 @@ gl_clip_pop :: proc(vg: ^nvg.Context) {
 	nvg.Restore(vg)
 }
 
+gl_transform_push :: proc(vg: ^nvg.Context, cx, cy, angle: f64) {
+	nvg.Save(vg)
+	nvg.Translate(vg, f32(cx), f32(cy))
+	nvg.Rotate(vg, f32(angle))
+	nvg.Translate(vg, f32(-cx), f32(-cy))
+}
+
 // Selects the style's face and size; false when there is none (the text is then not drawn).
 @(private = "file")
 gl_font :: proc(c: ^Gl_Canvas, style: Text_Style) -> bool {

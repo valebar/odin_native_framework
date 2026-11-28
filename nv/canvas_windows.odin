@@ -59,6 +59,8 @@ foreign import gdiplus "system:gdiplus.lib"
 	old:      win.HGDIOBJ,
 	size:     [2]i32,
 	painting: bool, // inside canvas_paint (an on_draw asking for its next frame: _canvas_redraw)
+	turns:    [64]D2D1_MATRIX_3X2_F, // the transforms transform_push replaced
+	turned:   int,
 }
 
 // A bitmap uploaded to the shared target, as of its generation, last drawn at paint `used`.
@@ -278,6 +280,10 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 	h.extra = c
 	scope_on_dispose(canvas_dispose, h)
 	d2d_start()
+	if h.canvas.on_scale != nil { // the rotation is off by default
+		cfg := [2]GESTURECONFIG{{dwID = GID_ZOOM, dwWant = GC_ZOOM}, {dwID = GID_ROTATE, dwWant = GC_ROTATE}}
+		SetGestureConfig(wnd, 0, 2, &cfg[0], size_of(GESTURECONFIG))
+	}
 }
 
 // Runs from WM_NV_DESTROY after the window is gone; GDI objects do not depend on it.
@@ -516,17 +522,52 @@ _draw_text :: proc(p: ^Painter, text: string, x, y: f64, style: Text_Style) {
 	target_of(p)->DrawText(raw_data(w), u32(len(w)), t.format, &r, brush_for(p, style.color), D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL)
 }
 
-// The same under a rotation about (x, y), clockwise for a positive angle.
+// The same under a rotation about (x, y), clockwise for a positive angle, inside any transform.
 @(private)
 _draw_text_rotated :: proc(p: ^Painter, text: string, x, y, angle: f64, style: Text_Style) {
 	rt := target_of(p)
 	old: D2D1_MATRIX_3X2_F
 	rt->GetTransform(&old)
-	cs, sn := math.cos(angle), math.sin(angle)
-	m := D2D1_MATRIX_3X2_F{f32(cs), f32(sn), f32(-sn), f32(cs), f32(x - x * cs + y * sn), f32(y - x * sn - y * cs)}
+	m := d2d_turned(old, x, y, angle)
 	rt->SetTransform(&m)
 	_draw_text(p, text, x, y, style)
 	rt->SetTransform(&old)
+}
+
+// `m` after a rotation about (x, y), clockwise for a positive angle: the rotation applies first.
+@(private)
+d2d_turned :: proc "contextless" (m: D2D1_MATRIX_3X2_F, x, y, angle: f64) -> D2D1_MATRIX_3X2_F {
+	cs, sn := f32(math.cos(angle)), f32(math.sin(angle))
+	fx, fy := f32(x), f32(y)
+	r := [6]f32{cs, sn, -sn, cs, fx - fx * cs + fy * sn, fy - fx * sn - fy * cs}
+	o := transmute([6]f32)m
+	return transmute(D2D1_MATRIX_3X2_F)[6]f32{
+		r[0] * o[0] + r[1] * o[2], r[0] * o[1] + r[1] * o[3],
+		r[2] * o[0] + r[3] * o[2], r[2] * o[1] + r[3] * o[3],
+		r[4] * o[0] + r[5] * o[2] + o[4], r[4] * o[1] + r[5] * o[3] + o[5],
+	}
+}
+
+// The target's world transform, kept on the canvas's stack to restore (the clips are D2D's own
+// layer stack: a clip pushed inside a turn clips to its bounding box).
+@(private)
+_transform_push :: proc(p: ^Painter, cx, cy, angle: f64) {
+	c := (^Windows_Canvas)(p.h.extra)
+	rt := target_of(p)
+	old: D2D1_MATRIX_3X2_F
+	rt->GetTransform(&old)
+	if c.turned < len(c.turns) do c.turns[c.turned] = old
+	c.turned += 1
+	m := d2d_turned(old, cx, cy, angle)
+	rt->SetTransform(&m)
+}
+
+@(private)
+_transform_pop :: proc(p: ^Painter) {
+	c := (^Windows_Canvas)(p.h.extra)
+	if c.turned <= 0 do return
+	c.turned -= 1
+	if c.turned < len(c.turns) do target_of(p)->SetTransform(&c.turns[c.turned])
 }
 
 // The advance (trailing spaces included) and the line box's height, as _draw_text lays it out.
@@ -735,16 +776,24 @@ canvas_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		// A touch screen's zoom: the scale from the fingers' distance against the first.
 		if h.canvas.on_scale == nil do break
 		gi := GESTUREINFO{cbSize = size_of(GESTUREINFO)}
-		if !GetGestureInfo(win.HANDLE(uintptr(lparam)), &gi) || gi.dwID != GID_ZOOM do break
+		if !GetGestureInfo(win.HANDLE(uintptr(lparam)), &gi) || (gi.dwID != GID_ZOOM && gi.dwID != GID_ROTATE) do break
 		pt := win.POINT{i32(gi.ptsLocation[0]), i32(gi.ptsLocation[1])}
 		win.ScreenToClient(hwnd, &pt)
-		dist := f64(gi.ullArguments & 0xFFFFFFFF)
+		part := gi.dwID == GID_ZOOM ? PINCH_ZOOM : PINCH_ROTATE
 		if gi.dwFlags & GF_BEGIN != 0 {
-			h.scale_from = {dist, 1}
-			canvas_scale_notify(h, .Down, 1, 1, dp(pt.x), dp(pt.y), canvas_mods())
-		} else if h.scale_from.x > 0 {
-			h.scale_from.y = dist / h.scale_from.x
-			canvas_scale_notify(h, gi.dwFlags & GF_END != 0 ? .Up : .Move, h.scale_from.y, h.scale_from.y, dp(pt.x), dp(pt.y), canvas_mods())
+			canvas_pinch_part(h, part, .Down, dp(pt.x), dp(pt.y), canvas_mods())
+			if part == PINCH_ZOOM do h.scale_from.x = f64(gi.ullArguments & 0xFFFFFFFF)
+			else do h.pinch.turn_from = h.pinch.rotation
+		} else {
+			if part == PINCH_ZOOM && h.scale_from.x > 0 {
+				h.pinch.scale = f64(gi.ullArguments & 0xFFFFFFFF) / h.scale_from.x
+				h.pinch.vscale = h.pinch.scale
+			} else if part == PINCH_ROTATE {
+				// GID_ROTATE_ANGLE_FROM_ARGUMENT: radians since the begin, counterclockwise positive.
+				turn := f64(gi.ullArguments & 0xFFFF) / 65535 * 4 * math.PI - 2 * math.PI
+				h.pinch.rotation = h.pinch.turn_from - turn * 180 / math.PI
+			}
+			canvas_pinch_part(h, part, gi.dwFlags & GF_END != 0 ? .Up : .Move, dp(pt.x), dp(pt.y), canvas_mods())
 		}
 		CloseGestureInfoHandle(win.HANDLE(uintptr(lparam)))
 		return 0

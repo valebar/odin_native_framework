@@ -284,6 +284,9 @@ foreign gtk {
 	gtk_event_controller_scroll_get_unit :: proc(controller: ^GtkEventController) -> i32 --- // GTK 4.8
 	gtk_gesture_drag_get_start_point :: proc(gesture: ^GtkEventController, x, y: ^f64) -> gboolean ---
 	gtk_gesture_zoom_new           :: proc() -> ^GtkEventController ---
+	gtk_gesture_rotate_new         :: proc() -> ^GtkEventController ---
+	gtk_gesture_group              :: proc(group_gesture, gesture: ^GtkEventController) ---
+	gtk_show_uri                   :: proc(parent: ^GtkWidget, uri: cstring, timestamp: u32) --- // deprecated in 4.10, kept in GTK 4
 	gtk_gesture_get_bounding_box_center :: proc(gesture: ^GtkEventController, x, y: ^f64) -> gboolean ---
 	gtk_event_controller_motion_new :: proc() -> ^GtkEventController ---
 	gtk_event_controller_get_current_event_state :: proc(controller: ^GtkEventController) -> u32 --- // GdkModifierType

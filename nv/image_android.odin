@@ -98,16 +98,22 @@ _asset_read :: proc(path: string, allocator := context.allocator) -> []u8 {
 
 @(private)
 _fetch_start :: proc(f: ^Fetch) {
-	nv_fetch_start(g_android.env, i64(uintptr(f)), f.url)
+	nv_fetch_start(g_android.env, i64(uintptr(f)), f.url, f.user_agent, f.timeout_ms)
 }
 
 @(export, link_name="Java_nv_NvFetch_nativeOnFetch")
-jni_fetch_on_fetch :: proc "c" (env: JNI_Env, _: jclass, req: jlong, data: jobject) {
+jni_fetch_on_fetch :: proc "c" (env: JNI_Env, _: jclass, req: jlong, status: jint, data: jobject) {
 	f := (^Fetch)(uintptr(req))
 	context = f.ctx
 	g_android.env = env
+	f.status = int(status)
 	f.data = jni_bytes_clone(env, data, nv_heap())
 	fetch_notify(f)
+}
+
+@(private)
+_open_url :: proc(url: string) -> bool {
+	return nv_fetch_open_url(g_android.env, g_android.activity, url)
 }
 
 // Bitmap.createBitmap(w, h, ARGB_8888) is mutable; the global ref goes like a decoded one's.

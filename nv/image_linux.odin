@@ -19,9 +19,11 @@ foreign import curl "system:curl"
 @(private) CURLOPT_URL            :: i32(10002)
 @(private) CURLOPT_USERAGENT      :: i32(10018)
 @(private) CURLOPT_WRITEFUNCTION  :: i32(20011)
-@(private) CURLOPT_FAILONERROR    :: i32(45)
 @(private) CURLOPT_FOLLOWLOCATION :: i32(52)
 @(private) CURLOPT_NOSIGNAL       :: i32(99)
+@(private) CURLOPT_TIMEOUT_MS     :: i32(155)
+@(private) CURLOPT_CONNECTTIMEOUT_MS :: i32(156)
+@(private) CURLINFO_RESPONSE_CODE :: i32(0x200002)
 
 @(default_calling_convention="c", private)
 foreign curl {
@@ -29,6 +31,7 @@ foreign curl {
 	curl_easy_init    :: proc() -> rawptr ---
 	curl_easy_setopt  :: proc(handle: rawptr, option: i32, #c_vararg args: ..any) -> i32 ---
 	curl_easy_perform :: proc(handle: rawptr) -> i32 ---
+	curl_easy_getinfo :: proc(handle: rawptr, info: i32, #c_vararg args: ..any) -> i32 ---
 	curl_easy_cleanup :: proc(handle: rawptr) ---
 }
 
@@ -103,29 +106,43 @@ on_image_draw :: proc "c" (_: ^GtkWidget, cr: ^cairo_t, width, height: i32, user
 	_draw_image(&p, h.bitmap, r[0], r[1], r[2], r[3])
 }
 
-// Runs on the worker thread, with its own context: allocates with nv_heap only.
+// Runs on the worker thread, with its own context: allocates with nv_heap only. The body of any
+// status (no FAILONERROR) and the status from CURLINFO_RESPONSE_CODE.
 @(private)
-_http_get :: proc(url: string) -> []u8 {
+_http_get :: proc(f: ^Fetch) {
 	heap := nv_heap()
-	curl_url := strings.clone_to_cstring(url, heap)
+	curl_url := strings.clone_to_cstring(f.url, heap)
 	defer delete(curl_url, heap)
+	agent := strings.clone_to_cstring(f.user_agent, heap)
+	defer delete(agent, heap)
 	c := curl_easy_init()
-	if c == nil do return nil
+	if c == nil do return
 	defer curl_easy_cleanup(c)
 
 	out := make([dynamic]u8, heap)
 	curl_easy_setopt(c, CURLOPT_URL, curl_url)
-	curl_easy_setopt(c, CURLOPT_USERAGENT, cstring("nv"))
+	if f.user_agent != "" do curl_easy_setopt(c, CURLOPT_USERAGENT, agent)
 	curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, i64(1))
-	curl_easy_setopt(c, CURLOPT_FAILONERROR, i64(1))
 	curl_easy_setopt(c, CURLOPT_NOSIGNAL, i64(1)) // no SIGALRM on a thread
+	curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, i64(f.timeout_ms > 0 ? min(f.timeout_ms, 5000) : 5000))
+	if f.timeout_ms > 0 do curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, i64(f.timeout_ms))
 	curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, rawptr(curl_write))
 	curl_easy_setopt(c, CURLOPT_WRITEDATA, rawptr(&out))
 	if curl_easy_perform(c) != 0 {
 		delete(out)
-		return nil
+		return
 	}
-	return out[:]
+	code: i64 // a C long: 64 bits on LP64 Linux
+	curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code)
+	f.status = code > 0 ? int(code) : 200 // 0 for a file: URL
+	f.data = out[:]
+}
+
+// The desktop's handler for the URI (gtk_show_uri: asynchronous, no answer).
+@(private)
+_open_url :: proc(url: string) -> bool {
+	gtk_show_uri(g_linux.window, strings.clone_to_cstring(url, context.temp_allocator), 0)
+	return true
 }
 
 @(private)

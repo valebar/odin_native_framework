@@ -18,6 +18,11 @@ foreign import wininet "system:Wininet.lib"
 @(private) HINTERNET :: rawptr
 @(private) INTERNET_OPEN_TYPE_PRECONFIG :: 0
 @(private) INTERNET_FLAG_NO_UI          :: 0x0000_0200
+@(private) INTERNET_OPTION_CONNECT_TIMEOUT :: 2
+@(private) INTERNET_OPTION_SEND_TIMEOUT    :: 5
+@(private) INTERNET_OPTION_RECEIVE_TIMEOUT :: 6
+@(private) HTTP_QUERY_STATUS_CODE      :: 19
+@(private) HTTP_QUERY_FLAG_NUMBER      :: 0x2000_0000
 
 @(private) GP_PIXEL_FORMAT_32BPP_ARGB  :: i32(0x0026200A)
 @(private) GP_PIXEL_FORMAT_32BPP_PARGB :: i32(0x000E200B)
@@ -75,6 +80,8 @@ foreign wininet {
 	InternetOpenUrlW    :: proc(h: HINTERNET, url: win.LPCWSTR, headers: win.LPCWSTR, headers_len, flags: win.DWORD, ctx: win.DWORD_PTR) -> HINTERNET ---
 	InternetReadFile    :: proc(h: HINTERNET, buf: rawptr, n: win.DWORD, read: ^win.DWORD) -> win.BOOL ---
 	InternetCloseHandle :: proc(h: HINTERNET) -> win.BOOL ---
+	InternetSetOptionW  :: proc(h: HINTERNET, option: win.DWORD, buf: rawptr, n: win.DWORD) -> win.BOOL ---
+	HttpQueryInfoW      :: proc(h: HINTERNET, level: win.DWORD, buf: rawptr, n: ^win.DWORD, index: ^win.DWORD) -> win.BOOL ---
 }
 
 @(private)
@@ -228,20 +235,28 @@ image_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, 
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
-// Runs on the worker thread, with its own context: allocates with nv_heap only.
+// Runs on the worker thread, with its own context: allocates with nv_heap only. The body of any
+// status; the status from HttpQueryInfo (none for a file: URL, which counts as 200).
 @(private)
-_http_get :: proc(url: string) -> []u8 {
+_http_get :: proc(f: ^Fetch) {
 	heap := nv_heap()
-	agent := win.utf8_to_wstring("nv", heap)
+	agent := win.utf8_to_wstring(f.user_agent != "" ? f.user_agent : "nv", heap)
 	defer free(rawptr(agent), heap)
-	wurl := win.utf8_to_wstring(url, heap)
+	wurl := win.utf8_to_wstring(f.url, heap)
 	defer free(rawptr(wurl), heap)
 
 	inet := InternetOpenW(agent, INTERNET_OPEN_TYPE_PRECONFIG, nil, nil, 0)
-	if inet == nil do return nil
+	if inet == nil do return
 	defer InternetCloseHandle(inet)
+	connect := win.DWORD(f.timeout_ms > 0 ? min(f.timeout_ms, 5000) : 5000)
+	InternetSetOptionW(inet, INTERNET_OPTION_CONNECT_TIMEOUT, &connect, size_of(connect))
+	if f.timeout_ms > 0 {
+		t := win.DWORD(f.timeout_ms)
+		InternetSetOptionW(inet, INTERNET_OPTION_SEND_TIMEOUT, &t, size_of(t))
+		InternetSetOptionW(inet, INTERNET_OPTION_RECEIVE_TIMEOUT, &t, size_of(t))
+	}
 	req := InternetOpenUrlW(inet, wurl, nil, 0, INTERNET_FLAG_NO_UI, 0)
-	if req == nil do return nil
+	if req == nil do return
 	defer InternetCloseHandle(req)
 
 	out := make([dynamic]u8, heap)
@@ -250,12 +265,22 @@ _http_get :: proc(url: string) -> []u8 {
 		n: win.DWORD
 		if !InternetReadFile(req, &buf[0], len(buf), &n) {
 			delete(out)
-			return nil
+			return
 		}
 		if n == 0 do break
 		append(&out, ..buf[:n])
 	}
-	return out[:]
+	code: win.DWORD
+	size := win.DWORD(size_of(code))
+	f.status = HttpQueryInfoW(req, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &code, &size, nil) ? int(code) : 200
+	f.data = out[:]
+}
+
+// The shell's handler for the URL (the default browser).
+@(private)
+_open_url :: proc(url: string) -> bool {
+	w := win.utf8_to_wstring(url, context.temp_allocator)
+	return uintptr(win.ShellExecuteW(nil, win.utf8_to_wstring("open", context.temp_allocator), w, nil, nil, win.SW_SHOWNORMAL)) > 32
 }
 
 @(private)
