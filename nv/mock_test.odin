@@ -94,6 +94,7 @@ mock_backend := Backend{
 	font_free           = mock_font_free,
 	asset_read          = mock_asset_read,
 	fetch_start         = mock_fetch_start,
+	open_url            = mock_open_url,
 	file_open           = mock_file_open,
 	file_save           = mock_file_save,
 	folder_open         = mock_folder_open,
@@ -276,12 +277,13 @@ mock_type :: proc(h: ^Input_Handle, text: string, submit := false) {
 	input_notify(h, submit ? h.input.on_submit : h.input.on_change)
 }
 
-// Download `i` (fetch_start order) finished with `data` (nil = failed), posted back like
-// _post_main / dispatch_async_f / nativeOnFetch.
-mock_fetch_finish :: proc(i: int, data: []u8) {
+// Download `i` (fetch_start order) finished with `data` (nil = failed) and `status` (-1: 200 with
+// data, 0 without), posted back like _post_main / dispatch_async_f / nativeOnFetch.
+mock_fetch_finish :: proc(i: int, data: []u8, status := -1) {
 	f := mock.fetches[i]
 	mock.fetches[i] = nil
 	f.data = slice.clone(data, nv_heap()) // fetch_notify frees it with nv_heap
+	f.status = status >= 0 ? status : (data != nil ? 200 : 0)
 	fetch_notify(f)
 }
 
@@ -496,6 +498,11 @@ mock_asset_read :: proc(path: string, allocator := context.allocator) -> []u8 {
 mock_fetch_start :: proc(f: ^Fetch) {
 	append(&mock.fetches, f)
 	mock_log("fetch_start %s", f.url)
+}
+
+mock_open_url :: proc(url: string) -> bool {
+	mock_log("open_url %s", url)
+	return true
 }
 
 mock_dialog_show :: proc(h: ^Dialog_Handle) {

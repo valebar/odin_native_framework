@@ -53,6 +53,7 @@ Mock_Gestures :: struct {
 	pointers: int,
 	scales:   [dynamic]Pointer,
 	scale:    f64,
+	rotation: f64,
 	mods:     Modifiers,
 	source:   Scroll_Source,
 }
@@ -79,10 +80,11 @@ test_canvas_scale_and_modifiers :: proc(t: ^testing.T) {
 				mg.source = canvas_scroll_source(mg.canvas)
 				mg.mods = modifiers()
 			},
-			on_scale = proc(user: rawptr, kind: Pointer, scale, vscale, fx, fy: f64) {
+			on_scale = proc(user: rawptr, kind: Pointer, scale, vscale, fx, fy, rotation: f64) {
 				mg := (^Mock_Gestures)(user)
 				append(&mg.scales, kind)
 				mg.scale = scale
+				mg.rotation = rotation
 			},
 			user = mg,
 		})
@@ -143,6 +145,68 @@ test_polyline_and_clips :: proc(t: ^testing.T) {
 	mock_log_clear()
 	canvas_draw_notify(h, nil, 100, 50)
 	expect_log(t, "clip_push 0 0 100 50", "clip_push 1 2 3 4", "stroke_polyline 3 2", "clip_pop", "clip_push 5 5 1 1", "clip_pop", "clip_pop")
+}
+
+// Transforms nest with the clips: a pop of the wrong kind does nothing, and what on_draw leaves
+// pushed is popped after it, innermost first.
+@(test)
+test_transforms_nest_with_clips :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	h: ^Canvas_Handle
+	run({title = "C", user = &h, build = proc(user: rawptr, _: ^Page_Handle) -> View {
+		(^^Canvas_Handle)(user)^ = canvas_create({on_draw = proc(_: rawptr, p: ^Painter, w, h: f64) {
+			transform_pop(p) // none pushed
+			clip_push(p, 0, 0, w, h)
+			transform_push(p, 50, 25, 1)
+			clip_pop(p) // the transform is inside
+			transform_pop(p)
+			transform_push(p, 1, 2, 0.5)
+			clip_push(p, 1, 1, 2, 2) // both left pushed
+		}})
+		return view((^^Canvas_Handle)(user)^)
+	}})
+	mock_log_clear()
+	canvas_draw_notify(h, nil, 100, 50)
+	expect_log(t, "clip_push 0 0 100 50", "transform_push 50 25 1", "transform_pop", "transform_push 1 2 0.5", "clip_push 1 1 2 2",
+		"clip_pop", "transform_pop", "clip_pop")
+}
+
+// A zoom and a rotation reported as two gestures make one pinch: Down with the first, Up with the
+// last, the rotation since the pinch began.
+@(test)
+test_pinch_parts :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	mg: Mock_Gestures
+	defer delete(mg.scales)
+	run({title = "C", user = &mg, build = proc(user: rawptr, _: ^Page_Handle) -> View {
+		mg := (^Mock_Gestures)(user)
+		mg.canvas = canvas_create({on_draw = proc(_: rawptr, _: ^Painter, _, _: f64) {},
+			on_scale = proc(user: rawptr, kind: Pointer, scale, vscale, fx, fy, rotation: f64) {
+				mg := (^Mock_Gestures)(user)
+				append(&mg.scales, kind)
+				mg.scale = scale
+				mg.rotation = rotation
+			},
+			user = mg,
+		})
+		return view(mg.canvas)
+	}})
+	h := mg.canvas
+	canvas_pinch_part(h, PINCH_ROTATE, .Down, 5, 5)
+	h.pinch.rotation = 30
+	canvas_pinch_part(h, PINCH_ROTATE, .Move, 5, 5)
+	canvas_pinch_part(h, PINCH_ZOOM, .Down, 5, 5) // joins the pinch
+	h.pinch.scale = 2
+	canvas_pinch_part(h, PINCH_ZOOM, .Move, 5, 5)
+	canvas_pinch_part(h, PINCH_ROTATE, .Up, 5, 5) // the zoom still runs
+	canvas_pinch_part(h, PINCH_ZOOM, .Up, 5, 5)
+	testing.expect_value(t, len(mg.scales), 4)
+	testing.expect(t, mg.scales[0] == .Down && mg.scales[1] == .Move && mg.scales[3] == .Up)
+	testing.expect_value(t, mg.scale, 2)
+	testing.expect_value(t, mg.rotation, 30)
+	testing.expect(t, !h.scaling)
 }
 
 // Polygons need three points.

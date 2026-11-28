@@ -11,12 +11,13 @@ package nv
 // backend comment above g_theme.
 //
 // The draw procs (_fill_rect, _stroke_rect, _draw_line, _fill_ellipse, _stroke_ellipse,
-// _stroke_arc, _stroke_polyline, _fill_polygon, _clip_push, _clip_pop, _draw_text, _draw_text_rotated,
-// _measure_text, _draw_image)
+// _stroke_arc, _stroke_polyline, _fill_polygon, _clip_push, _clip_pop, _transform_push, _transform_pop,
+// _draw_text, _draw_text_rotated, _measure_text, _draw_image)
 // belong to the contract too, but the core calls them directly: they are the canvas's hot path and
 // only run inside on_draw with a Painter the backend made, so no test replaces them (the tests log
 // the newer ones through g_draw_mock). A missing one fails at its call in nv.odin. _clip_push /
-// _clip_pop nest (save the drawing state, clip, restore it); the core keeps them balanced.
+// _clip_pop and _transform_push / _transform_pop nest together (save the drawing state, clip or
+// turn, restore it); the core keeps them balanced and in order.
 @(private) Backend :: struct {
 	// The app and its pages (see g_nav)
 	run:                 proc(),
@@ -56,7 +57,8 @@ package nv
 	font_load:           proc(f: ^Font, data: []u8) -> bool,
 	font_free:           proc(f: ^Font),
 	asset_read:          proc(path: string, allocator := context.allocator) -> []u8,
-	fetch_start:         proc(f: ^Fetch),
+	fetch_start:         proc(f: ^Fetch), // sets f.status and f.data, then fetch_notify on the UI thread
+	open_url:            proc(url: string) -> bool,
 	file_open:           proc(r: ^File_Request), // see File_Request
 	file_save:           proc(r: ^File_Request),
 	folder_open:         proc(r: ^File_Request), // File_Request.folder: report the full path in `name`
@@ -122,6 +124,7 @@ package nv
 	font_free           = _font_free,
 	asset_read          = _asset_read,
 	fetch_start         = _fetch_start,
+	open_url            = _open_url,
 	file_open           = _file_open,
 	file_save           = _file_save,
 	folder_open         = _folder_open,

@@ -21,6 +21,14 @@ foreign user32 {
 	SystemParametersInfoForDpi :: proc(uiAction, uiParam: win.UINT, pvParam: win.PVOID, fWinIni, dpi: win.UINT) -> win.BOOL ---
 	GetGestureInfo :: proc(hGestureInfo: win.HANDLE, pGestureInfo: ^GESTUREINFO) -> win.BOOL ---
 	CloseGestureInfoHandle :: proc(hGestureInfo: win.HANDLE) -> win.BOOL ---
+	SetGestureConfig :: proc(hwnd: win.HWND, dwReserved: win.DWORD, cIDs: win.UINT, pGestureConfig: ^GESTURECONFIG, cbSize: win.UINT) -> win.BOOL ---
+}
+
+// winuser.h's GESTURECONFIG.
+@(private) GESTURECONFIG :: struct {
+	dwID:    win.DWORD,
+	dwWant:  win.DWORD,
+	dwBlock: win.DWORD,
 }
 
 // winuser.h's GESTUREINFO (WM_GESTURE).
@@ -32,12 +40,15 @@ foreign user32 {
 	ptsLocation:  [2]i16, // POINTS, screen pixels
 	dwInstanceID: win.DWORD,
 	dwSequenceID: win.DWORD,
-	ullArguments: u64,    // GID_ZOOM: the fingers' distance
+	ullArguments: u64,    // GID_ZOOM: the fingers' distance; GID_ROTATE: the angle (GID_ROTATE_ANGLE_FROM_ARGUMENT)
 	cbExtraArgs:  win.UINT,
 }
 #assert(size_of(GESTUREINFO) == 56 || size_of(uintptr) == 4)
 @(private) WM_GESTURE :: 0x0119
 @(private) GID_ZOOM   :: 3
+@(private) GID_ROTATE :: 5
+@(private) GC_ZOOM    :: 1
+@(private) GC_ROTATE  :: 1
 @(private) GF_BEGIN   :: 1
 @(private) GF_END     :: 4
 

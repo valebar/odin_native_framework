@@ -6,7 +6,6 @@ package nv
 // modal to the window, with a filter by suffix. The file is read or written once the user
 // answered; the dialog is unreferenced from an idle, outside its own "response" emission.
 
-import "core:os"
 import "core:strings"
 
 @(private) GTK_FILE_CHOOSER_ACTION_OPEN :: i32(0)
@@ -60,11 +59,11 @@ file_chooser_response :: proc "c" (dialog: rawptr, response: i32, user: gpointer
 					file_set_result(r, path)
 					status = .Ok
 				} else if r.save {
-					if os.write_entire_file(path, r.data) == nil {
+					if file_write_to(r, path) {
 						file_set_result(r, path)
 						status = .Ok
 					}
-				} else if data, err := os.read_entire_file(path, nv_heap()); err == nil {
+				} else if data, ok := file_read_from(r, path); ok {
 					file_set_result(r, path, data)
 					status = .Ok
 				}

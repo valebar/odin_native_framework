@@ -9,6 +9,9 @@ import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
 import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
@@ -16,29 +19,33 @@ import java.io.OutputStream;
 // ACTION_OPEN_DOCUMENT / ACTION_CREATE_DOCUMENT; NvActivity hands the result here. The file is read
 // or written on a thread of its own and the answer delivered on the UI thread. `req` is a
 // ^File_Request; it is kept in a static field, so an Activity recreated meanwhile still answers it.
+// A path (File_Open.copy_to / File_Save.from_path) streams the file to or from it instead.
 public final class NvFiles {
     private static final int REQ_OPEN = 0x6E01, REQ_SAVE = 0x6E02;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static long pending;
     private static byte[] saveData;
+    private static String filePath; // copy_to / from_path, null for none
 
     // `extensions`: comma-separated, "" for any file.
-    static void open(Activity a, long req, String extensions) {
+    static void open(Activity a, long req, String extensions, String copyTo) {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
         String[] mimes = mimeTypes(extensions);
         if (mimes != null) i.putExtra(Intent.EXTRA_MIME_TYPES, mimes);
+        filePath = copyTo == null || copyTo.isEmpty() ? null : copyTo;
         start(a, req, i, REQ_OPEN);
     }
 
-    static void save(Activity a, long req, String name, String extension, byte[] data) {
+    static void save(Activity a, long req, String name, String extension, byte[] data, String fromPath) {
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         String mime = extension == null ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
         i.setType(mime != null ? mime : "application/octet-stream");
         i.putExtra(Intent.EXTRA_TITLE, name);
         saveData = data;
+        filePath = fromPath == null || fromPath.isEmpty() ? null : fromPath;
         start(a, req, i, REQ_SAVE);
     }
 
@@ -49,6 +56,7 @@ public final class NvFiles {
         } catch (Exception e) { // no document provider
             pending = 0;
             saveData = null;
+            filePath = null;
             main.post(() -> nativeOnDone(req, 2, null, null));
         }
     }
@@ -69,8 +77,10 @@ public final class NvFiles {
         if (code != REQ_OPEN && code != REQ_SAVE) return false;
         long req = pending;
         byte[] bytes = saveData;
+        String path = filePath;
         pending = 0;
         saveData = null;
+        filePath = null;
         if (req == 0) return true;
         Uri uri = data != null ? data.getData() : null;
         if (result != Activity.RESULT_OK || uri == null) {
@@ -85,14 +95,25 @@ public final class NvFiles {
             try {
                 if (code == REQ_OPEN) {
                     try (InputStream in = cr.openInputStream(uri)) {
-                        ByteArrayOutputStream out = new ByteArrayOutputStream();
-                        byte[] buf = new byte[16 * 1024];
-                        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                        read = out.toByteArray();
+                        if (path != null) {
+                            try (OutputStream out = new FileOutputStream(path)) {
+                                copy(in, out);
+                            }
+                        } else {
+                            ByteArrayOutputStream out = new ByteArrayOutputStream();
+                            copy(in, out);
+                            read = out.toByteArray();
+                        }
                     }
                 } else {
                     try (OutputStream out = cr.openOutputStream(uri, "wt")) {
-                        out.write(bytes);
+                        if (path != null) {
+                            try (InputStream in = new FileInputStream(path)) {
+                                copy(in, out);
+                            }
+                        } else {
+                            out.write(bytes);
+                        }
                     }
                 }
                 ok = true;
@@ -104,6 +125,11 @@ public final class NvFiles {
             main.post(() -> nativeOnDone(req, status, name, answer));
         }, "nv-files").start();
         return true;
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws IOException {
+        byte[] buf = new byte[64 * 1024];
+        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
     }
 
     private static String displayName(android.content.ContentResolver cr, Uri uri) {

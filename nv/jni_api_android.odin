@@ -1086,32 +1086,46 @@ nv_fetch_read_asset :: proc (env: JNI_Env, ctx: jobject, name: string) -> jobjec
 	return jni_call_object(env, nil, &jm_nv_fetch_read_asset, jv_obj(ctx), jv_obj(name_))
 }
 
-// static nv.NvFetch.start(long, java.lang.String)
-jm_nv_fetch_start := Jni_Method{cls = &jc_nv_fetch, name = "start", sig = "(JLjava/lang/String;)V", static = true}
-nv_fetch_start :: proc (env: JNI_Env, req: i64, url: string) {
+// static nv.NvFetch.start(long, java.lang.String, java.lang.String, int)
+jm_nv_fetch_start := Jni_Method{cls = &jc_nv_fetch, name = "start", sig = "(JLjava/lang/String;Ljava/lang/String;I)V", static = true}
+nv_fetch_start :: proc (env: JNI_Env, req: i64, url: string, userAgent: string, timeoutMs: int) {
 	url_ := jni_string(env, strings.clone_to_cstring(url, context.temp_allocator))
 	defer jni_delete_local_ref(env, url_)
-	jni_call_void(env, nil, &jm_nv_fetch_start, jv_long(req), jv_obj(url_))
+	userAgent_ := jni_string(env, strings.clone_to_cstring(userAgent, context.temp_allocator))
+	defer jni_delete_local_ref(env, userAgent_)
+	jni_call_void(env, nil, &jm_nv_fetch_start, jv_long(req), jv_obj(url_), jv_obj(userAgent_), jv_int(timeoutMs))
 }
 
-// static nv.NvFiles.open(android.app.Activity, long, java.lang.String)
-jm_nv_files_open := Jni_Method{cls = &jc_nv_files, name = "open", sig = "(Landroid/app/Activity;JLjava/lang/String;)V", static = true}
-nv_files_open :: proc (env: JNI_Env, a: jobject, req: i64, extensions: string) {
+// static nv.NvFetch.openUrl(android.app.Activity, java.lang.String)
+jm_nv_fetch_open_url := Jni_Method{cls = &jc_nv_fetch, name = "openUrl", sig = "(Landroid/app/Activity;Ljava/lang/String;)Z", static = true}
+nv_fetch_open_url :: proc (env: JNI_Env, a: jobject, url: string) -> bool {
+	url_ := jni_string(env, strings.clone_to_cstring(url, context.temp_allocator))
+	defer jni_delete_local_ref(env, url_)
+	return jni_call_bool(env, nil, &jm_nv_fetch_open_url, jv_obj(a), jv_obj(url_))
+}
+
+// static nv.NvFiles.open(android.app.Activity, long, java.lang.String, java.lang.String)
+jm_nv_files_open := Jni_Method{cls = &jc_nv_files, name = "open", sig = "(Landroid/app/Activity;JLjava/lang/String;Ljava/lang/String;)V", static = true}
+nv_files_open :: proc (env: JNI_Env, a: jobject, req: i64, extensions: string, copyTo: string) {
 	extensions_ := jni_string(env, strings.clone_to_cstring(extensions, context.temp_allocator))
 	defer jni_delete_local_ref(env, extensions_)
-	jni_call_void(env, nil, &jm_nv_files_open, jv_obj(a), jv_long(req), jv_obj(extensions_))
+	copyTo_ := jni_string(env, strings.clone_to_cstring(copyTo, context.temp_allocator))
+	defer jni_delete_local_ref(env, copyTo_)
+	jni_call_void(env, nil, &jm_nv_files_open, jv_obj(a), jv_long(req), jv_obj(extensions_), jv_obj(copyTo_))
 }
 
-// static nv.NvFiles.save(android.app.Activity, long, java.lang.String, java.lang.String, byte[])
-jm_nv_files_save := Jni_Method{cls = &jc_nv_files, name = "save", sig = "(Landroid/app/Activity;JLjava/lang/String;Ljava/lang/String;[B)V", static = true}
-nv_files_save :: proc (env: JNI_Env, a: jobject, req: i64, name: string, extension: string, data: []u8) {
+// static nv.NvFiles.save(android.app.Activity, long, java.lang.String, java.lang.String, byte[], java.lang.String)
+jm_nv_files_save := Jni_Method{cls = &jc_nv_files, name = "save", sig = "(Landroid/app/Activity;JLjava/lang/String;Ljava/lang/String;[BLjava/lang/String;)V", static = true}
+nv_files_save :: proc (env: JNI_Env, a: jobject, req: i64, name: string, extension: string, data: []u8, fromPath: string) {
 	name_ := jni_string(env, strings.clone_to_cstring(name, context.temp_allocator))
 	defer jni_delete_local_ref(env, name_)
 	extension_ := jni_string(env, strings.clone_to_cstring(extension, context.temp_allocator))
 	defer jni_delete_local_ref(env, extension_)
 	data_ := jni_byte_array(env, data)
 	defer jni_delete_local_ref(env, data_)
-	jni_call_void(env, nil, &jm_nv_files_save, jv_obj(a), jv_long(req), jv_obj(name_), jv_obj(extension_), jv_obj(data_))
+	fromPath_ := jni_string(env, strings.clone_to_cstring(fromPath, context.temp_allocator))
+	defer jni_delete_local_ref(env, fromPath_)
+	jni_call_void(env, nil, &jm_nv_files_save, jv_obj(a), jv_long(req), jv_obj(name_), jv_obj(extension_), jv_obj(data_), jv_obj(fromPath_))
 }
 
 // nv.NvTapListener.<init>(long, int)

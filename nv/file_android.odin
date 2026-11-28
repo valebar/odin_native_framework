@@ -4,20 +4,20 @@ package nv
 
 // Android file dialogs: nv.NvFiles starts the system document picker (ACTION_OPEN_DOCUMENT /
 // ACTION_CREATE_DOCUMENT) and answers through nativeOnDone on the UI thread, once the file was read
-// or written on a thread of its own.
+// or written (or copied, File_Open.copy_to / File_Save.from_path) on a thread of its own.
 
 import "core:strings"
 
 @(private)
 _file_open :: proc(r: ^File_Request) {
-	nv_files_open(g_android.env, g_android.activity, i64(uintptr(r)), strings.join(r.extensions, ",", context.temp_allocator))
+	nv_files_open(g_android.env, g_android.activity, i64(uintptr(r)), strings.join(r.extensions, ",", context.temp_allocator), r.path)
 }
 
 @(private)
 _file_save :: proc(r: ^File_Request) {
 	name := r.name != "" ? r.name : "file"
 	ext := len(r.extensions) > 0 ? r.extensions[0] : ""
-	nv_files_save(g_android.env, g_android.activity, i64(uintptr(r)), name, ext, r.data)
+	nv_files_save(g_android.env, g_android.activity, i64(uintptr(r)), name, ext, r.data, r.path)
 }
 
 @(export, link_name="Java_nv_NvFiles_nativeOnDone")

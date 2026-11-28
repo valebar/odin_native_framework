@@ -259,12 +259,19 @@ function canvasCreate(h) {
 	s.pinch = null;
 	const pinch = () => {
 		const [a, b] = [...s.touches.values()];
-		return {span: Math.hypot(b[0] - a[0], b[1] - a[1]), spanY: Math.abs(b[1] - a[1]), fx: (a[0] + b[0]) / 2, fy: (a[1] + b[1]) / 2};
+		return {span: Math.hypot(b[0] - a[0], b[1] - a[1]), spanY: Math.abs(b[1] - a[1]), fx: (a[0] + b[0]) / 2, fy: (a[1] + b[1]) / 2,
+			angle: Math.atan2(b[1] - a[1], b[0] - a[0])};
 	};
+	// The turn adds up the steps between moves (degrees, clockwise on screen: y is down).
 	const pinchSend = (kind, e) => {
 		const p = pinch(), q = s.pinch;
 		const scale = q.span > 0 ? p.span / q.span : 1, vscale = q.spanY > 0 && p.spanY > 0 ? p.spanY / q.spanY : 1;
-		ex.nv_web_scale(s.h, kind, scale, vscale, p.fx, p.fy, mods(e));
+		let d = p.angle - q.last;
+		while (d > Math.PI) d -= 2 * Math.PI;
+		while (d < -Math.PI) d += 2 * Math.PI;
+		q.turn += d * 180 / Math.PI;
+		q.last = p.angle;
+		ex.nv_web_scale(s.h, kind, scale, vscale, p.fx, p.fy, mods(e), q.turn);
 	};
 	c.addEventListener("pointerdown", (e) => {
 		if (e.button !== 0) return;
@@ -273,7 +280,9 @@ function canvasCreate(h) {
 			if (s.touches.size === 2 && !s.pinch) {
 				c.setPointerCapture(e.pointerId);
 				s.pinch = pinch();
-				ex.nv_web_scale(s.h, 0, 1, 1, s.pinch.fx, s.pinch.fy, mods(e));
+				s.pinch.last = s.pinch.angle;
+				s.pinch.turn = 0;
+				ex.nv_web_scale(s.h, 0, 1, 1, s.pinch.fx, s.pinch.fy, mods(e), 0);
 			}
 			return;
 		}
@@ -431,12 +440,13 @@ function imageRgba(img, b) {
 
 const assets = new Map(); // path under app/assets -> bytes, all loaded before the app starts
 
-function deliver(f, bytes) {
+// `status` 0 without a response.
+function deliver(f, status, bytes) {
 	if (!ex) return;
-	if (!bytes) { ex.nv_web_fetched(f, 0, -1); return; }
+	if (!bytes) { ex.nv_web_fetched(f, status, 0, -1); return; }
 	const p = ex.nv_web_alloc(bytes.length);
 	mem.loadBytes(p, bytes.length).set(bytes);
-	ex.nv_web_fetched(f, p, bytes.length);
+	ex.nv_web_fetched(f, status, p, bytes.length);
 }
 
 // ---- theme ----
@@ -596,6 +606,13 @@ const imports = {
 		cur.ctx.restore(); // colours, width and font go back to what clip_push saw
 		cur.fill = cur.stroke = cur.font = cur.lw = undefined;
 	},
+	js_transform_push: (cx, cy, angle) => {
+		const ctx = cur.ctx;
+		ctx.save(); // popped like a clip
+		ctx.translate(cx, cy);
+		ctx.rotate(angle);
+		ctx.translate(-cx, -cy);
+	},
 	// (x, y) is the top-left of the line box: the baseline is the font's ascent below it.
 	js_draw_text: (p, n, x, y, size, weight, italic, font, c) => {
 		const ctx = fillStyle(c);
@@ -626,6 +643,19 @@ const imports = {
 	},
 
 	js_bitmap: (p, n) => bitmapCreate(mem.loadBytes(p, n).slice()),
+	// bitmap_fetch: an <img> loads it, so a server without CORS headers still shows (a canvas that
+	// draws it is tainted, and nothing reads a canvas back). Its id (0 failed) and size to Odin.
+	js_fetch_image: (p, n, f) => {
+		const src = S(p, n);
+		const img = new Image();
+		img.decoding = "async";
+		img.onload = () => {
+			bitmaps.push({blob: null, image: img, url: null, src, alive: true});
+			if (ex) ex.nv_web_image(f, bitmaps.length - 1, img.naturalWidth, img.naturalHeight);
+		};
+		img.onerror = () => { if (ex) ex.nv_web_image(f, 0, 0, 0); };
+		img.src = src;
+	},
 	js_bitmap_rgba: bitmapRgba,
 	js_bitmap_set_rgba: (id, p) => { if (bitmaps[id]) bitmapPut(bitmaps[id], p); },
 	js_bitmap_release: (id) => {
@@ -633,7 +663,7 @@ const imports = {
 		if (!b) return;
 		b.alive = false;
 		if (b.ctx) { b.image.width = b.image.height = 0; } // a pixel bitmap's canvas: its memory goes now
-		else if (b.image) b.image.close();
+		else if (b.image && b.image.close) b.image.close(); // an <img> (js_fetch_image) has none
 		if (b.url) URL.revokeObjectURL(b.url);
 		bitmaps[id] = null;
 	},
@@ -645,6 +675,8 @@ const imports = {
 		if (!b) { img.removeAttribute("src"); img.classList.add("nv-hidden"); return; }
 		if (b.ctx) {
 			imageRgba(img, b);
+		} else if (b.src) {
+			img.src = b.src; // a fetched image's own URL
 		} else {
 			if (!b.url) b.url = URL.createObjectURL(b.blob);
 			img.src = b.url;
@@ -678,11 +710,16 @@ const imports = {
 		const a = assets.get(S(p, n));
 		if (a && a.length <= bn) mem.loadBytes(bp, a.length).set(a);
 	},
-	js_fetch: (p, n, f) => {
-		fetch(S(p, n))
-			.then((r) => (r.ok ? r.arrayBuffer() : null))
-			.then((b) => deliver(f, b ? new Uint8Array(b) : null), () => deliver(f, null));
+	// No User-Agent: browsers send their own. A timeout aborts the request.
+	js_fetch: (p, n, f, timeoutMs) => {
+		const ctl = timeoutMs > 0 ? new AbortController() : null;
+		const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : 0;
+		const done = (status, b) => { if (timer) clearTimeout(timer); deliver(f, status, b); };
+		fetch(S(p, n), ctl ? {signal: ctl.signal} : undefined)
+			.then((r) => r.arrayBuffer().then((b) => done(r.status, new Uint8Array(b))), () => done(0, null))
+			.catch(() => done(0, null));
 	},
+	js_open_url: (p, n) => !!window.open(S(p, n), "_blank", "noopener"),
 	js_timeout: (ms, t) => { setTimeout(() => ex.nv_web_timer(t), ms); },
 	js_file_open: (r, p, n) => fileOpen(r, S(p, n)),
 	js_file_save: (r, p, n, dp, dn) => fileSave(r, S(p, n), mem.loadBytes(dp, dn).slice()),

@@ -2,9 +2,9 @@
 #+private
 package nv
 
-// Image downloads on macOS / iOS: a detached raw pthread per download runs the blocking
-// `_http_get` (cg.odin) and hands the result to the UI thread with `_post_main`, which calls
-// fetch_notify from the main queue. Raw pthread rather than core:thread, whose Darwin file
+// Downloads (bitmap_fetch, http_get) on macOS / iOS: a detached raw pthread per download runs the
+// blocking `_http_get` (cg.odin) and hands the result to the UI thread with `_post_main`, which
+// calls fetch_notify from the main queue. Raw pthread rather than core:thread, whose Darwin file
 // (thread_name_darwin.odin) links `System.framework`, which the iPhoneSimulator SDK lacks.
 // Assets are files next to the executable (inside the .app on iOS).
 
@@ -26,13 +26,13 @@ _fetch_start :: proc(f: ^Fetch) {
 	posix.pthread_detach(tid)
 }
 
-// Only `url` and `data` are touched here; `_http_get` allocates `data` on the heap and uses no
-// temp allocator, so the thread leaves nothing behind.
+// Only the request's fields and `status` / `data` are touched here; `_http_get` allocates `data`
+// on the heap and uses no temp allocator, so the thread leaves nothing behind.
 @(private)
 fetch_worker :: proc "c" (arg: rawptr) -> rawptr {
 	context = runtime.default_context()
 	f := (^Fetch)(arg)
-	f.data = _http_get(f.url)
+	_http_get(f)
 	_post_main(f)
 	return nil
 }

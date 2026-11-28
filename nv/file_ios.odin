@@ -38,7 +38,7 @@ _file_open :: proc(r: ^File_Request) {
 _file_save :: proc(r: ^File_Request) {
 	name := r.name != "" ? r.name : "file"
 	path := strings.concatenate({file_temp_dir(), "/", name}, nv_heap())
-	if os.write_entire_file(path, r.data) != nil {
+	if !file_write_to(r, path) {
 		delete(path, nv_heap())
 		post_main(proc(r: rawptr) { file_notify((^File_Request)(r), .Failed) }, r)
 		return
@@ -87,7 +87,7 @@ file_picker_did_pick :: proc "c" (self: NS.id, _: NS.SEL, picker: NS.id, urls: ^
 			file_set_result(r, path)
 			status = .Ok
 		} else {
-			if data, err := os.read_entire_file(path, nv_heap()); err == nil {
+			if data, ok := file_read_from(r, path); ok {
 				file_set_result(r, path, data)
 				status = .Ok
 			}

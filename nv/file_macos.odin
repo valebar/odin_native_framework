@@ -6,7 +6,6 @@ package nv
 // with a global block whose user data is the request. The panel (retained) is in r.native, the
 // block in r.extra; both go once the completion handler returned.
 
-import "core:os"
 import NS "core:sys/darwin/Foundation"
 
 @(private)
@@ -65,11 +64,11 @@ file_sheet_done :: proc "c" (user: rawptr, response: NS.Integer) {
 			file_set_result(r, path)
 			status = .Ok
 		} else if r.save {
-			if os.write_entire_file(path, r.data) == nil {
+			if file_write_to(r, path) {
 				file_set_result(r, path)
 				status = .Ok
 			}
-		} else if data, err := os.read_entire_file(path, nv_heap()); err == nil {
+		} else if data, ok := file_read_from(r, path); ok {
 			file_set_result(r, path, data)
 			status = .Ok
 		}

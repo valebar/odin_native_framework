@@ -74,6 +74,7 @@ foreign nv_js {
 	js_fill_polygon   :: proc(points: rawptr, n: i32, argb: u32) --- // n [2]f64 points
 	js_clip_push      :: proc(x, y, w, h: f64) ---
 	js_clip_pop       :: proc() ---
+	js_transform_push :: proc(cx, cy, angle: f64) ---
 	js_draw_text      :: proc(text: string, x, y, size: f64, weight: i32, italic: b32, font: i32, argb: u32) ---
 	js_draw_text_rotated :: proc(text: string, x, y, angle, size: f64, weight: i32, italic: b32, font: i32, argb: u32) ---
 	js_measure_text   :: proc(text: string, size: f64, weight: i32, italic: b32, font: i32) -> f64 ---
@@ -90,7 +91,9 @@ foreign nv_js {
 	js_font_release   :: proc(font: i32) ---
 	js_asset_size     :: proc(path: string) -> int --- // -1 when missing
 	js_asset_copy     :: proc(path: string, buf: []u8) ---
-	js_fetch          :: proc(url: string, f: ^Fetch) ---
+	js_fetch          :: proc(url: string, f: ^Fetch, timeout_ms: i32) ---
+	js_fetch_image    :: proc(url: string, f: ^Fetch) ---
+	js_open_url       :: proc(url: string) -> b32 ---
 	js_timeout        :: proc(ms: i32, t: ^Timer) ---
 	js_file_open      :: proc(r: ^File_Request, accept: string) ---
 	js_file_save      :: proc(r: ^File_Request, name: string, data: []u8) ---
@@ -285,11 +288,11 @@ nv_web_scroll :: proc "c" (h: ^Canvas_Handle, dx, dy, x, y: f64, pixels, mods: i
 	return true
 }
 
-// Two touches' pinch: kind 0 begin, 1 change, 2 end.
+// Two touches' pinch: kind 0 begin, 1 change, 2 end; the turn in degrees since the begin.
 @(private, export)
-nv_web_scale :: proc "c" (h: ^Canvas_Handle, kind: i32, scale, vscale, fx, fy: f64, mods: i32) {
+nv_web_scale :: proc "c" (h: ^Canvas_Handle, kind: i32, scale, vscale, fx, fy: f64, mods: i32, rotation: f64) {
 	context = h.ctx
-	canvas_scale_notify(h, Pointer(kind), scale, vscale, fx, fy, transmute(Modifiers)u8(mods))
+	canvas_scale_notify(h, Pointer(kind), scale, vscale, fx, fy, transmute(Modifiers)u8(mods), rotation)
 }
 
 // A buffer for bytes nv.js hands over (a download), on the heap like Fetch.data.
@@ -299,12 +302,26 @@ nv_web_alloc :: proc "c" (n: i32) -> rawptr {
 	return raw_data(make([]u8, int(max(n, 0)), nv_heap()))
 }
 
-// A download finished: `n` bytes at `data` (from nv_web_alloc), or n < 0 on failure.
+// A download finished: the status (0 without a response) and `n` bytes at `data` (from
+// nv_web_alloc), or n < 0 without any.
 @(private, export)
-nv_web_fetched :: proc "c" (f: ^Fetch, data: rawptr, n: i32) {
+nv_web_fetched :: proc "c" (f: ^Fetch, status: i32, data: rawptr, n: i32) {
 	context = f.ctx
+	f.status = int(status)
 	if n >= 0 do f.data = ([^]u8)(data)[:n]
 	fetch_notify(f)
+}
+
+// bitmap_fetch's <img> loaded (id > 0, its size) or failed (0).
+@(private, export)
+nv_web_image :: proc "c" (f: ^Fetch, id, w, h: i32) {
+	context = f.ctx
+	b: ^Bitmap
+	if id > 0 {
+		b = new(Bitmap)
+		b^ = {width = int(w), height = int(h), refs = 1, native = rawptr(uintptr(id))}
+	}
+	fetch_notify_bitmap(f, b)
 }
 
 // A file dialog ended: the name and the bytes (open) are from nv_web_alloc, taken over here.

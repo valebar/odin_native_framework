@@ -9,6 +9,10 @@ import "core:strings"
 
 @(private)
 _file_open :: proc(r: ^File_Request) {
+	if r.path != "" { // no files to copy to
+		post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
+		return
+	}
 	accept := make([]string, len(r.extensions), context.temp_allocator)
 	for e, i in r.extensions do accept[i] = strings.concatenate({".", e}, context.temp_allocator)
 	js_file_open(r, strings.join(accept, ",", context.temp_allocator))
@@ -16,6 +20,10 @@ _file_open :: proc(r: ^File_Request) {
 
 @(private)
 _file_save :: proc(r: ^File_Request) {
+	if r.path != "" { // no files to save from
+		post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
+		return
+	}
 	name := r.name
 	if name == "" do name = len(r.extensions) > 0 ? strings.concatenate({"file.", r.extensions[0]}, context.temp_allocator) : "file"
 	js_file_save(r, name, r.data)
