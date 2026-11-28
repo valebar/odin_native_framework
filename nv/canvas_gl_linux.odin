@@ -163,8 +163,9 @@ on_gl_render :: proc "c" (area: ^GtkWidget, _: rawptr, user: gpointer) -> gboole
 
 // ---- the Painter on nanovg (canvas_linux.odin's _ops come here for a gpu canvas) ----
 
+// nil for cairo, including a Painter without a canvas (an image's, image_linux.odin).
 gl_of :: #force_inline proc "contextless" (p: ^Painter) -> ^nvg.Context {
-	return p.h.canvas.gpu ? (^Gl_Canvas)(p.native).vg : nil
+	return p.h != nil && p.h.canvas.gpu ? (^Gl_Canvas)(p.native).vg : nil
 }
 
 gl_fill_rect :: proc(vg: ^nvg.Context, x, y, w, h: f64, color: Color) {
