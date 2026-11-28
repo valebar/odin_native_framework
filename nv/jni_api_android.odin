@@ -740,6 +740,12 @@ paint_set_stroke_width :: proc "contextless" (env: JNI_Env, self: jobject, width
 	jni_call_void(env, self, &jm_paint_set_stroke_width, jv_float(width))
 }
 
+// android.graphics.Paint.setFilterBitmap(boolean)
+jm_paint_set_filter_bitmap := Jni_Method{cls = &jc_paint, name = "setFilterBitmap", sig = "(Z)V"}
+paint_set_filter_bitmap :: proc "contextless" (env: JNI_Env, self: jobject, filter: bool) {
+	jni_call_void(env, self, &jm_paint_set_filter_bitmap, jv_bool(filter))
+}
+
 // android.graphics.Paint.setTextSize(float)
 jm_paint_set_text_size := Jni_Method{cls = &jc_paint, name = "setTextSize", sig = "(F)V"}
 paint_set_text_size :: proc "contextless" (env: JNI_Env, self: jobject, size: f32) {

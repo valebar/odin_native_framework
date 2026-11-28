@@ -293,13 +293,14 @@ _clip_pop :: proc(p: ^Painter) {
 	canvas_restore(g_android.env, jobject(p.native))
 }
 
-// Canvas.save + rotate about the point (degrees) / restore, like the clips.
+// Canvas.save + rotate (degrees) and scale about the point / restore, like the clips.
 @(private)
-_transform_push :: proc(p: ^Painter, cx, cy, angle: f64) {
+_transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 1) {
 	env := g_android.env
 	cv := jobject(p.native)
 	canvas_save(env, cv)
 	canvas_translate(env, cv, f32(cx), f32(cy))
+	if sx != 1 || sy != 1 do canvas_scale(env, cv, f32(sx), f32(sy))
 	canvas_rotate(env, cv, f32(angle * 180 / math.PI))
 	canvas_translate(env, cv, f32(-cx), f32(-cy))
 }

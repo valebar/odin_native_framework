@@ -74,12 +74,12 @@ foreign nv_js {
 	js_fill_polygon   :: proc(points: rawptr, n: i32, argb: u32) --- // n [2]f64 points
 	js_clip_push      :: proc(x, y, w, h: f64) ---
 	js_clip_pop       :: proc() ---
-	js_transform_push :: proc(cx, cy, angle: f64) ---
+	js_transform_push :: proc(cx, cy, angle, sx, sy: f64) ---
 	js_draw_text      :: proc(text: string, x, y, size: f64, weight: i32, italic: b32, font: i32, argb: u32) ---
 	js_draw_text_rotated :: proc(text: string, x, y, angle, size: f64, weight: i32, italic: b32, font: i32, argb: u32) ---
 	js_measure_text   :: proc(text: string, size: f64, weight: i32, italic: b32, font: i32) -> f64 ---
 	js_text_height    :: proc(size: f64, weight: i32, italic: b32, font: i32) -> f64 ---
-	js_draw_image     :: proc(bitmap: i32, x, y, w, h: f64) ---
+	js_draw_image     :: proc(bitmap: i32, x, y, w, h: f64, smooth: b32) ---
 
 	// Bitmaps, fonts, assets, downloads, timers
 	js_bitmap         :: proc(data: []u8) -> i32 ---

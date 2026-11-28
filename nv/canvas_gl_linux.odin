@@ -260,9 +260,10 @@ gl_clip_pop :: proc(vg: ^nvg.Context) {
 	nvg.Restore(vg)
 }
 
-gl_transform_push :: proc(vg: ^nvg.Context, cx, cy, angle: f64) {
+gl_transform_push :: proc(vg: ^nvg.Context, cx, cy, angle, sx, sy: f64) {
 	nvg.Save(vg)
 	nvg.Translate(vg, f32(cx), f32(cy))
+	if sx != 1 || sy != 1 do nvg.Scale(vg, f32(sx), f32(sy))
 	nvg.Rotate(vg, f32(angle))
 	nvg.Translate(vg, f32(-cx), f32(-cy))
 }
@@ -362,8 +363,9 @@ gl_measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width,
 }
 
 // A bitmap is uploaded once per draw it is in (a video frame changes in place), as RGBA from the
-// cairo surface's premultiplied BGRA.
-gl_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64) {
+// cairo surface's premultiplied BGRA. Nearest sampling is an image of its own (nanovg's flags are
+// the image's), kept under the surface's address + 1.
+gl_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool) {
 	c := (^Gl_Canvas)(p.native)
 	surf := (^cairo_surface_t)(b.native)
 	if surf == nil do return
@@ -379,16 +381,19 @@ gl_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64) {
 			d[0], d[1], d[2], d[3] = s[2], s[1], s[0], s[3]
 		}
 	}
-	id, ok := c.images[surf]
-	if ok && c.image_gen[surf] == c.gen {
+	key := smooth ? rawptr(surf) : rawptr(uintptr(surf) + 1)
+	id, ok := c.images[key]
+	if ok && c.image_gen[key] == c.gen {
 		// drawn twice in one frame: the upload is there already
 	} else if ok {
 		nvg.UpdateImage(c.vg, id, px)
 	} else {
-		id = nvg.CreateImageRGBA(c.vg, b.width, b.height, {.PREMULTIPLIED}, px)
-		c.images[surf] = id
+		flags: nvg.ImageFlags = {.PREMULTIPLIED}
+		if !smooth do flags += {.NEAREST}
+		id = nvg.CreateImageRGBA(c.vg, b.width, b.height, flags, px)
+		c.images[key] = id
 	}
-	c.image_gen[surf] = c.gen
+	c.image_gen[key] = c.gen
 	paint := nvg.ImagePattern(f32(x), f32(y), f32(w), f32(h), 0, id, 1)
 	nvg.BeginPath(c.vg)
 	nvg.Rect(c.vg, f32(x), f32(y), f32(w), f32(h))

@@ -534,12 +534,13 @@ _draw_text_rotated :: proc(p: ^Painter, text: string, x, y, angle: f64, style: T
 	rt->SetTransform(&old)
 }
 
-// `m` after a rotation about (x, y), clockwise for a positive angle: the rotation applies first.
+// `m` after a rotation about (x, y), clockwise for a positive angle, then a scale about the same
+// point: both apply before `m`.
 @(private)
-d2d_turned :: proc "contextless" (m: D2D1_MATRIX_3X2_F, x, y, angle: f64) -> D2D1_MATRIX_3X2_F {
+d2d_turned :: proc "contextless" (m: D2D1_MATRIX_3X2_F, x, y, angle: f64, sx: f64 = 1, sy: f64 = 1) -> D2D1_MATRIX_3X2_F {
 	cs, sn := f32(math.cos(angle)), f32(math.sin(angle))
-	fx, fy := f32(x), f32(y)
-	r := [6]f32{cs, sn, -sn, cs, fx - fx * cs + fy * sn, fy - fx * sn - fy * cs}
+	fx, fy, kx, ky := f32(x), f32(y), f32(sx), f32(sy)
+	r := [6]f32{kx * cs, ky * sn, -kx * sn, ky * cs, fx - kx * (fx * cs - fy * sn), fy - ky * (fx * sn + fy * cs)}
 	o := transmute([6]f32)m
 	return transmute(D2D1_MATRIX_3X2_F)[6]f32{
 		r[0] * o[0] + r[1] * o[2], r[0] * o[1] + r[1] * o[3],
@@ -551,14 +552,14 @@ d2d_turned :: proc "contextless" (m: D2D1_MATRIX_3X2_F, x, y, angle: f64) -> D2D
 // The target's world transform, kept on the canvas's stack to restore (the clips are D2D's own
 // layer stack: a clip pushed inside a turn clips to its bounding box).
 @(private)
-_transform_push :: proc(p: ^Painter, cx, cy, angle: f64) {
+_transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 1) {
 	c := (^Windows_Canvas)(p.h.extra)
 	rt := target_of(p)
 	old: D2D1_MATRIX_3X2_F
 	rt->GetTransform(&old)
 	if c.turned < len(c.turns) do c.turns[c.turned] = old
 	c.turned += 1
-	m := d2d_turned(old, cx, cy, angle)
+	m := d2d_turned(old, cx, cy, angle, sx, sy)
 	rt->SetTransform(&m)
 }
 
@@ -630,14 +631,15 @@ canvas_bitmap :: proc(b: ^Bitmap) -> ^ID2D1Bitmap {
 	return bmp
 }
 
-// Stretched over the rect, cubic where the target is a device context (Windows 8+).
+// Stretched over the rect, cubic where the target is a device context (Windows 8+); nearest
+// when not smooth.
 @(private)
-_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64) {
+_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
 	bmp := canvas_bitmap(b)
 	if bmp == nil do return
 	dest := rect_f(x, y, w, h)
-	if g_d2d.dc != nil do g_d2d.dc->DrawBitmap1(bmp, &dest, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nil, nil)
-	else do target_of(p)->DrawBitmap(bmp, &dest, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nil)
+	if g_d2d.dc != nil do g_d2d.dc->DrawBitmap1(bmp, &dest, 1, smooth ? D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC : D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nil, nil)
+	else do target_of(p)->DrawBitmap(bmp, &dest, 1, smooth ? D2D1_BITMAP_INTERPOLATION_MODE_LINEAR : D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nil)
 }
 
 // The keyboard's Shift, Ctrl, Alt and Windows keys now.

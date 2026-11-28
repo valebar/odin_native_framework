@@ -61,13 +61,14 @@ _bitmap_free :: proc(b: ^Bitmap) {
 }
 
 @(private)
-_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64) {
-	if gl_of(p) != nil { gl_draw_image(p, b, x, y, w, h); return }
+_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
+	if gl_of(p) != nil { gl_draw_image(p, b, x, y, w, h, smooth); return }
 	cr := (^cairo_t)(p.native)
 	cairo_save(cr)
 	cairo_translate(cr, x, y)
 	cairo_scale(cr, w / f64(b.width), h / f64(b.height))
 	cairo_set_source_surface(cr, (^cairo_surface_t)(b.native), 0, 0)
+	if !smooth do cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST)
 	cairo_new_path(cr)
 	cairo_rectangle(cr, 0, 0, f64(b.width), f64(b.height))
 	cairo_fill(cr)

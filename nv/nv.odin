@@ -1159,10 +1159,10 @@ canvas_pointer_notify :: proc(h: ^Canvas_Handle, kind: Pointer, x, y: f64, mods 
 	h.canvas.on_pointer(h.canvas.user, kind, x, y)
 }
 
-// Draws `b` stretched over the rect.
-draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64) {
+// Draws `b` stretched over the rect; `smooth` false samples the nearest pixel.
+draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
 	if b == nil do return
-	_draw_image(p, b, x, y, w, h)
+	_draw_image(p, b, x, y, w, h, smooth)
 }
 
 // One stroked path through `points`: round joins, butt ends. Fewer than two points draw nothing.
@@ -1212,18 +1212,19 @@ clip_pop :: proc(p: ^Painter) {
 }
 
 // Turns what is drawn next by `angle` radians about (cx, cy), clockwise on screen for a positive
-// angle (as draw_text_rotated), until the matching transform_pop. It nests with the clips (each
-// pops in reverse order of the pushes); what on_draw leaves pushed is popped after it. At most 64
-// levels of both.
-transform_push :: proc(p: ^Painter, cx, cy, angle: f64) {
+// angle (as draw_text_rotated), then scales it by (sx, sy) about the same point (-1 flips), until
+// the matching transform_pop. It nests with the clips (each pops in reverse order of the pushes);
+// what on_draw leaves pushed is popped after it. At most 64 levels of both.
+transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 1) {
 	if p.clips >= 64 do return
 	p.clips += 1
 	p.turns |= 1 << uint(p.clips - 1)
 	if g_draw_mock != nil {
-		g_draw_mock("transform_push %v %v %v", cx, cy, angle)
+		if sx == 1 && sy == 1 do g_draw_mock("transform_push %v %v %v", cx, cy, angle)
+		else do g_draw_mock("transform_push %v %v %v %v %v", cx, cy, angle, sx, sy)
 		return
 	}
-	_transform_push(p, cx, cy, angle)
+	_transform_push(p, cx, cy, angle, sx, sy)
 }
 
 // Ends the innermost transform_push; without one (or with a clip_push inside it) it does nothing.
