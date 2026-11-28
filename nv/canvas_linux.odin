@@ -145,8 +145,7 @@ ellipse_path :: proc "contextless" (cr: ^cairo_t, x, y, w, h: f64) {
 @(private)
 _fill_ellipse :: proc(p: ^Painter, x, y, w, h: f64, color: Color) {
 	if vg := gl_of(p); vg != nil {
-		gl_ellipse(vg, x, y, w, h)
-		nvg_fill(vg, color)
+		if gl_ellipse(vg, x, y, w, h) do nvg_fill(vg, color)
 		return
 	}
 	cr := cairo_of(p, color)
@@ -157,8 +156,7 @@ _fill_ellipse :: proc(p: ^Painter, x, y, w, h: f64, color: Color) {
 @(private)
 _stroke_ellipse :: proc(p: ^Painter, x, y, w, h: f64, color: Color, width: f64) {
 	if vg := gl_of(p); vg != nil {
-		gl_ellipse(vg, x, y, w, h)
-		gl_stroke(vg, color, width)
+		if gl_ellipse(vg, x, y, w, h) do gl_stroke(vg, color, width)
 		return
 	}
 	cr := cairo_of(p, color)

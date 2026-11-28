@@ -194,27 +194,47 @@ gl_stroke_rect :: proc(vg: ^nvg.Context, x, y, w, h: f64, color: Color, width: f
 	gl_stroke(vg, color, width)
 }
 
+// nanovg merges a path's points closer than its distTol (0.01 / the pixel ratio); a path left with
+// one point indexes pts[-1] in __flattenPaths. Paths within this of their first point are drawn
+// as cairo draws them instead: nothing, or a round cap's dot.
+GL_MERGE_TOL :: 0.01
+
+gl_degenerate :: proc "contextless" (points: [][2]f64) -> bool {
+	for pt in points[1:] do if abs(pt.x - points[0].x) > GL_MERGE_TOL || abs(pt.y - points[0].y) > GL_MERGE_TOL do return false
+	return true
+}
+
 gl_draw_line :: proc(vg: ^nvg.Context, x0, y0, x1, y1: f64, color: Color, width: f64) {
 	nvg.BeginPath(vg)
+	if gl_degenerate({{x0, y0}, {x1, y1}}) { // the round caps' dot
+		nvg.Circle(vg, f32(x0), f32(y0), f32(width / 2))
+		nvg_fill(vg, color)
+		return
+	}
 	nvg.MoveTo(vg, f32(x0), f32(y0))
 	nvg.LineTo(vg, f32(x1), f32(y1))
 	gl_stroke(vg, color, width, .ROUND)
 }
 
-gl_ellipse :: proc(vg: ^nvg.Context, x, y, w, h: f64) {
+// false: too small to draw (gl_degenerate), with no path made.
+gl_ellipse :: proc(vg: ^nvg.Context, x, y, w, h: f64) -> bool {
+	if abs(w) <= 2 * GL_MERGE_TOL && abs(h) <= 2 * GL_MERGE_TOL do return false
 	nvg.BeginPath(vg)
 	nvg.Ellipse(vg, f32(x + w / 2), f32(y + h / 2), f32(w / 2), f32(h / 2))
+	return true
 }
 
 gl_stroke_arc :: proc(vg: ^nvg.Context, cx, cy, radius, start, sweep: f64, color: Color, width: f64) {
 	a0 := start * math.PI / 180
 	a1 := a0 + sweep * math.PI / 180
+	if abs(radius * (a1 - a0)) <= GL_MERGE_TOL do return
 	nvg.BeginPath(vg)
 	nvg.Arc(vg, f32(cx), f32(cy), f32(radius), f32(a0), f32(a1), sweep >= 0 ? .CW : .CCW)
 	gl_stroke(vg, color, width)
 }
 
 gl_stroke_polyline :: proc(vg: ^nvg.Context, points: [][2]f64, color: Color, width: f64) {
+	if gl_degenerate(points) do return // butt caps: nothing
 	nvg.BeginPath(vg)
 	nvg.MoveTo(vg, f32(points[0].x), f32(points[0].y))
 	for pt in points[1:] do nvg.LineTo(vg, f32(pt.x), f32(pt.y))
@@ -223,6 +243,7 @@ gl_stroke_polyline :: proc(vg: ^nvg.Context, points: [][2]f64, color: Color, wid
 
 // nanovg makes a single path's winding solid whichever way the points go.
 gl_fill_polygon :: proc(vg: ^nvg.Context, points: [][2]f64, color: Color) {
+	if gl_degenerate(points) do return
 	nvg.BeginPath(vg)
 	nvg.MoveTo(vg, f32(points[0].x), f32(points[0].y))
 	for pt in points[1:] do nvg.LineTo(vg, f32(pt.x), f32(pt.y))
