@@ -108,6 +108,18 @@ on_gl_realize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 		g_gl_loaded = true
 	}
 	c.vg = nvgl.Create({.ANTI_ALIAS, .STENCIL_STROKES})
+	if c.vg != nil do c.vg.fs.callbackResize = gl_atlas_resized
+}
+
+// vendor:nanovg's own resize callback uploads fontstash's textureData at the new size, but
+// fontstash.ExpandAtlas calls it before growing the data: the upload reads past the old atlas
+// and crashes. The new texture starts empty instead; ExpandAtlas marks what the atlas held dirty,
+// so the next flush uploads it. The old texture stays (text drawn earlier this frame uses it):
+// the atlas doubles each time, so all of them together stay under the newest one's size.
+@(private = "file")
+gl_atlas_resized :: proc(data: rawptr, w, h: int) {
+	vg := (^nvg.Context)(data)
+	vg.fontImages[0] = vg.params.renderCreateTexture(vg.params.userPtr, .Alpha, w, h, {}, nil)
 }
 
 @(private = "file")
