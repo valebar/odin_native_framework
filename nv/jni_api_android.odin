@@ -1156,6 +1156,26 @@ nv_files_save :: proc (env: JNI_Env, a: jobject, req: i64, name: string, extensi
 	jni_call_void(env, nil, &jm_nv_files_save, jv_obj(a), jv_long(req), jv_obj(name_), jv_obj(extension_), jv_obj(data_), jv_obj(fromPath_))
 }
 
+// static nv.NvFiles.location(android.app.Activity, long, java.lang.String, java.lang.String)
+jm_nv_files_location := Jni_Method{cls = &jc_nv_files, name = "location", sig = "(Landroid/app/Activity;JLjava/lang/String;Ljava/lang/String;)V", static = true}
+nv_files_location :: proc (env: JNI_Env, a: jobject, req: i64, name: string, extension: string) {
+	name_ := jni_string(env, strings.clone_to_cstring(name, context.temp_allocator))
+	defer jni_delete_local_ref(env, name_)
+	extension_ := jni_string(env, strings.clone_to_cstring(extension, context.temp_allocator))
+	defer jni_delete_local_ref(env, extension_)
+	jni_call_void(env, nil, &jm_nv_files_location, jv_obj(a), jv_long(req), jv_obj(name_), jv_obj(extension_))
+}
+
+// static nv.NvFiles.publish(android.app.Activity, long, java.lang.String, java.lang.String)
+jm_nv_files_publish := Jni_Method{cls = &jc_nv_files, name = "publish", sig = "(Landroid/app/Activity;JLjava/lang/String;Ljava/lang/String;)V", static = true}
+nv_files_publish :: proc (env: JNI_Env, a: jobject, req: i64, uri: string, path: string) {
+	uri_ := jni_string(env, strings.clone_to_cstring(uri, context.temp_allocator))
+	defer jni_delete_local_ref(env, uri_)
+	path_ := jni_string(env, strings.clone_to_cstring(path, context.temp_allocator))
+	defer jni_delete_local_ref(env, path_)
+	jni_call_void(env, nil, &jm_nv_files_publish, jv_obj(a), jv_long(req), jv_obj(uri_), jv_obj(path_))
+}
+
 // nv.NvTapListener.<init>(long, int)
 jm_nv_tap_listener_new := Jni_Method{cls = &jc_nv_tap_listener, name = "<init>", sig = "(JI)V"}
 nv_tap_listener_new :: proc "contextless" (env: JNI_Env, handle: i64, kind: int) -> jobject {

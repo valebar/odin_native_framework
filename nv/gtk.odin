@@ -160,6 +160,7 @@ foreign gtk {
 	gtk_application_window_new :: proc(application: ^GtkApplication) -> ^GtkWidget ---
 	gtk_window_set_title        :: proc(window: ^GtkWidget, title: cstring) ---
 	gtk_window_set_default_size :: proc(window: ^GtkWidget, width, height: i32) ---
+	gtk_window_get_default_size :: proc(window: ^GtkWidget, width, height: ^i32) ---
 	gtk_window_set_child        :: proc(window: ^GtkWidget, child: ^GtkWidget) ---
 	gtk_window_set_titlebar     :: proc(window: ^GtkWidget, titlebar: ^GtkWidget) ---
 	gtk_window_is_fullscreen    :: proc(window: ^GtkWidget) -> gboolean ---

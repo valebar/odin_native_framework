@@ -7,6 +7,7 @@ package nv
 
 import "core:io"
 import "core:os"
+import "core:strings"
 
 // The save's file at `dest`.
 @(private)
@@ -48,4 +49,17 @@ file_copy :: proc(src, dst: string) -> bool {
 		}
 	}
 	return os.close(out_f) == nil
+}
+
+// A file_publish whose target is a path: copied on the main thread, after the call.
+@(private)
+file_publish_copy :: proc(r: ^Publish_Request) {
+	post_main(proc(data: rawptr) {
+		r := (^Publish_Request)(data)
+		context = r.ctx
+		ok := file_copy(r.from_path, r.target)
+		base := r.target
+		if i := strings.last_index_any(base, "/\\"); i >= 0 do base = base[i + 1:]
+		publish_notify(r, ok ? .Ok : .Failed, base)
+	}, r)
 }

@@ -20,7 +20,7 @@ _file_open :: proc(r: ^File_Request) {
 
 @(private)
 _file_save :: proc(r: ^File_Request) {
-	if r.path != "" { // no files to save from
+	if r.path != "" || r.location { // no files to save from, no location picker
 		post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
 		return
 	}
@@ -33,4 +33,9 @@ _file_save :: proc(r: ^File_Request) {
 @(private)
 _folder_open :: proc(r: ^File_Request) {
 	post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
+}
+
+@(private)
+_file_publish :: proc(r: ^Publish_Request) {
+	post_main(proc(data: rawptr) { publish_notify((^Publish_Request)(data), .Failed, "") }, r)
 }

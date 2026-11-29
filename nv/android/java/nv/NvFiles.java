@@ -21,7 +21,7 @@ import java.io.OutputStream;
 // ^File_Request; it is kept in a static field, so an Activity recreated meanwhile still answers it.
 // A path (File_Open.copy_to / File_Save.from_path) streams the file to or from it instead.
 public final class NvFiles {
-    private static final int REQ_OPEN = 0x6E01, REQ_SAVE = 0x6E02;
+    private static final int REQ_OPEN = 0x6E01, REQ_SAVE = 0x6E02, REQ_LOCATION = 0x6E03;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static long pending;
     private static byte[] saveData;
@@ -49,6 +49,38 @@ public final class NvFiles {
         start(a, req, i, REQ_SAVE);
     }
 
+    // file_choose_location: the document is made (empty) and its URI kept granted, written later
+    // by publish.
+    static void location(Activity a, long req, String name, String extension) {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        String mime = extension == null || extension.isEmpty() ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+        i.setType(mime != null ? mime : "application/octet-stream");
+        i.putExtra(Intent.EXTRA_TITLE, name);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        saveData = null;
+        filePath = null;
+        start(a, req, i, REQ_LOCATION);
+    }
+
+    // file_publish: `path` streamed into the document `uri` on a thread; answers nativeOnPublished.
+    static void publish(Activity a, long req, String uri, String path) {
+        android.content.ContentResolver cr = a.getContentResolver();
+        new Thread(() -> {
+            Uri u = Uri.parse(uri);
+            boolean ok;
+            try (OutputStream out = cr.openOutputStream(u, "wt"); InputStream in = new FileInputStream(path)) {
+                copy(in, out);
+                ok = true;
+            } catch (Exception e) {
+                ok = false;
+            }
+            String name = ok ? displayName(cr, u) : null;
+            int status = ok ? 0 : 2;
+            main.post(() -> nativeOnPublished(req, status, name));
+        }, "nv-files").start();
+    }
+
     private static void start(Activity a, long req, Intent i, int code) {
         pending = req;
         try {
@@ -74,7 +106,7 @@ public final class NvFiles {
 
     // From NvActivity.onActivityResult; false for a request that isn't ours.
     static boolean onResult(Activity a, int code, int result, Intent data) {
-        if (code != REQ_OPEN && code != REQ_SAVE) return false;
+        if (code != REQ_OPEN && code != REQ_SAVE && code != REQ_LOCATION) return false;
         long req = pending;
         byte[] bytes = saveData;
         String path = filePath;
@@ -88,6 +120,15 @@ public final class NvFiles {
             return true;
         }
         android.content.ContentResolver cr = a.getContentResolver();
+        if (code == REQ_LOCATION) {
+            try {
+                cr.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (Exception e) {
+                // a provider without persistable grants: the URI still works while the app runs
+            }
+            nativeOnDone(req, 0, uri.toString(), null);
+            return true;
+        }
         new Thread(() -> {
             String name = displayName(cr, uri);
             byte[] read = null;
@@ -143,4 +184,6 @@ public final class NvFiles {
 
     // status: 0 ok, 1 cancelled, 2 failed (nv.File_Status).
     private static native void nativeOnDone(long req, int status, String name, byte[] data);
+
+    private static native void nativeOnPublished(long req, int status, String name);
 }

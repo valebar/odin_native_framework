@@ -100,7 +100,10 @@ file_dialog_run :: proc(user: rawptr) {
 		for path[n] != 0 do n += 1
 		chosen, _ := win.utf16_to_utf8(path[:n], context.temp_allocator)
 		status = .Failed
-		if r.save {
+		if r.location {
+			file_set_result(r, chosen)
+			status = .Ok
+		} else if r.save {
 			if file_write_to(r, chosen) {
 				file_set_result(r, chosen)
 				status = .Ok
@@ -111,4 +114,9 @@ file_dialog_run :: proc(user: rawptr) {
 		}
 	}
 	file_notify(r, status)
+}
+
+@(private)
+_file_publish :: proc(r: ^Publish_Request) {
+	file_publish_copy(r)
 }

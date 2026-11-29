@@ -17,6 +17,10 @@ _file_open :: proc(r: ^File_Request) {
 _file_save :: proc(r: ^File_Request) {
 	name := r.name != "" ? r.name : "file"
 	ext := len(r.extensions) > 0 ? r.extensions[0] : ""
+	if r.location {
+		nv_files_location(g_android.env, g_android.activity, i64(uintptr(r)), name, ext)
+		return
+	}
 	nv_files_save(g_android.env, g_android.activity, i64(uintptr(r)), name, ext, r.data, r.path)
 }
 
@@ -37,4 +41,20 @@ jni_files_on_done :: proc "c" (env: JNI_Env, _: jclass, req: jlong, status: jint
 @(private)
 _folder_open :: proc(r: ^File_Request) {
 	post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
+}
+
+@(private)
+_file_publish :: proc(r: ^Publish_Request) {
+	nv_files_publish(g_android.env, g_android.activity, i64(uintptr(r)), r.target, r.from_path)
+}
+
+@(export, link_name="Java_nv_NvFiles_nativeOnPublished")
+jni_files_on_published :: proc "c" (env: JNI_Env, _: jclass, req: jlong, status: jint, name: jobject) {
+	r := (^Publish_Request)(uintptr(req))
+	context = r.ctx
+	g_android.env = env
+	n := name != nil ? jni_string_clone(env, name, context.temp_allocator) : ""
+	callback_enter()
+	defer callback_exit()
+	publish_notify(r, File_Status(status), n)
 }

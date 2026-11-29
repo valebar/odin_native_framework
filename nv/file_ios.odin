@@ -36,6 +36,10 @@ _file_open :: proc(r: ^File_Request) {
 
 @(private)
 _file_save :: proc(r: ^File_Request) {
+	if r.location { // no location picker here
+		post_main(proc(r: rawptr) { file_notify((^File_Request)(r), .Failed) }, r)
+		return
+	}
 	name := r.name != "" ? r.name : "file"
 	path := strings.concatenate({file_temp_dir(), "/", name}, nv_heap())
 	if !file_write_to(r, path) {
@@ -120,4 +124,9 @@ file_picker_done :: proc(r: ^File_Request, status: File_Status) {
 @(private)
 _folder_open :: proc(r: ^File_Request) {
 	post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
+}
+
+@(private)
+_file_publish :: proc(r: ^Publish_Request) {
+	file_publish_copy(r)
 }
