@@ -6,7 +6,10 @@ package nv
 // where the root page is built (like UIApplicationMain on iOS). The app quits when the window
 // closes. The window gets a GtkHeaderBar with a back button and the page's action buttons, and a
 // GtkOverlay whose main child is a GtkStack holding the pages (nav_linux.odin); dialogs are
-// overlay children (dialog_linux.odin), styled by the CSS below.
+// overlay children (dialog_linux.odin), styled by the CSS below. GTK hides a fullscreen window's
+// titlebar, and the header bar is the app's bar (back, menu, actions), so while the window is
+// fullscreen (a kiosk compositor: Weston's kiosk-shell, cage) the bar sits atop the content
+// instead, without the window's close button (on_fullscreened).
 
 import "base:runtime"
 import "core:os"
@@ -17,12 +20,14 @@ import "core:strings"
 	app:    ^GtkApplication,
 	window: ^GtkWidget,
 	header: ^GtkWidget, // the title bar
+	content: ^GtkWidget, // the window child: the header while fullscreen, then the overlay
+	header_in_content: bool,
 	back:   ^GtkWidget, // header bar back button, visible on pushed pages
 	menu:   ^GtkWidget, // header bar menu button, visible on a root page with a drawer (nav_shows_menu)
 	actions: [dynamic]^GtkWidget, // the top page's action buttons, packed at the end of the header
 	leading: ^GtkWidget, // after back / menu: holds the top page's bar_leading
 	leading_view: ^GtkWidget, // that view, nil for none
-	overlay: ^GtkWidget, // the window child: the stack below, dialogs on top
+	overlay: ^GtkWidget, // the stack below, dialogs on top
 	stack:  ^GtkWidget, // one child per page
 	dying:  [dynamic]Linux_Dying, // popped pages waiting for the slide animation to end
 }
@@ -123,7 +128,12 @@ on_activate :: proc "c" (app: ^GtkApplication, _: gpointer) {
 	overlay := gtk_overlay_new()
 	gtk_overlay_set_child(overlay, stack)
 	g_signal_connect(overlay, "get-child-position", rawptr(on_dialog_position), nil)
-	gtk_window_set_child(wnd, overlay)
+	content := gtk_box_new(.Vertical, 0)
+	gtk_widget_set_vexpand(overlay, true)
+	gtk_box_append(content, overlay)
+	gtk_window_set_child(wnd, content)
+	g_signal_connect(wnd, "notify::fullscreened", rawptr(on_fullscreened), nil)
+	g_linux.content = content
 	g_linux.overlay = overlay
 	g_linux.stack = stack
 
@@ -135,6 +145,28 @@ on_activate :: proc "c" (app: ^GtkApplication, _: gpointer) {
 
 	nav_show_root()
 	gtk_window_present(wnd)
+}
+
+// The header bar moves into the content while the window is fullscreen and back after. The
+// titlebar is never unset: gtk_window_set_titlebar(NULL) unmaps and maps the window again, so an
+// empty box stands in (hidden like any fullscreen titlebar). A kiosk can't be closed from the bar.
+@(private)
+on_fullscreened :: proc "c" (wnd: ^GtkWidget, _: rawptr, _: gpointer) {
+	context = g_linux.ctx
+	full := bool(gtk_window_is_fullscreen(wnd))
+	if full == g_linux.header_in_content do return
+	header := g_linux.header
+	g_object_ref(header) // across the move: each parent drops its reference as it lets go
+	if full {
+		gtk_window_set_titlebar(wnd, gtk_box_new(.Horizontal, 0))
+		gtk_box_prepend(g_linux.content, header)
+	} else {
+		gtk_box_remove(g_linux.content, header)
+		gtk_window_set_titlebar(wnd, header)
+	}
+	gtk_header_bar_set_show_title_buttons(header, gboolean(!full))
+	g_object_unref(header)
+	g_linux.header_in_content = full
 }
 
 @(private)
