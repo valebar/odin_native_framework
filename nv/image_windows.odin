@@ -29,29 +29,29 @@ foreign import wininet "system:Wininet.lib"
 @(private) GP_IMAGE_LOCK_READ          :: u32(1)
 @(private) GP_IMAGE_LOCK_WRITE         :: u32(2)
 
-// A bitmap's id (never reused) and the generation of its pixels, for the canvases' uploads
-// (canvas_windows.odin): a freed bitmap's address may come back with other pixels.
+// A bitmap's id (never reused), for the canvases' uploads (canvas_windows.odin): a freed bitmap's
+// address may come back with other pixels, and an upload whose id is no longer live goes. Whether
+// the pixels changed is Bitmap.version's.
 @(private) g_bitmap_ids: struct {
 	next: u64,
-	of:   map[^Bitmap][2]u64, // id, generation
+	of:   map[^Bitmap]u64,
 	live: map[u64]^Bitmap,
 }
 
 @(private)
 bitmap_register :: proc(b: ^Bitmap) {
 	if g_bitmap_ids.of == nil {
-		g_bitmap_ids.of = make(map[^Bitmap][2]u64, nv_heap())
+		g_bitmap_ids.of = make(map[^Bitmap]u64, nv_heap())
 		g_bitmap_ids.live = make(map[u64]^Bitmap, nv_heap())
 	}
 	g_bitmap_ids.next += 1
-	g_bitmap_ids.of[b] = {g_bitmap_ids.next, 0}
+	g_bitmap_ids.of[b] = g_bitmap_ids.next
 	g_bitmap_ids.live[g_bitmap_ids.next] = b
 }
 
 @(private)
-bitmap_id :: proc(b: ^Bitmap) -> (id, gen: u64, ok: bool) {
-	v, has := g_bitmap_ids.of[b]
-	return v[0], v[1], has
+bitmap_id :: proc(b: ^Bitmap) -> (id: u64, ok: bool) {
+	return g_bitmap_ids.of[b]
 }
 
 @(private)
@@ -104,8 +104,8 @@ _bitmap_decode :: proc(b: ^Bitmap, data: []u8) -> bool {
 
 @(private)
 _bitmap_free :: proc(b: ^Bitmap) {
-	if v, ok := g_bitmap_ids.of[b]; ok {
-		delete_key(&g_bitmap_ids.live, v[0])
+	if id, ok := g_bitmap_ids.of[b]; ok {
+		delete_key(&g_bitmap_ids.live, id)
 		delete_key(&g_bitmap_ids.of, b)
 	}
 	GdipDisposeImage(b.native)
@@ -127,7 +127,6 @@ _bitmap_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
 
 @(private)
 _bitmap_set_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
-	if v, ok := &g_bitmap_ids.of[b]; ok do v[1] += 1
 	return bitmap_write_rgba(b.native, b.width, b.height, pixels)
 }
 

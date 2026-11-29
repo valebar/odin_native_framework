@@ -1259,12 +1259,21 @@ painter_top_turn :: proc "contextless" (p: ^Painter) -> bool {
 // `bitmap_free` drops the caller's reference, and a widget showing the bitmap holds its own, so
 // the app can free a bitmap right after handing it to a widget.
 Bitmap :: struct {
-	native: rawptr, // CGImageRef / android.graphics.Bitmap global ref / cairo_surface_t* / GpBitmap*
-	extra:  rawptr, // Windows: the IStream GDI+ decodes from lazily
-	width:  int,    // px
-	height: int,
-	refs:   int,
-	rgba:   bool,   // made from pixels (bitmap_from_rgba): bitmap_set_rgba can replace them
+	native:  rawptr, // CGImageRef / android.graphics.Bitmap global ref / cairo_surface_t* / GpBitmap*
+	extra:   rawptr, // Windows: the IStream GDI+ decodes from lazily
+	width:   int,    // px
+	height:  int,
+	refs:    int,
+	rgba:    bool,   // made from pixels (bitmap_from_rgba): bitmap_set_rgba can replace them
+	version: u64,    // the pixels' stamp: new for every bitmap and every bitmap_set_rgba, never reused
+}
+
+@(private) g_bitmap_version: u64
+
+@(private)
+bitmap_stamp :: proc(b: ^Bitmap) {
+	g_bitmap_version += 1
+	b.version = g_bitmap_version
 }
 
 // Decodes PNG or JPEG bytes with the platform's decoder; nil if they are not an image. `data` is
@@ -1277,6 +1286,7 @@ bitmap_from_bytes :: proc(data: []u8) -> ^Bitmap {
 		free(b)
 		return nil
 	}
+	bitmap_stamp(b)
 	return b
 }
 
@@ -1296,6 +1306,7 @@ bitmap_from_rgba :: proc(width, height: int, pixels: []u8) -> ^Bitmap {
 		free(b)
 		return nil
 	}
+	bitmap_stamp(b)
 	return b
 }
 
@@ -1304,7 +1315,9 @@ bitmap_from_rgba :: proc(width, height: int, pixels: []u8) -> ^Bitmap {
 // pixels on their next draw (canvas_redraw); an Image widget needs image_set_bitmap again.
 bitmap_set_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
 	if b == nil || !b.rgba || len(pixels) != b.width * b.height * 4 do return false
-	return g_backend.bitmap_set_rgba(b, pixels)
+	if !g_backend.bitmap_set_rgba(b, pixels) do return false
+	bitmap_stamp(b)
+	return true
 }
 
 // Reads one of the app's assets whole (a relative path, as for bitmap_from_file) or a file by its

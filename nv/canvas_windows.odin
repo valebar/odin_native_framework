@@ -63,7 +63,7 @@ foreign import gdiplus "system:gdiplus.lib"
 	turned:   int,
 }
 
-// A bitmap uploaded to the shared target, as of its generation, last drawn at paint `used`.
+// A bitmap uploaded to the shared target, as of its Bitmap.version, last drawn at paint `used`.
 @(private) Canvas_Bitmap :: struct {
 	bitmap: ^ID2D1Bitmap,
 	gen:    u64,
@@ -603,8 +603,9 @@ _clip_pop :: proc(p: ^Painter) {
 // (bitmap_set_rgba), premultiplied from GDI+'s decode.
 @(private)
 canvas_bitmap :: proc(b: ^Bitmap) -> ^ID2D1Bitmap {
-	id, gen, ok := bitmap_id(b)
+	id, ok := bitmap_id(b)
 	if !ok do return nil
+	gen := b.version
 	rt := (^ID2D1RenderTarget)(g_d2d.target)
 	cb, has := &g_d2d.bitmaps[id]
 	if has && cb.gen == gen {
