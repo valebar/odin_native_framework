@@ -2,14 +2,19 @@
 #+private
 package nv
 
-// Linux GPU canvas (Canvas.gpu): a GtkGLArea drawn with OpenGL through nanovg (vendor:nanovg, its
-// GL3 backend), so a canvas that repaints often (a live chart) costs the GPU instead of a cairo
-// raster of the whole widget per frame. The Painter calls map one to one onto nanovg paths;
+// Linux GPU canvas (Canvas.gpu): a GtkGLArea drawn with OpenGL through nanovg (vendor:nanovg on
+// nanovg_gl/, nv's copy of its GL3 backend that also runs on OpenGL ES 3), so a canvas that
+// repaints often (a live chart) costs the GPU instead of a cairo raster of the whole widget per
+// frame. The Painter calls map one to one onto nanovg paths;
 // text uses fontstash with the bytes of the loaded fonts (font_linux.odin keeps them), and
 // without a font the face fontconfig matches for sans-serif. A canvas that takes no pointer or
 // wheel is not a pointer target, so an overlaid chart lets the page under it scroll and tap.
 // Every GL area has its own context: its nanovg context is made at realize and goes at
-// unrealize, with the fonts and images it uploaded.
+// unrealize, with the fonts and images it uploaded. The area takes desktop GL (3.2 core) or GLES
+// (3.0), whichever GDK makes: embedded GPUs such as the AM62's PowerVR have only GLES, and GDK
+// prefers it on some desktops too (GDK_DISABLE=gles-api turns it off). Without either (or with a
+// legacy GL context, or shaders the driver rejects) the canvas stays empty and says so once on
+// stderr.
 
 import "core:encoding/endian"
 import "core:math"
@@ -19,12 +24,15 @@ import "core:strings"
 import gl "vendor:OpenGL"
 import egl "vendor:egl"
 import nvg "vendor:nanovg"
-import nvgl "vendor:nanovg/gl"
+import nvgl "nanovg_gl"
 
 foreign import gtk_gl "system:gtk-4"
 foreign import fc_gl "system:fontconfig"
 
-GDK_GL_API_GL :: 1
+GDK_GL_API_GL   :: 1
+GDK_GL_API_GLES :: 2
+
+GdkGLContext :: struct {}
 
 @(default_calling_convention = "c")
 foreign gtk_gl {
@@ -34,6 +42,10 @@ foreign gtk_gl {
 	gtk_gl_area_set_has_stencil_buffer :: proc(area: ^GtkWidget, has: gboolean) ---
 	gtk_gl_area_make_current         :: proc(area: ^GtkWidget) ---
 	gtk_gl_area_get_error            :: proc(area: ^GtkWidget) -> rawptr ---
+	gtk_gl_area_get_api              :: proc(area: ^GtkWidget) -> u32 ---
+	gtk_gl_area_get_context          :: proc(area: ^GtkWidget) -> ^GdkGLContext ---
+	gdk_gl_context_get_version       :: proc(ctx: ^GdkGLContext, major, minor: ^i32) ---
+	gdk_gl_context_is_legacy         :: proc(ctx: ^GdkGLContext) -> gboolean ---
 	gtk_widget_set_can_target        :: proc(widget: ^GtkWidget, can_target: gboolean) ---
 }
 
@@ -69,6 +81,7 @@ Gl_Image :: struct {
 }
 
 @(private = "file") g_gl_loaded: bool
+@(private = "file") g_gl_warned: bool
 
 // The loaded fonts (font_linux.odin keeps their bytes in Font.extra), for the bold / italic face
 // of a family that cairo's toy API would select by name.
@@ -78,8 +91,9 @@ gl_canvas_init :: proc(h: ^Canvas_Handle) {
 	area := gtk_gl_area_new()
 	gtk_widget_set_hexpand(area, true)
 	gtk_widget_set_vexpand(area, true)
-	gtk_gl_area_set_allowed_apis(area, GDK_GL_API_GL)
-	gtk_gl_area_set_required_version(area, 3, 2)
+	gtk_gl_area_set_allowed_apis(area, GDK_GL_API_GL | GDK_GL_API_GLES)
+	// GDK raises it to its own minimum per API: GL 3.2 core, GLES 3.0 (nanovg_gl's uniform buffer).
+	gtk_gl_area_set_required_version(area, 3, 0)
 	gtk_gl_area_set_has_stencil_buffer(area, true)
 	g_signal_connect(area, "realize", rawptr(on_gl_realize), h)
 	g_signal_connect(area, "unrealize", rawptr(on_gl_unrealize), h)
@@ -109,13 +123,45 @@ on_gl_realize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 	context = h.ctx
 	c := (^Gl_Canvas)(h.extra)
 	gtk_gl_area_make_current(area)
-	if gtk_gl_area_get_error(area) != nil do return
+	if gtk_gl_area_get_error(area) != nil {
+		gl_warn_once("nv: no OpenGL 3.2 or OpenGL ES 3.0 context for a GPU canvas; it stays empty")
+		return
+	}
+	// Before the checks: GTK still emits render for an area realize gave up on without setting its
+	// error, and on_gl_render clears through these. The same entry points on both APIs; the ones
+	// GLES lacks stay nil and nanovg_gl calls none.
 	if !g_gl_loaded {
 		gl.load_up_to(3, 3, egl.gl_set_proc_address)
 		g_gl_loaded = true
 	}
-	c.vg = nvgl.Create({.ANTI_ALIAS, .STENCIL_STROKES})
-	if c.vg != nil do c.vg.fs.callbackResize = gl_atlas_resized
+	flags := nvgl.CreateFlags{.ANTI_ALIAS, .STENCIL_STROKES}
+	glc := gtk_gl_area_get_context(area)
+	if gtk_gl_area_get_api(area) == GDK_GL_API_GLES {
+		major, minor: i32
+		gdk_gl_context_get_version(glc, &major, &minor)
+		if major < 3 {
+			gl_warn_once("nv: a GPU canvas needs OpenGL ES 3.0 (the driver gave 2.x); it stays empty")
+			return
+		}
+		flags += {.GLES}
+	} else if gdk_gl_context_is_legacy(glc) {
+		gl_warn_once("nv: a GPU canvas needs an OpenGL 3.2 core context (the driver gave a legacy one); it stays empty")
+		return
+	}
+	c.vg = nvgl.Create(flags)
+	if c.vg == nil {
+		gl_warn_once("nv: nanovg's shaders didn't build for a GPU canvas (the log is above); it stays empty")
+		return
+	}
+	c.vg.fs.callbackResize = gl_atlas_resized
+}
+
+@(private = "file")
+gl_warn_once :: proc(msg: string) {
+	if g_gl_warned do return
+	g_gl_warned = true
+	_, _ = os.write_string(os.stderr, msg)
+	_, _ = os.write_string(os.stderr, "\n")
 }
 
 // vendor:nanovg's own resize callback uploads fontstash's textureData at the new size, but
