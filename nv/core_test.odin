@@ -395,3 +395,20 @@ test_asset_read :: proc(t: ^testing.T) {
 	testing.expect(t, !found && none == nil)
 	expect_log(t, "asset_read data/x.bin", "asset_read missing")
 }
+
+@(test)
+test_lifecycle_handler_gets_states :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	defer g_lifecycle = {}
+	lifecycle_notify(.Paused) // no handler yet: nothing
+	@(static) got: [4]App_State
+	@(static) n: int
+	n = 0
+	set_lifecycle_handler(proc(user: rawptr, state: App_State) { if n < len(got) { got[n] = state; n += 1 } }, nil)
+	lifecycle_notify(.Inactive)
+	lifecycle_notify(.Paused)
+	lifecycle_notify(.Resumed)
+	testing.expect_value(t, n, 3)
+	testing.expect(t, got[0] == .Inactive && got[1] == .Paused && got[2] == .Resumed)
+}
