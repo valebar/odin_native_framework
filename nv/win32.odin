@@ -139,7 +139,7 @@ px :: proc "contextless" (dp: f64) -> i32 {
 @(private)
 register_classes :: proc() {
 	// No class brush: a container erases with the palette (erase_background, theme_windows.odin).
-	register :: proc(name: string, wndproc: win.WNDPROC, background: win.HBRUSH = nil) {
+	register :: proc(name: string, wndproc: win.WNDPROC, background: win.HBRUSH = nil, icon := false) {
 		wc := win.WNDCLASSEXW{
 			cbSize        = size_of(win.WNDCLASSEXW),
 			lpfnWndProc   = wndproc,
@@ -148,9 +148,16 @@ register_classes :: proc() {
 			hbrBackground = background,
 			lpszClassName = wstr(name),
 		}
+		if icon {
+			// The app's icon resource 1 (its .rc's `1 ICON "…"`), for the title bar and the taskbar;
+			// nil without one (the default).
+			wc.hIcon = win.LoadIconW(g_windows.hinstance, transmute(win.LPCWSTR)uintptr(1))
+			wc.hIconSm = win.HICON(win.LoadImageW(g_windows.hinstance, transmute(win.LPCWSTR)uintptr(1), win.IMAGE_ICON,
+				win.GetSystemMetrics(win.SM_CXSMICON), win.GetSystemMetrics(win.SM_CYSMICON), win.LR_DEFAULTCOLOR))
+		}
 		win.RegisterClassExW(&wc)
 	}
-	register(CLASS_WINDOW, window_proc)
+	register(CLASS_WINDOW, window_proc, icon = true)
 	register(CLASS_FLEX, flex_proc)
 	register(CLASS_LIST, list_proc)
 	register(CLASS_INPUT, input_proc)
