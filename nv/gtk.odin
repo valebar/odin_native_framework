@@ -162,12 +162,14 @@ foreign gtk {
 	gtk_window_set_default_size :: proc(window: ^GtkWidget, width, height: i32) ---
 	gtk_window_set_child        :: proc(window: ^GtkWidget, child: ^GtkWidget) ---
 	gtk_window_set_titlebar     :: proc(window: ^GtkWidget, titlebar: ^GtkWidget) ---
+	gtk_window_is_fullscreen    :: proc(window: ^GtkWidget) -> gboolean ---
 	gtk_window_present          :: proc(window: ^GtkWidget) ---
 
 	gtk_header_bar_new        :: proc() -> ^GtkWidget ---
 	gtk_header_bar_pack_start :: proc(bar: ^GtkWidget, child: ^GtkWidget) ---
 	gtk_header_bar_pack_end   :: proc(bar: ^GtkWidget, child: ^GtkWidget) ---
 	gtk_header_bar_remove     :: proc(bar: ^GtkWidget, child: ^GtkWidget) ---
+	gtk_header_bar_set_show_title_buttons :: proc(bar: ^GtkWidget, setting: gboolean) ---
 
 	gtk_stack_new                    :: proc() -> ^GtkWidget ---
 	gtk_stack_add_child              :: proc(stack: ^GtkWidget, child: ^GtkWidget) -> rawptr --- // GtkStackPage*, not owned
@@ -221,6 +223,7 @@ foreign gtk {
 
 	gtk_box_new    :: proc(orientation: GtkOrientation, spacing: i32) -> ^GtkWidget ---
 	gtk_box_append :: proc(box: ^GtkWidget, child: ^GtkWidget) ---
+	gtk_box_prepend :: proc(box: ^GtkWidget, child: ^GtkWidget) ---
 	gtk_box_remove :: proc(box: ^GtkWidget, child: ^GtkWidget) ---
 
 	gtk_file_chooser_native_new       :: proc(title: cstring, parent: ^GtkWidget, action: i32, accept_label, cancel_label: cstring) -> rawptr ---
