@@ -144,6 +144,7 @@ foreign gio {
 	g_list_model_get_type      :: proc() -> GType ---
 	g_list_model_items_changed :: proc(list: gpointer, position, removed, added: guint) ---
 	g_application_run          :: proc(application: gpointer, argc: i32, argv: [^]cstring) -> i32 ---
+	g_application_quit         :: proc(application: gpointer) ---
 	g_settings_schema_source_get_default :: proc() -> gpointer ---
 	g_settings_schema_source_lookup      :: proc(source: gpointer, schema_id: cstring, recursive: gboolean) -> gpointer ---
 	g_settings_schema_has_key            :: proc(schema: gpointer, name: cstring) -> gboolean ---
@@ -190,6 +191,9 @@ foreign gtk {
 	gtk_widget_set_visible       :: proc(widget: ^GtkWidget, visible: gboolean) ---
 	gtk_widget_set_sensitive     :: proc(widget: ^GtkWidget, sensitive: gboolean) ---
 	gtk_widget_grab_focus        :: proc(widget: ^GtkWidget) -> gboolean ---
+	gtk_widget_is_ancestor       :: proc(widget, ancestor: ^GtkWidget) -> gboolean ---
+	gtk_root_get_focus           :: proc(root: ^GtkWidget) -> ^GtkWidget ---
+	gtk_root_set_focus           :: proc(root, focus: ^GtkWidget) ---
 	gtk_widget_set_tooltip_text  :: proc(widget: ^GtkWidget, text: cstring) ---
 	gtk_widget_get_first_child   :: proc(widget: ^GtkWidget) -> ^GtkWidget ---
 	gtk_widget_get_next_sibling  :: proc(widget: ^GtkWidget) -> ^GtkWidget ---
@@ -205,6 +209,9 @@ foreign gtk {
 	gtk_style_context_add_provider_for_display :: proc(display: ^GdkDisplay, provider: gpointer, priority: guint) ---
 	gtk_style_context_remove_provider_for_display :: proc(display: ^GdkDisplay, provider: gpointer) ---
 	gdk_display_get_default           :: proc() -> ^GdkDisplay ---
+	gdk_display_get_clipboard         :: proc(display: ^GdkDisplay) -> rawptr ---
+	gdk_display_sync                  :: proc(display: ^GdkDisplay) ---
+	gdk_clipboard_set_text            :: proc(clipboard: rawptr, text: cstring) ---
 	gtk_icon_theme_get_for_display    :: proc(display: ^GdkDisplay) -> rawptr ---
 	gtk_icon_theme_add_search_path    :: proc(theme: rawptr, path: cstring) ---
 	gtk_settings_get_default          :: proc() -> gpointer ---

@@ -101,6 +101,13 @@ dialog_load_css :: proc(h: ^Dialog_Handle, card, scrim: ^GtkWidget) {
 
 @(private)
 _dialog_close :: proc(h: ^Dialog_Handle) {
+	// GTK's Wayland input method binds its protocol after the first focus, asynchronously; a
+	// focus-out before that keeps the entry's context as its current one, which the protocol's next
+	// event uses after the card is gone. The sync (a roundtrip) binds it, so the focus-out clears it.
+	if f := gtk_root_get_focus(g_linux.window); f != nil && h.card != nil && gtk_widget_is_ancestor(f, (^GtkWidget)(h.card)) {
+		gdk_display_sync(gdk_display_get_default())
+		gtk_root_set_focus(g_linux.window, nil)
+	}
 	for w in ([]rawptr{h.card, h.scrim}) {
 		if w == nil do continue
 		gtk_overlay_remove_overlay(g_linux.overlay, (^GtkWidget)(w))

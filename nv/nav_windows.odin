@@ -38,6 +38,12 @@ import win "core:sys/windows"
 	.Star     = "\uE734",
 	.Person   = "\uE77B",
 	.Hub      = "", // no MDL2 hub glyph: the title shows
+	.Person_Add= "\uE8FA",
+	.Shield    = "\uEA18",
+	.Calendar  = "\uE787",
+	.Verified  = "\uE930",
+	.Download  = "\uE896",
+	.Help      = "\uE897",
 }
 
 @(private)
@@ -213,6 +219,14 @@ _nav_title_changed :: proc(e: ^Page_Handle) {
 _nav_actions_changed :: proc(e: ^Page_Handle) {
 	if e != g_nav[len(g_nav) - 1] do return
 	nav_rebuild_actions(e)
+	nav_layout(g_windows.root)
+}
+
+@(private)
+_nav_menu_changed :: proc(e: ^Page_Handle) {
+	if e != g_nav[len(g_nav) - 1] do return
+	win.ShowWindow(g_windows.nav_menu, nav_shows_menu(e) ? win.SW_SHOW : win.SW_HIDE)
+	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE)
 	nav_layout(g_windows.root)
 }
 

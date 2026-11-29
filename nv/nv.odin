@@ -111,7 +111,7 @@ Build_Proc :: proc(user: rawptr, page: ^Page_Handle) -> View
 
 // System icons every platform has (SF Symbols / android.R.drawable / GTK icon names / Segoe MDL2
 // Assets). A platform without a given icon shows the action's title as text instead.
-Icon :: enum { None, Add, Edit, Delete, Search, Share, Settings, Refresh, Done, Info, More, Close, Menu, Home, Star, Person, Hub }
+Icon :: enum { None, Add, Edit, Delete, Search, Share, Settings, Refresh, Done, Info, More, Close, Menu, Home, Star, Person, Hub, Person_Add, Shield, Calendar, Verified, Download, Help }
 
 // Material's menu icon (Apache 2.0) on a 24-unit grid: Android draws it, having no hamburger
 // drawable (nv.js has the same path).
@@ -123,6 +123,15 @@ Icon :: enum { None, Add, Edit, Delete, Search, Share, Settings, Refresh, Done, 
 // Material's hub icon (Apache 2.0) on a 24-unit grid, for the backends that draw it themselves
 // (GTK bundles it, Android draws it; nv.js has the same path).
 @(private) MATERIAL_HUB_PATH :: "M8.4 18.2c.38.5.6 1.12.6 1.8 0 1.66-1.34 3-3 3s-3-1.34-3-3 1.34-3 3-3c.44 0 .85.09 1.23.26l1.41-1.77c-.92-1.03-1.29-2.39-1.09-3.69l-2.03-.68C4.98 11.95 4.06 12.5 3 12.5c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3c0 .07 0 .14-.01.21l2.03.68c.64-1.21 1.82-2.09 3.22-2.32V5.91C9.96 5.57 9 4.4 9 3c0-1.66 1.34-3 3-3s3 1.34 3 3c0 1.4-.96 2.57-2.25 2.91v2.16c1.4.23 2.58 1.11 3.22 2.32l2.03-.68c-.01-.07-.01-.14-.01-.21 0-1.66 1.34-3 3-3s3 1.34 3 3-1.34 3-3 3c-1.06 0-1.98-.55-2.52-1.37l-2.03.68c.2 1.29-.16 2.65-1.09 3.69l1.41 1.77c.38-.17.79-.26 1.23-.26 1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3c0-.68.22-1.3.6-1.8l-1.41-1.77c-1.35.75-3.01.76-4.37 0L8.4 18.2z"
+
+// Material's person_add, security, date_range, verified, download and help_outline (Apache 2.0),
+// for the backends that draw them.
+@(private) MATERIAL_PERSON_ADD_PATH :: "M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"
+@(private) MATERIAL_SHIELD_PATH :: "M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"
+@(private) MATERIAL_CALENDAR_PATH :: "M9 11H7v2h2v-2zm4 0h-2v2h2v-2zm4 0h-2v2h2v-2zm2-7h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V9h14v11z"
+@(private) MATERIAL_VERIFIED_PATH :: "M23 12l-2.44-2.79.34-3.69-3.61-.82-1.89-3.2L12 2.96 8.6 1.5 6.71 4.69 3.1 5.5l.34 3.7L1 12l2.44 2.79-.34 3.7 3.61.82L8.6 22.5l3.4-1.47 3.4 1.46 1.89-3.19 3.61-.82-.34-3.69L23 12zm-12.91 4.72-3.8-3.81 1.48-1.48 2.32 2.33 5.85-5.87 1.48 1.48-7.33 7.35z"
+@(private) MATERIAL_DOWNLOAD_PATH :: "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"
+@(private) MATERIAL_HELP_PATH :: "M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"
 
 // One button in the page's bar, shown trailing in declared order. `title` is the button text when
 // `icon` is None, and the tooltip / accessibility label otherwise.
@@ -1339,6 +1348,41 @@ http_get :: proc(r: Http_Get) {
 // refused it at once.
 open_url :: proc(url: string) -> bool {
 	return g_backend.open_url(url)
+}
+
+// Puts `text` on the system clipboard. False when the platform refused it.
+clipboard_set_text :: proc(text: string) -> bool {
+	return g_backend.clipboard_set(text)
+}
+
+// Ends the app as the user closing it would, so the quit handler runs: the window closes (Linux,
+// Windows), NSApp terminates (macOS), the Activity finishes (Android). iOS has no quit: the
+// handler runs and the process exits (App Review rejects an app that quits itself). Nothing on the web.
+quit :: proc() {
+	g_backend.quit()
+}
+
+// Called once, on the UI thread, when the app is about to end: its window closed (Linux, Windows,
+// macOS), the system terminates it (iOS), or its Activity finishes (Android). The app's last chance
+// to write state; it must not block for long. Never on the web.
+set_quit_handler :: proc(handler: proc(user: rawptr), user: rawptr) {
+	g_quit = {handler = handler, user = user}
+}
+
+@(private) g_quit: struct {
+	handler: proc(user: rawptr),
+	user:    rawptr,
+	done:    bool,
+}
+
+// The backends' quit point (see set_quit_handler); later calls do nothing.
+@(private)
+quit_notify :: proc() {
+	if g_quit.done || g_quit.handler == nil do return
+	g_quit.done = true
+	callback_enter()
+	defer callback_exit()
+	g_quit.handler(g_quit.user)
 }
 
 bitmap_free :: proc(b: ^Bitmap) {

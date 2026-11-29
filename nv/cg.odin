@@ -263,6 +263,20 @@ _open_url :: proc(url: string) -> bool {
 	}
 }
 
+// The general pasteboard: UIPasteboard's string, or NSPasteboard's cleared then given the string.
+@(private)
+_clipboard_set :: proc(text: string) -> bool {
+	when IS_IOS {
+		board := send(^NS.Object, objc_class_object("UIPasteboard"), "generalPasteboard")
+		send(nil, board, "setString:", ns_string(text))
+		return true
+	} else {
+		board := send(^NS.Object, objc_class_object("NSPasteboard"), "generalPasteboard")
+		send(NS.Integer, board, "clearContents")
+		return bool(send(NS.BOOL, board, "setString:forType:", ns_string(text), ns_string("public.utf8-plain-text")))
+	}
+}
+
 @(private)
 _post_main :: proc(f: ^Fetch) {
 	dispatch_async_f(&_dispatch_main_q, f, fetch_main)

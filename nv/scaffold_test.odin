@@ -184,6 +184,40 @@ test_drawer :: proc(t: ^testing.T) {
 	testing.expect(t, !h.drawer_open)
 }
 
+// A hidden drawer: no menu button, an open drawer closes, the bar is told, the button does nothing.
+@(test)
+test_drawer_hidden :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	ms := Mock_Scaffold{drawer = true}
+	run(mock_scaffold_page(&ms))
+	h := ms.handle
+	scaffold_open_drawer(h)
+	mock_log_clear()
+	scaffold_set_drawer_hidden(h, true)
+	expect_log(t, "hide container", "hide scrim", "enable overlay", fmt.tprintf("nav_menu_changed %s false", ms.page.page.title))
+	testing.expect(t, !nav_shows_menu(ms.page))
+	nav_menu_notify()
+	scaffold_set_drawer_hidden(h, true) // unchanged
+	expect_log(t)
+	scaffold_set_drawer_hidden(h, false)
+	expect_log(t, fmt.tprintf("nav_menu_changed %s true", ms.page.page.title))
+}
+
+// The quit handler runs once, inside a callback scope.
+@(test)
+test_quit_handler :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	@(static) calls: int
+	calls = 0
+	set_quit_handler(proc(user: rawptr) { calls += 1 }, nil)
+	quit_notify()
+	quit_notify()
+	testing.expect_value(t, calls, 1)
+	g_quit = {}
+}
+
 // A light / dark flip recolors every drawer panel, an open one too.
 @(test)
 test_drawer_follows_theme :: proc(t: ^testing.T) {

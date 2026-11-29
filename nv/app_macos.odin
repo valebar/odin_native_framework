@@ -32,6 +32,7 @@ _run :: proc() {
 	app->setActivationPolicy(.Regular)
 	delegate := AK.application_delegate_register_and_alloc({
 		applicationShouldTerminateAfterLastWindowClosed = proc(_: ^AK.Application) -> bool { return true },
+		applicationWillTerminate = proc(_: ^NS.Notification) { quit_notify() },
 	}, "NVAppDelegate", context)
 	app->setDelegate(delegate)
 	theme_start()
@@ -56,4 +57,10 @@ _run :: proc() {
 
 	app->activateIgnoringOtherApps(true)
 	app->run()
+}
+
+// applicationWillTerminate runs the quit handler.
+@(private)
+_quit :: proc() {
+	AK.Application.sharedApplication()->terminate(nil)
 }

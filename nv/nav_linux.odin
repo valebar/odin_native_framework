@@ -27,6 +27,12 @@ import "core:strings"
 	.Star     = "starred-symbolic",
 	.Person   = "avatar-default-symbolic",
 	.Hub      = "nv-hub-symbolic", // bundled (app_linux.odin): the theme has no hub
+	.Person_Add= "nv-person-add-symbolic", // bundled
+	.Shield    = "nv-shield-symbolic", // bundled
+	.Calendar  = "nv-calendar-symbolic", // bundled
+	.Verified  = "nv-verified-symbolic", // bundled
+	.Download  = "nv-download-symbolic", // bundled
+	.Help      = "nv-help-symbolic", // bundled
 }
 
 @(private)
@@ -78,6 +84,11 @@ _nav_actions_changed :: proc(e: ^Page_Handle) {
 @(private)
 _nav_leading_changed :: proc(e: ^Page_Handle) {
 	if e == g_nav[len(g_nav) - 1] do nav_set_leading(e)
+}
+
+@(private)
+_nav_menu_changed :: proc(e: ^Page_Handle) {
+	if e == g_nav[len(g_nav) - 1] do gtk_widget_set_visible(g_linux.menu, gboolean(nav_shows_menu(e)))
 }
 
 @(private)

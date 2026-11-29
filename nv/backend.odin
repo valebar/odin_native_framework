@@ -27,6 +27,7 @@ package nv
 	nav_title_changed:   proc(e: ^Page_Handle),
 	nav_actions_changed: proc(e: ^Page_Handle),
 	nav_leading_changed: proc(e: ^Page_Handle),
+	nav_menu_changed:    proc(e: ^Page_Handle), // nav_shows_menu changed (scaffold_set_drawer_hidden)
 
 	// Widgets: *_init makes h.root (and whatever else the handle holds) in the current scope
 	list_init:           proc(h: ^List_Handle),
@@ -59,6 +60,8 @@ package nv
 	asset_read:          proc(path: string, allocator := context.allocator) -> []u8,
 	fetch_start:         proc(f: ^Fetch), // sets f.status and f.data, then fetch_notify on the UI thread
 	open_url:            proc(url: string) -> bool,
+	clipboard_set:       proc(text: string) -> bool,
+	quit:                proc(),
 	file_open:           proc(r: ^File_Request), // see File_Request
 	file_save:           proc(r: ^File_Request),
 	folder_open:         proc(r: ^File_Request), // File_Request.folder: report the full path in `name`
@@ -97,6 +100,7 @@ package nv
 	nav_title_changed   = _nav_title_changed,
 	nav_actions_changed = _nav_actions_changed,
 	nav_leading_changed = _nav_leading_changed,
+	nav_menu_changed    = _nav_menu_changed,
 	list_init           = _list_init,
 	list_reload         = _list_reload,
 	flex_create         = _flex_create,
@@ -125,6 +129,8 @@ package nv
 	asset_read          = _asset_read,
 	fetch_start         = _fetch_start,
 	open_url            = _open_url,
+	clipboard_set       = _clipboard_set,
+	quit                = _quit,
 	file_open           = _file_open,
 	file_save           = _file_save,
 	folder_open         = _folder_open,

@@ -7,7 +7,8 @@ package nv;
 // default handling runs: it finishes the Activity, or moves the task to the back when the launcher
 // started it. On a root page with a drawer the up arrow is a menu button: nativeOnMenu toggles the
 // drawer. The options menu holds the page's actions: nativeOnCreateMenu fills it and
-// nativeOnAction gets the selected item's id.
+// nativeOnAction gets the selected item's id. A finishing
+// Activity calls nativeOnFinish (the app's quit handler).
 public final class NvActivity extends android.app.Activity {
     static { System.loadLibrary("app"); }
 
@@ -15,6 +16,12 @@ public final class NvActivity extends android.app.Activity {
     protected void onCreate(android.os.Bundle state) {
         super.onCreate(state);
         nativeOnCreate(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (isFinishing()) nativeOnFinish();
+        super.onDestroy();
     }
 
     @Override
@@ -42,6 +49,7 @@ public final class NvActivity extends android.app.Activity {
 
     private static native void nativeOnCreate(android.app.Activity activity);
     private static native boolean nativeOnBack();
+    private static native void nativeOnFinish();
     private static native boolean nativeOnMenu();
     private static native void nativeOnCreateMenu(android.view.Menu menu);
     private static native boolean nativeOnAction(int id);

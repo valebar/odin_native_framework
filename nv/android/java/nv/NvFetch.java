@@ -34,6 +34,13 @@ public final class NvFetch {
         }
     }
 
+    static boolean copyText(android.app.Activity a, String text) {
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) return false;
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("text", text));
+        return true;
+    }
+
     static byte[] readAsset(Context context, String name) {
         try (InputStream in = context.getAssets().open(name)) {
             return readAll(in);

@@ -94,6 +94,7 @@ foreign nv_js {
 	js_fetch          :: proc(url: string, f: ^Fetch, timeout_ms: i32) ---
 	js_fetch_image    :: proc(url: string, f: ^Fetch) ---
 	js_open_url       :: proc(url: string) -> b32 ---
+	js_clipboard_set  :: proc(text: string) ---
 	js_timeout        :: proc(ms: i32, t: ^Timer) ---
 	js_file_open      :: proc(r: ^File_Request, accept: string) ---
 	js_file_save      :: proc(r: ^File_Request, name: string, data: []u8) ---

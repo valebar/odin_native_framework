@@ -83,6 +83,11 @@ ios_apply_leading :: proc(vc: ^UI_View_Controller, e: ^Page_Handle) {
 }
 
 @(private)
+_nav_menu_changed :: proc(e: ^Page_Handle) {
+	_nav_leading_changed(e)
+}
+
+@(private)
 _nav_leading_changed :: proc(e: ^Page_Handle) {
 	if vc := (^UI_View_Controller)(e.native); vc != nil do ios_apply_leading(vc, e)
 }
