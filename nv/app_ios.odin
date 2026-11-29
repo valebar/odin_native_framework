@@ -36,6 +36,10 @@ _run :: proc() {
 	objc_class(&scene_delegate_class, "NVSceneDelegate", "UIResponder", {
 		{"scene:willConnectToSession:options:", auto_cast scene_will_connect, "v@:@@@"},
 		{"window", auto_cast scene_window, "@@:"},
+		{"sceneDidBecomeActive:", auto_cast scene_did_become_active, "v@:@"},
+		{"sceneWillResignActive:", auto_cast scene_will_resign_active, "v@:@"},
+		{"sceneWillEnterForeground:", auto_cast scene_will_enter_foreground, "v@:@"},
+		{"sceneDidEnterBackground:", auto_cast scene_did_enter_background, "v@:@"},
 	}, {"UIWindowSceneDelegate"})
 	nav_target := objc_class(&nav_target_class, "NVNavTarget", "NSObject", {
 		{"nvAction:", auto_cast nav_action_clicked, "v@:@"},
@@ -59,6 +63,32 @@ did_finish_launching :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id, _: NS.id) ->
 will_terminate :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
 	context = g_app.ctx
 	quit_notify()
+}
+
+// The scene's lifecycle, as Flutter maps it: active is Resumed, resigning and entering the
+// foreground are Inactive, the background is Paused.
+@(private)
+scene_did_become_active :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
+	context = g_app.ctx
+	lifecycle_notify(.Resumed)
+}
+
+@(private)
+scene_will_resign_active :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
+	context = g_app.ctx
+	lifecycle_notify(.Inactive)
+}
+
+@(private)
+scene_will_enter_foreground :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
+	context = g_app.ctx
+	lifecycle_notify(.Inactive)
+}
+
+@(private)
+scene_did_enter_background :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
+	context = g_app.ctx
+	lifecycle_notify(.Paused)
 }
 
 @(private)

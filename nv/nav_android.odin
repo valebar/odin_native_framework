@@ -210,6 +210,15 @@ jni_on_finish :: proc "c" (env: JNI_Env, _: jclass) {
 	quit_notify()
 }
 
+// The Activity's lifecycle (NvActivity: an App_State's value).
+@(export, link_name="Java_nv_NvActivity_nativeOnLifecycle")
+jni_on_lifecycle :: proc "c" (env: JNI_Env, _: jclass, state: jint) {
+	context = g_android.ctx
+	g_android.env = env
+	if !g_android.main_ran || state < 0 || state > jint(max(App_State)) do return
+	lifecycle_notify(App_State(state))
+}
+
 // Back key or ActionBar up arrow. A modal dialog takes it first and closes, as Android dialogs
 // do, then an open drawer. Returns false on the root page, so the default handling finishes the Activity (or moves the
 // task to the back when the launcher started it).

@@ -1398,6 +1398,36 @@ quit_notify :: proc() {
 	g_quit.handler(g_quit.user)
 }
 
+// Where the app stands with the system, after Flutter's AppLifecycleState (its `hidden` is the step
+// into Paused or out of it, so it has no state of its own).
+App_State :: enum {
+	Resumed,  // shown and taking input
+	Inactive, // shown without input (a call, the app switcher), or on its way in or out
+	Paused,   // in the background: the system may suspend the process at any time
+	Detached, // Android: the Activity finished (Back on the root page); the process may live on
+}
+
+// Called on the UI thread at every change on iOS (the scene's activation and background notices)
+// and Android (the Activity's onStart / onResume / onPause / onStop, and onDestroy when it
+// finishes, before the quit handler). Never on desktops or the web: their hidden windows keep running.
+set_lifecycle_handler :: proc(handler: proc(user: rawptr, state: App_State), user: rawptr) {
+	g_lifecycle = {handler = handler, user = user}
+}
+
+@(private) g_lifecycle: struct {
+	handler: proc(user: rawptr, state: App_State),
+	user:    rawptr,
+}
+
+// The backends' lifecycle point (see set_lifecycle_handler).
+@(private)
+lifecycle_notify :: proc(state: App_State) {
+	if g_lifecycle.handler == nil do return
+	callback_enter()
+	defer callback_exit()
+	g_lifecycle.handler(g_lifecycle.user, state)
+}
+
 bitmap_free :: proc(b: ^Bitmap) {
 	if b == nil do return
 	b.refs -= 1
