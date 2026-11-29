@@ -1350,6 +1350,19 @@ open_url :: proc(url: string) -> bool {
 	return g_backend.open_url(url)
 }
 
+// Opens the system's settings page of this app (iOS: the Settings app's; Android: App info, where
+// its permissions are). False where there is none (the desktops, the web) or it was refused.
+open_app_settings :: proc() -> bool {
+	return g_backend.open_settings(nil)
+}
+
+// Android: starts the first of the settings screens `actions` (Intent actions, such as
+// "android.settings.TETHER_SETTINGS") the system has. False elsewhere, or when none answers.
+android_open_settings :: proc(actions: []string) -> bool {
+	if len(actions) == 0 do return false
+	return g_backend.open_settings(actions)
+}
+
 // Puts `text` on the system clipboard. False when the platform refused it.
 clipboard_set_text :: proc(text: string) -> bool {
 	return g_backend.clipboard_set(text)

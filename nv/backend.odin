@@ -60,6 +60,7 @@ package nv
 	asset_read:          proc(path: string, allocator := context.allocator) -> []u8,
 	fetch_start:         proc(f: ^Fetch), // sets f.status and f.data, then fetch_notify on the UI thread
 	open_url:            proc(url: string) -> bool,
+	open_settings:       proc(actions: []string) -> bool, // none: the app's own page (see open_app_settings)
 	clipboard_set:       proc(text: string) -> bool,
 	quit:                proc(),
 	file_open:           proc(r: ^File_Request), // see File_Request
@@ -129,6 +130,7 @@ package nv
 	asset_read          = _asset_read,
 	fetch_start         = _fetch_start,
 	open_url            = _open_url,
+	open_settings       = _open_settings,
 	clipboard_set       = _clipboard_set,
 	quit                = _quit,
 	file_open           = _file_open,

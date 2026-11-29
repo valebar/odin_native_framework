@@ -283,6 +283,11 @@ _open_url :: proc(url: string) -> bool {
 	return uintptr(win.ShellExecuteW(nil, win.utf8_to_wstring("open", context.temp_allocator), w, nil, nil, win.SW_SHOWNORMAL)) > 32
 }
 
+@(private)
+_open_settings :: proc(actions: []string) -> bool {
+	return false
+}
+
 // CF_UNICODETEXT in a movable global block, which the clipboard owns once set.
 @(private)
 _clipboard_set :: proc(text: string) -> bool {

@@ -78,6 +78,11 @@ _open_url :: proc(url: string) -> bool {
 	return bool(js_open_url(url))
 }
 
+@(private)
+_open_settings :: proc(actions: []string) -> bool {
+	return false
+}
+
 // navigator.clipboard (a secure context: https or localhost); its refusal comes later and is dropped.
 @(private)
 _clipboard_set :: proc(text: string) -> bool {

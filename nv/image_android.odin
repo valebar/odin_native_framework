@@ -119,6 +119,14 @@ _open_url :: proc(url: string) -> bool {
 	return nv_fetch_open_url(g_android.env, g_android.activity, url)
 }
 
+// App info (ACTION_APPLICATION_DETAILS_SETTINGS on the app's package), or the first action that starts.
+@(private)
+_open_settings :: proc(actions: []string) -> bool {
+	if len(actions) == 0 do return nv_fetch_open_settings(g_android.env, g_android.activity, "android.settings.APPLICATION_DETAILS_SETTINGS", true)
+	for a in actions do if nv_fetch_open_settings(g_android.env, g_android.activity, a, false) do return true
+	return false
+}
+
 @(private)
 _clipboard_set :: proc(text: string) -> bool {
 	return nv_fetch_copy_text(g_android.env, g_android.activity, text)
