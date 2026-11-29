@@ -55,10 +55,17 @@ Gl_Canvas :: struct {
 	vg:         ^nvg.Context,
 	fonts:      map[^Font]int,  // the context's fontstash ids of loaded fonts
 	sys_fonts:  map[string]int, // and of fontconfig's faces, by "sans-serif:bold:italic"
-	images:     map[rawptr]int, // the context's images of the bitmaps drawn (by their cairo surface)
+	images:     map[rawptr]Gl_Image, // the context's images of the bitmaps drawn (by their cairo surface)
 	em:         map[int]f32,    // per fontstash id: its line height per em (fontstash sizes by line height)
 	gen:        int,            // draws; an image not drawn in the last one is deleted
-	image_gen:  map[rawptr]int,
+}
+
+// A bitmap's texture: the bitmap's version and size it was uploaded with, the draw it was last in.
+Gl_Image :: struct {
+	id:      int,
+	gen:     int,
+	version: u64,
+	w, h:    int,
 }
 
 @(private = "file") g_gl_loaded: bool
@@ -133,7 +140,7 @@ on_gl_unrealize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 @(private = "file")
 gl_release :: proc(c: ^Gl_Canvas) {
 	if c.vg != nil {
-		for _, id in c.images do nvg.DeleteImage(c.vg, id)
+		for _, im in c.images do nvg.DeleteImage(c.vg, im.id)
 		nvgl.Destroy(c.vg)
 		c.vg = nil
 	}
@@ -141,9 +148,8 @@ gl_release :: proc(c: ^Gl_Canvas) {
 	for k in c.sys_fonts do delete(k)
 	delete(c.sys_fonts)
 	delete(c.images)
-	delete(c.image_gen)
 	delete(c.em)
-	c.fonts, c.sys_fonts, c.images, c.image_gen, c.em = {}, {}, {}, {}, {}
+	c.fonts, c.sys_fonts, c.images, c.em = {}, {}, {}, {}
 }
 
 @(private = "file")
@@ -165,10 +171,9 @@ on_gl_render :: proc "c" (area: ^GtkWidget, _: rawptr, user: gpointer) -> gboole
 	c.drawing = false
 	nvg.EndFrame(c.vg)
 	// Images not drawn this time go.
-	for key, g in c.image_gen do if g != c.gen {
-		nvg.DeleteImage(c.vg, c.images[key])
+	for key, im in c.images do if im.gen != c.gen {
+		nvg.DeleteImage(c.vg, im.id)
 		delete_key(&c.images, key)
-		delete_key(&c.image_gen, key)
 	}
 	return true
 }
@@ -374,38 +379,43 @@ gl_measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width,
 	return f64(nvg.TextBounds(c.vg, 0, 0, text)), f64(asc - desc)
 }
 
-// A bitmap is uploaded once per draw it is in (a video frame changes in place), as RGBA from the
-// cairo surface's premultiplied BGRA. Nearest sampling is an image of its own (nanovg's flags are
-// the image's), kept under the surface's address + 1.
+// A bitmap is uploaded when its pixels changed since the last upload (Bitmap.version: a video
+// frame changes in place, a new bitmap may reuse a freed surface's address), as RGBA from the
+// cairo surface's premultiplied BGRA; otherwise the texture is drawn as it is. Nearest sampling is
+// an image of its own (nanovg's flags are the image's), kept under the surface's address + 1.
 gl_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool) {
 	c := (^Gl_Canvas)(p.native)
 	surf := (^cairo_surface_t)(b.native)
 	if surf == nil do return
-	cairo_surface_flush(surf)
-	stride := int(cairo_image_surface_get_stride(surf))
-	src := cairo_image_surface_get_data(surf)
-	if src == nil do return
-	px := make([]u8, b.width * b.height * 4, context.temp_allocator)
-	for row in 0 ..< b.height {
-		for col in 0 ..< b.width {
-			s := src[row * stride + col * 4:]
-			d := px[(row * b.width + col) * 4:]
-			d[0], d[1], d[2], d[3] = s[2], s[1], s[0], s[3]
-		}
-	}
 	key := smooth ? rawptr(surf) : rawptr(uintptr(surf) + 1)
-	id, ok := c.images[key]
-	if ok && c.image_gen[key] == c.gen {
-		// drawn twice in one frame: the upload is there already
-	} else if ok {
-		nvg.UpdateImage(c.vg, id, px)
-	} else {
-		flags: nvg.ImageFlags = {.PREMULTIPLIED}
-		if !smooth do flags += {.NEAREST}
-		id = nvg.CreateImageRGBA(c.vg, b.width, b.height, flags, px)
-		c.images[key] = id
+	im, ok := c.images[key]
+	if !ok || im.version != b.version || im.w != b.width || im.h != b.height {
+		cairo_surface_flush(surf)
+		stride := int(cairo_image_surface_get_stride(surf))
+		src := cairo_image_surface_get_data(surf)
+		if src == nil do return
+		px := make([]u8, b.width * b.height * 4, context.temp_allocator)
+		for row in 0 ..< b.height {
+			for col in 0 ..< b.width {
+				s := src[row * stride + col * 4:]
+				d := px[(row * b.width + col) * 4:]
+				d[0], d[1], d[2], d[3] = s[2], s[1], s[0], s[3]
+			}
+		}
+		if ok && im.w == b.width && im.h == b.height {
+			nvg.UpdateImage(c.vg, im.id, px)
+		} else {
+			if ok do nvg.DeleteImage(c.vg, im.id)
+			flags: nvg.ImageFlags = {.PREMULTIPLIED}
+			if !smooth do flags += {.NEAREST}
+			im.id = nvg.CreateImageRGBA(c.vg, b.width, b.height, flags, px)
+			im.w, im.h = b.width, b.height
+		}
+		im.version = b.version
 	}
-	c.image_gen[key] = c.gen
+	im.gen = c.gen
+	c.images[key] = im
+	id := im.id
 	paint := nvg.ImagePattern(f32(x), f32(y), f32(w), f32(h), 0, id, 1)
 	nvg.BeginPath(c.vg)
 	nvg.Rect(c.vg, f32(x), f32(y), f32(w), f32(h))
