@@ -147,6 +147,11 @@ _open_url :: proc(url: string) -> bool {
 }
 
 @(private)
+_open_settings :: proc(actions: []string) -> bool {
+	return false
+}
+
+@(private)
 _clipboard_set :: proc(text: string) -> bool {
 	display := gdk_display_get_default()
 	if display == nil do return false

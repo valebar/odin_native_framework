@@ -263,6 +263,15 @@ _open_url :: proc(url: string) -> bool {
 	}
 }
 
+// iOS: UIApplicationOpenSettingsURLString ("app-settings:"), the app's page in Settings. macOS has none.
+@(private)
+_open_settings :: proc(actions: []string) -> bool {
+	when IS_IOS {
+		if len(actions) == 0 do return _open_url("app-settings:")
+	}
+	return false
+}
+
 // The general pasteboard: UIPasteboard's string, or NSPasteboard's cleared then given the string.
 @(private)
 _clipboard_set :: proc(text: string) -> bool {

@@ -74,6 +74,7 @@ Jni_Field :: struct {
 @(private) JNI_GET_FLOAT_FIELD       :: 102
 @(private) JNI_GET_STATIC_METHOD_ID  :: 113
 @(private) JNI_CALL_STATIC_OBJECT_A  :: 116
+@(private) JNI_CALL_STATIC_BOOLEAN_A :: 119
 @(private) JNI_CALL_STATIC_VOID_A    :: 143
 @(private) JNI_GET_STATIC_FIELD_ID    :: 144
 @(private) JNI_GET_STATIC_INT_FIELD   :: 150
@@ -207,7 +208,8 @@ jni_call_float :: proc "contextless" (env: JNI_Env, obj: jobject, m: ^Jni_Method
 jni_call_bool :: proc "contextless" (env: JNI_Env, obj: jobject, m: ^Jni_Method, args: ..jvalue) -> bool {
 	id := jni_method_id(env, m)
 	if id == nil do return false
-	res := jni_fn(env, proc "c" (JNI_Env, jobject, jmethodID, [^]jvalue) -> jboolean, JNI_CALL_BOOLEAN_METHOD_A)(env, obj, id, raw_data(args))
+	index := m.static ? JNI_CALL_STATIC_BOOLEAN_A : JNI_CALL_BOOLEAN_METHOD_A
+	res := jni_fn(env, proc "c" (JNI_Env, jobject, jmethodID, [^]jvalue) -> jboolean, index)(env, m.static ? jobject(m.cls.ref) : obj, id, raw_data(args))
 	jni_check(env)
 	return res != 0
 }

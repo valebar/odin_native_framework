@@ -96,6 +96,7 @@ mock_backend := Backend{
 	asset_read          = mock_asset_read,
 	fetch_start         = mock_fetch_start,
 	open_url            = mock_open_url,
+	open_settings       = mock_open_settings,
 	clipboard_set       = mock_clipboard_set,
 	quit                = mock_quit,
 	file_open           = mock_file_open,
@@ -519,6 +520,11 @@ mock_quit :: proc() {
 
 mock_open_url :: proc(url: string) -> bool {
 	mock_log("open_url %s", url)
+	return true
+}
+
+mock_open_settings :: proc(actions: []string) -> bool {
+	mock_log("open_settings %v", actions)
 	return true
 }
 

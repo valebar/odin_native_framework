@@ -34,6 +34,18 @@ public final class NvFetch {
         }
     }
 
+    // Starts the settings screen `action`, for this app's package when `forApp`; false when none answers.
+    static boolean openSettings(android.app.Activity a, String action, boolean forApp) {
+        try {
+            android.content.Intent i = new android.content.Intent(action);
+            if (forApp) i.setData(android.net.Uri.fromParts("package", a.getPackageName(), null));
+            a.startActivity(i);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     static boolean copyText(android.app.Activity a, String text) {
         android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) return false;

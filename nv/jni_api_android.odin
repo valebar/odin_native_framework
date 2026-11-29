@@ -1124,6 +1124,14 @@ nv_fetch_copy_text :: proc (env: JNI_Env, a: jobject, text: string) -> bool {
 	return jni_call_bool(env, nil, &jm_nv_fetch_copy_text, jv_obj(a), jv_obj(text_))
 }
 
+// static nv.NvFetch.openSettings(android.app.Activity, java.lang.String, boolean)
+jm_nv_fetch_open_settings := Jni_Method{cls = &jc_nv_fetch, name = "openSettings", sig = "(Landroid/app/Activity;Ljava/lang/String;Z)Z", static = true}
+nv_fetch_open_settings :: proc (env: JNI_Env, a: jobject, action: string, forApp: bool) -> bool {
+	action_ := jni_string(env, strings.clone_to_cstring(action, context.temp_allocator))
+	defer jni_delete_local_ref(env, action_)
+	return jni_call_bool(env, nil, &jm_nv_fetch_open_settings, jv_obj(a), jv_obj(action_), jv_bool(forApp))
+}
+
 // static nv.NvFiles.open(android.app.Activity, long, java.lang.String, java.lang.String)
 jm_nv_files_open := Jni_Method{cls = &jc_nv_files, name = "open", sig = "(Landroid/app/Activity;JLjava/lang/String;Ljava/lang/String;)V", static = true}
 nv_files_open :: proc (env: JNI_Env, a: jobject, req: i64, extensions: string, copyTo: string) {
