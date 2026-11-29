@@ -160,3 +160,4 @@ One build tool, `tools/nvbuild` (an Odin program, so Odin is the only prerequisi
   - Report view can't show two lines per row. `LVN_GETDISPINFOW` returns empty text, the theme paints hover and selection, and `NM_CUSTOMDRAW` draws the title and subtitle in `CDDS_ITEMPOSTPAINT`. The row height comes from a 1×h image list set as `LVSIL_SMALL`. `cells_created` stays 0.
   - `core:sys/windows` declares `NM_CUSTOMDRAW` as a `uintptr`, so `list_windows.odin` redeclares it as a `UINT`.
   - `windows/app.manifest` (embedded through `-resource:windows\app.rc`) enables Common Controls v6. Without it the controls are unthemed.
+  - The top-level window class (`CLASS_WINDOW`, `register_classes` in win32.odin) takes the app's icon resource 1 (an app's `.rc` line `1 ICON "app.ico"`) as `hIcon` / `hIconSm`, for the title bar and the taskbar; without one it is the system default.
