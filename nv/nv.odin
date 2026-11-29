@@ -1411,6 +1411,44 @@ quit_notify :: proc() {
 	g_quit.handler(g_quit.user)
 }
 
+// The desktop window's content size (macOS, GTK, Windows), in points / logical pixels; iOS, Android
+// and the web have none. Before run: the size it opens at (400 × 600 when unset), kept within the
+// screen's work area on macOS and Windows.
+window_set_size :: proc(width, height: f64) {
+	g_window.width, g_window.height = width, height
+}
+
+// Called on the UI thread after the window's content size changed (each step of a live resize, a
+// zoom or full screen; not a minimize), with the new size. Desktops only.
+set_window_size_handler :: proc(handler: proc(user: rawptr, width, height: f64), user: rawptr) {
+	g_window.handler, g_window.user = handler, user
+}
+
+@(private) g_window: struct {
+	width, height: f64, // the size to open at
+	handler:       proc(user: rawptr, width, height: f64),
+	user:          rawptr,
+	last:          [2]f64,
+}
+
+// The size the backends open the window at.
+@(private)
+window_initial_size :: proc() -> (width, height: f64) {
+	if g_window.width < 1 || g_window.height < 1 do return 400, 600
+	return g_window.width, g_window.height
+}
+
+// The backends' resize point (see set_window_size_handler); repeats of one size are dropped.
+@(private)
+window_size_notify :: proc(width, height: f64) {
+	if width < 1 || height < 1 || g_window.last == {width, height} do return
+	g_window.last = {width, height}
+	if g_window.handler == nil do return
+	callback_enter()
+	defer callback_exit()
+	g_window.handler(g_window.user, width, height)
+}
+
 // Where the app stands with the system, after Flutter's AppLifecycleState (its `hidden` is the step
 // into Paused or out of it, so it has no state of its own).
 App_State :: enum {
@@ -1575,7 +1613,13 @@ File_Open :: struct {
 	// instead of being read; `data` is then nil. For files too large to hold. The web has none
 	// (.Failed).
 	copy_to:    string,
+	// Optional, the desktop's only (FILE_OPEN_PATHS): `name` is the chosen file's full path and
+	// nothing is read or copied. Elsewhere it is ignored (use copy_to there).
+	path_only:  bool,
 }
+
+// Whether File_Open.path_only applies here.
+FILE_OPEN_PATHS :: (ODIN_OS == .Darwin && !ODIN_PLATFORM_SUBTARGET_IOS) || (ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android) || ODIN_OS == .Windows
 
 // Asks where to save `data` (copied) and writes it there; `name` in on_done is the file's name as
 // chosen. On the web it is a download: .Ok at once with `suggested_name`.
@@ -1589,6 +1633,29 @@ File_Save :: struct {
 	// Optional: a full path whose file is saved (streamed) instead of `data`. For files too large
 	// to hold. The web has none (.Failed).
 	from_path:      string,
+}
+
+// Asks where a file should go before it exists, as a save dialog does (the platform asks before
+// replacing one), and writes nothing: `target` is the chosen full path on the desktop, a content
+// URI on Android (granted persistently; ACTION_CREATE_DOCUMENT has made it, empty), valid only
+// during the call. Write a path yourself; hand a URI to file_publish. iOS and the web have none
+// (.Failed). One file dialog at a time, as file_open. Not from `build`.
+File_Location :: struct {
+	title:          string,
+	suggested_name: string,
+	extensions:     []string, // the first is the default
+	on_done:        proc(user: rawptr, status: File_Status, target: string),
+	user:           rawptr,
+}
+
+// Copies the file at `from_path` to a target file_choose_location gave. Not tied to a page: it
+// may run long after the dialog's page went. `name` in on_done is the target's display name.
+// Android streams it on a thread; elsewhere it is a path, copied on the main thread.
+File_Publish :: struct {
+	target:    string,
+	from_path: string,
+	on_done:   proc(user: rawptr, status: File_Status, name: string), // optional
+	user:      rawptr,
 }
 
 // Asks the user for a folder. `on_done` runs later on the main thread, never inside folder_open,
@@ -1610,8 +1677,38 @@ folder_open :: proc(o: Folder_Open) {
 file_open :: proc(o: File_Open) {
 	r := file_request_new(false, o.title, "", o.extensions, nil)
 	r.on_open, r.user = o.on_done, o.user
+	r.location = o.path_only && FILE_OPEN_PATHS
 	r.path = strings.clone(o.copy_to, nv_heap())
 	g_backend.file_open(r)
+}
+
+file_choose_location :: proc(l: File_Location) {
+	r := file_request_new(true, l.title, l.suggested_name, l.extensions, nil)
+	r.location = true
+	r.on_save, r.user = l.on_done, l.user
+	g_backend.file_save(r)
+}
+
+file_publish :: proc(p: File_Publish) {
+	r := new(Publish_Request, nv_heap())
+	r^ = {target = strings.clone(p.target, nv_heap()), from_path = strings.clone(p.from_path, nv_heap()), on_done = p.on_done, user = p.user, ctx = context}
+	_file_publish(r)
+}
+
+@(private) Publish_Request :: struct {
+	target, from_path: string,
+	on_done:           proc(user: rawptr, status: File_Status, name: string),
+	user:              rawptr,
+	ctx:               runtime.Context,
+}
+
+// The backends' answer to a file_publish, on the main thread inside a callback bracket; frees it.
+@(private)
+publish_notify :: proc(r: ^Publish_Request, status: File_Status, name: string) {
+	if r.on_done != nil do r.on_done(r.user, status, status == .Ok ? name : "")
+	delete(r.target, nv_heap())
+	delete(r.from_path, nv_heap())
+	free(r, nv_heap())
 }
 
 file_save :: proc(s: File_Save) {
@@ -1626,6 +1723,7 @@ file_save :: proc(s: File_Save) {
 @(private) File_Request :: struct {
 	save:       bool,
 	folder:     bool,     // folder_open's: `name` is the chosen folder's full path
+	location:   bool,     // file_choose_location's (a save that writes nothing) or a path_only open: `name` is the full path
 	title:      string,
 	name:       string,   // save: the suggestion in; both: the chosen name out (file_set_result)
 	extensions: []string,
@@ -1658,12 +1756,12 @@ file_request_new :: proc(save: bool, title, name: string, extensions: []string, 
 	return r
 }
 
-// The chosen file's name (copied; a path keeps only its last part, a folder all of it) and, for an
+// The chosen file's name (copied; a path keeps only its last part, a folder or location all of it) and, for an
 // open, its bytes (taken: allocated with nv_heap).
 @(private)
 file_set_result :: proc(r: ^File_Request, name: string, data: []u8 = nil) {
 	base := name
-	if i := strings.last_index_any(base, "/\\"); i >= 0 && !r.folder do base = base[i + 1:]
+	if i := strings.last_index_any(base, "/\\"); i >= 0 && !r.folder && !r.location do base = base[i + 1:]
 	delete(r.name, nv_heap())
 	r.name = strings.clone(base, nv_heap())
 	if !r.save {

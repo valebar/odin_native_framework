@@ -195,5 +195,7 @@ nv.NvFetch                        copyText(android.app.Activity a, java.lang.Str
 nv.NvFetch                        openSettings(android.app.Activity a, java.lang.String action, boolean forApp)
 nv.NvFiles                        open(android.app.Activity a, long req, java.lang.String extensions, java.lang.String copyTo)
 nv.NvFiles                        save(android.app.Activity a, long req, java.lang.String name, java.lang.String extension, byte[] data, java.lang.String fromPath)
+nv.NvFiles                        location(android.app.Activity a, long req, java.lang.String name, java.lang.String extension)
+nv.NvFiles                        publish(android.app.Activity a, long req, java.lang.String uri, java.lang.String path)
 nv.NvTapListener                  <init>(long handle, int kind)
 nv.NvTimer                        start(long timer, long ms)

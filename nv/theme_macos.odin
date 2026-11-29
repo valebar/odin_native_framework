@@ -50,9 +50,18 @@ content_view_new :: proc(frame: NS.Rect) -> ^AK.View {
 	if cls == nil {
 		cls = OBJC.objc_allocateClassPair(intrinsics.objc_find_class("NSView"), "NVContentView", 0)
 		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("viewDidChangeEffectiveAppearance"), auto_cast content_appearance_changed, "v@:")
+		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("nvWindowDidResize:"), auto_cast content_window_resized, "v@:@")
 		OBJC.objc_registerClassPair(cls)
 	}
 	return send(^AK.View, (^AK.View)(OBJC.class_createInstance(cls, 0)), "initWithFrame:", frame) // owned
+}
+
+// The window's content size changed (app_macos.odin subscribes it).
+@(private)
+content_window_resized :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
+	context = g_macos.ctx
+	frame := send(NS.Rect, (^NS.Object)(self), "frame")
+	window_size_notify(f64(frame.size.width), f64(frame.size.height))
 }
 
 @(private)

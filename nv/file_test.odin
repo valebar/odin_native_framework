@@ -3,6 +3,7 @@
 package nv
 
 import "core:fmt"
+import "core:os"
 import "core:testing"
 
 Mock_Files :: struct {
@@ -115,4 +116,66 @@ test_file_page_pop_cancels_before_on_pop :: proc(t: ^testing.T) {
 	testing.expect_value(t, f.log[1], "on_pop")
 	mock_file_finish(0, .Ok, "late.json")
 	testing.expect_value(t, len(f.log), 2)
+}
+
+// A location keeps the whole chosen path and writes nothing; it answers like a save.
+@(test)
+test_file_choose_location_keeps_full_path :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	f: Mock_Files
+	defer delete(f.log)
+	run(mock_files_page(&f))
+	mock_log_clear()
+	got: string
+	file_choose_location({title = "Save log.txt", suggested_name = "log.txt", user = &got, on_done = proc(user: rawptr, status: File_Status, target: string) {
+		(^string)(user)^ = fmt.aprintf("%v %s depth %d", status, target, g_callback_depth, allocator = mock_allocator())
+	}})
+	expect_log(t, "file_save log.txt 0")
+	testing.expect(t, mock.files[0].location)
+	mock_file_finish(0, .Ok, "/tmp/dir/log.txt")
+	testing.expect_value(t, got, "Ok /tmp/dir/log.txt depth 1")
+	testing.expect(t, g_file_request == nil)
+}
+
+// A publish to a path copies the file after the call, inside a callback bracket, with the target's
+// base name; it survives the page that asked.
+@(test)
+test_file_publish_copies_to_path :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	run({title = "Root", build = proc(user: rawptr, _: ^Page_Handle) -> View { return view(label_create({text = "root"})) }})
+	tmp, _ := os.temp_directory(mock_allocator())
+	dir := fmt.aprintf("%s/nv_publish_test", tmp, allocator = mock_allocator()) // timers clear the temp allocator
+	_ = os.make_directory(dir)
+	defer os.remove_all(dir)
+	src, dst := fmt.aprintf("%s/src.bin", dir, allocator = mock_allocator()), fmt.aprintf("%s/out.bin", dir, allocator = mock_allocator())
+	testing.expect(t, os.write_entire_file(src, transmute([]u8)string("payload")) == nil)
+	got: string
+	file_publish({target = dst, from_path = src, user = &got, on_done = proc(user: rawptr, status: File_Status, name: string) {
+		(^string)(user)^ = fmt.aprintf("%v %s depth %d", status, name, g_callback_depth, allocator = mock_allocator())
+	}})
+	testing.expect_value(t, got, "")
+	mock_fire_timers()
+	testing.expect_value(t, got, "Ok out.bin depth 1")
+	data, err := os.read_entire_file(dst, context.temp_allocator)
+	testing.expect_value(t, err, nil)
+	testing.expect_value(t, string(data), "payload")
+}
+
+// A path-only open hands back the whole path and reads nothing, where the desktop has it.
+@(test)
+test_file_open_path_only :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	f: Mock_Files
+	defer delete(f.log)
+	run(mock_files_page(&f))
+	got: string
+	file_open({path_only = true, user = &got, on_done = proc(user: rawptr, status: File_Status, name: string, data: []u8) {
+		(^string)(user)^ = fmt.aprintf("%v %s %d", status, name, len(data), allocator = mock_allocator())
+	}})
+	testing.expect_value(t, mock.files[0].location, FILE_OPEN_PATHS)
+	mock_file_finish(0, .Ok, "/tmp/dir/big.dxd")
+	testing.expect_value(t, got, FILE_OPEN_PATHS ? "Ok /tmp/dir/big.dxd 0" : "Ok big.dxd 0")
 }

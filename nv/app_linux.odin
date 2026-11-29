@@ -101,8 +101,12 @@ on_activate :: proc "c" (app: ^GtkApplication, _: gpointer) {
 	linux_add_icons() // before the first button names one
 
 	wnd := gtk_application_window_new(app)
-	gtk_window_set_default_size(wnd, 400, 600)
+	w, h := window_initial_size()
+	gtk_window_set_default_size(wnd, i32(w), i32(h))
 	g_linux.window = wnd
+	// GTK 4 keeps the default size at the window's size as it is resized (what saving it relies on).
+	g_signal_connect(wnd, "notify::default-width", rawptr(on_window_default_size), nil)
+	g_signal_connect(wnd, "notify::default-height", rawptr(on_window_default_size), nil)
 
 	header := gtk_header_bar_new() // shows the window title
 	back := gtk_button_new_from_icon_name("go-previous-symbolic")
@@ -185,4 +189,12 @@ on_menu_clicked :: proc "c" (_: ^GtkWidget, _: gpointer) {
 @(private)
 _quit :: proc() {
 	if g_linux.app != nil do g_application_quit(g_linux.app)
+}
+
+@(private)
+on_window_default_size :: proc "c" (wnd: ^GtkWidget, _: rawptr, _: gpointer) {
+	context = g_linux.ctx
+	w, h: i32
+	gtk_window_get_default_size(wnd, &w, &h)
+	window_size_notify(f64(w), f64(h))
 }

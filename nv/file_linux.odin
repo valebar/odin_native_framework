@@ -55,7 +55,7 @@ file_chooser_response :: proc "c" (dialog: rawptr, response: i32, user: gpointer
 		if file := gtk_file_chooser_get_file(dialog); file != nil {
 			if p := g_file_get_path(file); p != nil {
 				path := string(p)
-				if r.folder {
+				if r.folder || r.location {
 					file_set_result(r, path)
 					status = .Ok
 				} else if r.save {
@@ -74,4 +74,9 @@ file_chooser_response :: proc "c" (dialog: rawptr, response: i32, user: gpointer
 	}
 	g_idle_add(unref_widget_idle, dialog)
 	file_notify(r, status)
+}
+
+@(private)
+_file_publish :: proc(r: ^Publish_Request) {
+	file_publish_copy(r)
 }

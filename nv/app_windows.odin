@@ -32,10 +32,17 @@ _run :: proc() {
 	create_fonts()
 	theme_window_frame(wnd)
 
-	// 400×600 client area at the window's DPI.
-	rc := win.RECT{0, 0, px(400), px(600)}
+	// The client area asked for (window_set_size, 400×600 by default) at the window's DPI, within
+	// the work area.
+	w, h := window_initial_size()
+	rc := win.RECT{0, 0, px(w), px(h)}
 	win.AdjustWindowRectExForDpi(&rc, style, false, 0, g_windows.dpi)
-	win.SetWindowPos(wnd, nil, 0, 0, rc.right - rc.left, rc.bottom - rc.top, win.SWP_NOMOVE | win.SWP_NOZORDER | win.SWP_NOACTIVATE)
+	width, height := rc.right - rc.left, rc.bottom - rc.top
+	work: win.RECT
+	if win.SystemParametersInfoW(win.SPI_GETWORKAREA, 0, &work, 0) {
+		width, height = min(width, work.right - work.left), min(height, work.bottom - work.top)
+	}
+	win.SetWindowPos(wnd, nil, 0, 0, width, height, win.SWP_NOMOVE | win.SWP_NOZORDER | win.SWP_NOACTIVATE)
 
 	nav_create_host(wnd)
 	callback_enter()
@@ -79,6 +86,10 @@ window_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 	switch msg {
 	case win.WM_SIZE:
 		layout_root(hwnd)
+		if hwnd == g_windows.parking && wparam != win.SIZE_MINIMIZED {
+			scale := f64(g_windows.dpi) / 96
+			window_size_notify(f64(win.LOWORD(lparam)) / scale, f64(win.HIWORD(lparam)) / scale)
+		}
 		return 0
 	case win.WM_CTLCOLORSTATIC:
 		return ctlcolor_static(wparam, lparam)
