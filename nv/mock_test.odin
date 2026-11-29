@@ -67,6 +67,7 @@ mock_backend := Backend{
 	nav_title_changed   = mock_nav_title_changed,
 	nav_actions_changed = mock_nav_actions_changed,
 	nav_leading_changed = mock_nav_leading_changed,
+	nav_menu_changed    = mock_nav_menu_changed,
 	list_init           = mock_list_init,
 	list_reload         = mock_list_reload,
 	flex_create         = mock_flex_create,
@@ -95,6 +96,8 @@ mock_backend := Backend{
 	asset_read          = mock_asset_read,
 	fetch_start         = mock_fetch_start,
 	open_url            = mock_open_url,
+	clipboard_set       = mock_clipboard_set,
+	quit                = mock_quit,
 	file_open           = mock_file_open,
 	file_save           = mock_file_save,
 	folder_open         = mock_folder_open,
@@ -332,6 +335,11 @@ mock_nav_actions_changed :: proc(e: ^Page_Handle) {
 	mock_log("nav_actions_changed %d", len(e.actions))
 }
 
+mock_nav_menu_changed :: proc(e: ^Page_Handle) {
+	mock_log("nav_menu_changed %s %v", e.page.title, nav_shows_menu(e))
+}
+
+@(private)
 mock_nav_leading_changed :: proc(e: ^Page_Handle) {
 	mock_require(e.root != nil, "_nav_leading_changed gets a shown page")
 	mock_log("nav_leading_changed %s %s", e.page.title, e.bar_leading == nil ? "none" : mock_view_name(e.bar_leading))
@@ -498,6 +506,15 @@ mock_asset_read :: proc(path: string, allocator := context.allocator) -> []u8 {
 mock_fetch_start :: proc(f: ^Fetch) {
 	append(&mock.fetches, f)
 	mock_log("fetch_start %s", f.url)
+}
+
+mock_clipboard_set :: proc(text: string) -> bool {
+	mock_log("clipboard_set %s", text)
+	return true
+}
+
+mock_quit :: proc() {
+	mock_log("quit")
 }
 
 mock_open_url :: proc(url: string) -> bool {

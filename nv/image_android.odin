@@ -119,6 +119,11 @@ _open_url :: proc(url: string) -> bool {
 	return nv_fetch_open_url(g_android.env, g_android.activity, url)
 }
 
+@(private)
+_clipboard_set :: proc(text: string) -> bool {
+	return nv_fetch_copy_text(g_android.env, g_android.activity, text)
+}
+
 // Bitmap.createBitmap(w, h, ARGB_8888) is mutable; the global ref goes like a decoded one's.
 @(private)
 _bitmap_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {

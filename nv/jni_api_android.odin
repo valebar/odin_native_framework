@@ -104,6 +104,12 @@ activity_invalidate_options_menu :: proc "contextless" (env: JNI_Env, self: jobj
 	jni_call_void(env, self, &jm_activity_invalidate_options_menu)
 }
 
+// android.app.Activity.finish()
+jm_activity_finish := Jni_Method{cls = &jc_activity, name = "finish", sig = "()V"}
+activity_finish :: proc "contextless" (env: JNI_Env, self: jobject) {
+	jni_call_void(env, self, &jm_activity_finish)
+}
+
 // android.content.Context.getResources()
 jm_context_get_resources := Jni_Method{cls = &jc_context, name = "getResources", sig = "()Landroid/content/res/Resources;"}
 context_get_resources :: proc "contextless" (env: JNI_Env, self: jobject) -> jobject {
@@ -1108,6 +1114,14 @@ nv_fetch_open_url :: proc (env: JNI_Env, a: jobject, url: string) -> bool {
 	url_ := jni_string(env, strings.clone_to_cstring(url, context.temp_allocator))
 	defer jni_delete_local_ref(env, url_)
 	return jni_call_bool(env, nil, &jm_nv_fetch_open_url, jv_obj(a), jv_obj(url_))
+}
+
+// static nv.NvFetch.copyText(android.app.Activity, java.lang.String)
+jm_nv_fetch_copy_text := Jni_Method{cls = &jc_nv_fetch, name = "copyText", sig = "(Landroid/app/Activity;Ljava/lang/String;)Z", static = true}
+nv_fetch_copy_text :: proc (env: JNI_Env, a: jobject, text: string) -> bool {
+	text_ := jni_string(env, strings.clone_to_cstring(text, context.temp_allocator))
+	defer jni_delete_local_ref(env, text_)
+	return jni_call_bool(env, nil, &jm_nv_fetch_copy_text, jv_obj(a), jv_obj(text_))
 }
 
 // static nv.NvFiles.open(android.app.Activity, long, java.lang.String, java.lang.String)

@@ -78,6 +78,7 @@ Scaffold_Handle :: struct {
 	snack_timer:  ^Timer,
 	panel:        ^Container_Handle, // the drawer panel, nil without a drawer
 	drawer_open:  bool,
+	drawer_hidden: bool, // scaffold_set_drawer_hidden
 	prev, next:   ^Scaffold_Handle,  // g_scaffolds, with a drawer only
 }
 
@@ -263,6 +264,15 @@ scaffold_close_drawer :: proc(h: ^Scaffold_Handle) {
 	g_backend.view_set_enabled(h.outer.base, true)
 }
 
+// Hides (or shows again) the root bar's menu button and closes an open drawer: the drawer can't
+// be opened while hidden.
+scaffold_set_drawer_hidden :: proc(h: ^Scaffold_Handle, hidden: bool) {
+	if h.panel == nil || h.drawer_hidden == hidden do return
+	h.drawer_hidden = hidden
+	if hidden do scaffold_close_drawer(h)
+	for e in g_nav do if e.scaffold == h do g_backend.nav_menu_changed(e)
+}
+
 // Shows a SnackBar over the bottom of the body, replacing the one showing.
 scaffold_show_snackbar :: proc(h: ^Scaffold_Handle, s: Snackbar) {
 	label_set_text(h.snack_label, s.message)
@@ -362,10 +372,10 @@ scaffold_top_drawer :: proc "contextless" () -> ^Scaffold_Handle {
 }
 
 // Whether the page's bar shows the leading menu button: like Flutter, on a page with a drawer and
-// no back button. Contextless for the Win32 layout code.
+// no back button, unless the drawer is hidden. Contextless for the Win32 layout code.
 @(private)
 nav_shows_menu :: proc "contextless" (e: ^Page_Handle) -> bool {
-	return len(g_nav) == 1 && e == g_nav[0] && e.scaffold != nil && e.scaffold.panel != nil
+	return len(g_nav) == 1 && e == g_nav[0] && e.scaffold != nil && e.scaffold.panel != nil && !e.scaffold.drawer_hidden
 }
 
 // Called by the backends when the bar's menu button was clicked. Ignored while a modal dialog is up.
@@ -373,7 +383,7 @@ nav_shows_menu :: proc "contextless" (e: ^Page_Handle) -> bool {
 nav_menu_notify :: proc() {
 	if len(g_nav) == 0 || dialog_top_modal() != nil do return
 	s := g_nav[len(g_nav) - 1].scaffold
-	if s == nil do return
+	if s == nil || s.drawer_hidden do return
 	callback_enter()
 	defer callback_exit()
 	if s.drawer_open do scaffold_close_drawer(s)

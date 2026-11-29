@@ -106,6 +106,12 @@ objc_clear_data_source_on_dispose :: proc(obj: rawptr) {
 	.Star     = "star",
 	.Person   = "person",
 	.Hub      = "point.3.connected.trianglepath.dotted", // SF Symbols 3 (macOS 12, iOS 15)
+	.Person_Add= "person.badge.plus",
+	.Shield    = "lock.shield",
+	.Calendar  = "calendar",
+	.Verified  = "checkmark.seal",
+	.Download  = "square.and.arrow.down",
+	.Help      = "questionmark.circle",
 }
 
 // nvAction: for the bar's action buttons on both platforms. `sender` is the NSButton /

@@ -191,3 +191,9 @@ android_own_ref :: proc(env: JNI_Env, obj: jobject) -> jobject {
 android_release_ref :: proc(data: rawptr) {
 	jni_delete_global_ref(g_android.env, jobject(data))
 }
+
+// The Activity finishes; its onDestroy runs the quit handler (nativeOnFinish).
+@(private)
+_quit :: proc() {
+	if g_android.activity != nil do activity_finish(g_android.env, g_android.activity)
+}

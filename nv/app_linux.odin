@@ -14,6 +14,7 @@ import "core:strings"
 
 @(private) g_linux: struct {
 	ctx:    runtime.Context,
+	app:    ^GtkApplication,
 	window: ^GtkWidget,
 	header: ^GtkWidget, // the title bar
 	back:   ^GtkWidget, // header bar back button, visible on pushed pages
@@ -53,17 +54,25 @@ _run :: proc() {
 	g_linux.ctx = context
 	curl_global_init(CURL_GLOBAL_DEFAULT) // before any download thread (image_linux.odin)
 	app := gtk_application_new(nil, G_APPLICATION_DEFAULT_FLAGS)
+	g_linux.app = app
 	g_signal_connect(app, "activate", rawptr(on_activate), nil)
 	g_application_run(app, 0, nil)
+	quit_notify()
 	g_object_unref(app)
 }
 
-// Icons the GTK theme lacks (Adwaita has no hub), as Material's paths: symbolic SVGs in
+// Icons the GTK theme lacks (Adwaita has no hub; the others are bundled so they look alike everywhere), as Material's paths: symbolic SVGs in
 // <user cache>/nv-icons (rewritten at every start, so a killed app leaves nothing behind) on the
 // icon theme's search path, so gtk_icon_names can name them like any theme icon; GTK recolours a
 // *-symbolic.svg with the widget's foreground.
 @(private) LINUX_BUNDLED_ICONS := [?]struct{name, path: string}{
 	{"nv-hub-symbolic", MATERIAL_HUB_PATH},
+	{"nv-person-add-symbolic", MATERIAL_PERSON_ADD_PATH},
+	{"nv-shield-symbolic", MATERIAL_SHIELD_PATH},
+	{"nv-calendar-symbolic", MATERIAL_CALENDAR_PATH},
+	{"nv-verified-symbolic", MATERIAL_VERIFIED_PATH},
+	{"nv-download-symbolic", MATERIAL_DOWNLOAD_PATH},
+	{"nv-help-symbolic", MATERIAL_HELP_PATH},
 }
 
 @(private)
@@ -138,4 +147,10 @@ on_back_clicked :: proc "c" (_: ^GtkWidget, _: gpointer) {
 on_menu_clicked :: proc "c" (_: ^GtkWidget, _: gpointer) {
 	context = g_linux.ctx
 	nav_menu_notify()
+}
+
+// g_application_run returns, then the quit handler runs.
+@(private)
+_quit :: proc() {
+	if g_linux.app != nil do g_application_quit(g_linux.app)
 }

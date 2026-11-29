@@ -62,6 +62,11 @@ nav_set_leading :: proc(e: ^Page_Handle) {
 }
 
 @(private)
+_nav_menu_changed :: proc(e: ^Page_Handle) {
+	if e == g_nav[len(g_nav) - 1] do js_hidden(g_web.menu, !nav_shows_menu(e))
+}
+
+@(private)
 nav_update_chrome :: proc(e: ^Page_Handle) {
 	nav_set_title(e)
 	js_hidden(g_web.back, len(g_nav) <= 1)

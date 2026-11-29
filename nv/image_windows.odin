@@ -283,6 +283,31 @@ _open_url :: proc(url: string) -> bool {
 	return uintptr(win.ShellExecuteW(nil, win.utf8_to_wstring("open", context.temp_allocator), w, nil, nil, win.SW_SHOWNORMAL)) > 32
 }
 
+// CF_UNICODETEXT in a movable global block, which the clipboard owns once set.
+@(private)
+_clipboard_set :: proc(text: string) -> bool {
+	w := win.utf8_to_utf16(text, context.temp_allocator)
+	if !win.OpenClipboard(g_windows.root) do return false
+	defer win.CloseClipboard()
+	win.EmptyClipboard()
+	size := (len(w) + 1) * size_of(u16)
+	mem := win.GlobalAlloc(win.GMEM_MOVEABLE, win.SIZE_T(size))
+	if mem == nil do return false
+	dst := ([^]u16)(win.GlobalLock(win.HGLOBAL(mem)))
+	if dst == nil {
+		win.GlobalFree(mem)
+		return false
+	}
+	copy(dst[:len(w)], w)
+	dst[len(w)] = 0
+	win.GlobalUnlock(win.HGLOBAL(mem))
+	if win.SetClipboardData(win.CF_UNICODETEXT, win.HANDLE(mem)) == nil {
+		win.GlobalFree(mem)
+		return false
+	}
+	return true
+}
+
 @(private)
 _post_main :: proc(f: ^Fetch) {
 	win.PostMessageW(g_windows.parking, WM_NV_FETCHED, 0, win.LPARAM(uintptr(f)))

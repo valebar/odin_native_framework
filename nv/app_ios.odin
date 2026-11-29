@@ -8,6 +8,7 @@ package nv
 
 import "base:intrinsics"
 import "base:runtime"
+import "core:c/libc"
 import NS "core:sys/darwin/Foundation"
 import OBJC "core:sys/darwin/ObjectiveC"
 
@@ -30,6 +31,7 @@ _run :: proc() {
 	// ios/Info.plist); the nav target is a singleton with no ivars.
 	objc_class(&app_delegate_class, "NVAppDelegate", "UIResponder", {
 		{"application:didFinishLaunchingWithOptions:", auto_cast did_finish_launching, "B@:@@"},
+		{"applicationWillTerminate:", auto_cast will_terminate, "v@:@"},
 	}, {"UIApplicationDelegate"})
 	objc_class(&scene_delegate_class, "NVSceneDelegate", "UIResponder", {
 		{"scene:willConnectToSession:options:", auto_cast scene_will_connect, "v@:@@@"},
@@ -50,6 +52,13 @@ _run :: proc() {
 @(private)
 did_finish_launching :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id, _: NS.id) -> NS.BOOL {
 	return true
+}
+
+// Rare on iOS (a suspended app is killed without it), but the one notice there is.
+@(private)
+will_terminate :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
+	context = g_app.ctx
+	quit_notify()
 }
 
 @(private)
@@ -101,4 +110,11 @@ keyboard_frame_changed :: proc "c" (self: NS.id, _: NS.SEL, note: ^NS.Object) {
 	system := send(UI_Edge_Insets, view, "safeAreaInsets").bottom - insets.bottom
 	insets.bottom = max(0, bounds.origin.y + bounds.size.height - frame.origin.y - system)
 	send(nil, g_app.nav, "setAdditionalSafeAreaInsets:", insets)
+}
+
+// UIKit has no quit: the handler, then the process ends.
+@(private)
+_quit :: proc() {
+	quit_notify()
+	libc.exit(0)
 }

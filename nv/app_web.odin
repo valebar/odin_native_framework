@@ -77,3 +77,14 @@ _fetch_start :: proc(f: ^Fetch) {
 _open_url :: proc(url: string) -> bool {
 	return bool(js_open_url(url))
 }
+
+// navigator.clipboard (a secure context: https or localhost); its refusal comes later and is dropped.
+@(private)
+_clipboard_set :: proc(text: string) -> bool {
+	js_clipboard_set(text)
+	return true
+}
+
+// A page doesn't quit.
+@(private)
+_quit :: proc() {}

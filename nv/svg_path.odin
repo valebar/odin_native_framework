@@ -29,6 +29,12 @@ import "core:strconv"
 	.Star     = "M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z",
 	.Person   = "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z",
 	.Hub      = MATERIAL_HUB_PATH,
+	.Person_Add= MATERIAL_PERSON_ADD_PATH,
+	.Shield    = MATERIAL_SHIELD_PATH,
+	.Calendar  = MATERIAL_CALENDAR_PATH,
+	.Verified  = MATERIAL_VERIFIED_PATH,
+	.Download  = MATERIAL_DOWNLOAD_PATH,
+	.Help      = MATERIAL_HELP_PATH,
 }
 
 // Material's arrow_back: the bar's back button (nv.js's ICONS[len(Icon)]).

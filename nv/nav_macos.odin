@@ -56,6 +56,11 @@ _nav_leading_changed :: proc(e: ^Page_Handle) {
 }
 
 @(private)
+_nav_menu_changed :: proc(e: ^Page_Handle) {
+	if e == g_nav[len(g_nav) - 1] do nav_update_chrome(e)
+}
+
+@(private)
 nav_update_chrome :: proc(e: ^Page_Handle) {
 	g_macos.window->setTitle(ns_string(e.page.title))
 	// AppKit's accessory `hidden` property only applies to Top/Bottom, not Leading.

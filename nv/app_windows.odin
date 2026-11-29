@@ -12,6 +12,7 @@ import win "core:sys/windows"
 @(private)
 _run :: proc() {
 	g_windows.ctx = context
+	defer quit_notify() // the message loop ended: the window is gone
 	g_windows.hinstance = win.HINSTANCE(win.GetModuleHandleW(nil))
 	win.SetProcessDpiAwarenessContext(win.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) // also in the manifest
 	icc := win.INITCOMMONCONTROLSEX{size_of(win.INITCOMMONCONTROLSEX), win.ICC_LISTVIEW_CLASSES | win.ICC_STANDARD_CLASSES}
@@ -114,4 +115,10 @@ window_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		return 0
 	}
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+// The window closes as at its close button; the loop ends, then the quit handler runs.
+@(private)
+_quit :: proc() {
+	win.PostMessageW(g_windows.parking, win.WM_CLOSE, 0, 0)
 }

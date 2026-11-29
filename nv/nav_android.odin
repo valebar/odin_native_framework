@@ -28,6 +28,12 @@ package nv
 	.Star     = "btn_star_big_on",
 	.Person   = "", // no public person drawable
 	.Hub      = "", // no public hub drawable
+	.Person_Add= "", // drawn (icon_android.odin)
+	.Shield    = "", // drawn (icon_android.odin)
+	.Calendar  = "", // drawn (icon_android.odin)
+	.Verified  = "", // drawn (icon_android.odin)
+	.Download  = "", // drawn (icon_android.odin)
+	.Help      = "", // drawn (icon_android.odin)
 }
 
 @(private) MENU_SHOW_AS_ACTION_IF_ROOM :: 1
@@ -77,6 +83,11 @@ android_chrome :: proc(e: ^Page_Handle) {
 	android_set_title(env, e.page.title)
 	android_set_leading(env, e)
 	activity_invalidate_options_menu(env, activity)
+}
+
+@(private)
+_nav_menu_changed :: proc(e: ^Page_Handle) {
+	if e == g_nav[len(g_nav) - 1] do android_chrome(e)
 }
 
 @(private)
@@ -189,6 +200,14 @@ jni_on_action :: proc "c" (env: JNI_Env, _: jclass, id: jint) -> jboolean {
 	if i < 0 || i >= len(e.actions) do return 0
 	action_notify(e.actions[i])
 	return 1
+}
+
+// The Activity finishes (Back on the root page, finish()): the app's quit handler.
+@(export, link_name="Java_nv_NvActivity_nativeOnFinish")
+jni_on_finish :: proc "c" (env: JNI_Env, _: jclass) {
+	context = g_android.ctx
+	g_android.env = env
+	quit_notify()
 }
 
 // Back key or ActionBar up arrow. A modal dialog takes it first and closes, as Android dialogs

@@ -147,6 +147,14 @@ _open_url :: proc(url: string) -> bool {
 }
 
 @(private)
+_clipboard_set :: proc(text: string) -> bool {
+	display := gdk_display_get_default()
+	if display == nil do return false
+	gdk_clipboard_set_text(gdk_display_get_clipboard(display), strings.clone_to_cstring(text, context.temp_allocator))
+	return true
+}
+
+@(private)
 curl_write :: proc "c" (ptr: [^]u8, size, nmemb: uint, user: rawptr) -> uint {
 	context = runtime.default_context()
 	append((^[dynamic]u8)(user), ..ptr[:size * nmemb])

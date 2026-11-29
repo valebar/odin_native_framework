@@ -4,12 +4,18 @@ package nv
 
 // Icons drawn from Material's 24-unit SVG paths (svg_path.odin, nv.js has the same) into a
 // ShapeDrawable, where android.R.drawable has none or only Holo's: the hamburger (the closest
-// drawable is a sort icon), the hub and the search magnifier.
+// drawable is a sort icon), the hub, the search magnifier and the icons added after it.
 
 @(private) android_icon_paths := #partial [Icon]string{
 	.Search = MATERIAL_SEARCH_PATH,
 	.Menu   = MATERIAL_MENU_PATH,
 	.Hub    = MATERIAL_HUB_PATH,
+	.Person_Add = MATERIAL_PERSON_ADD_PATH,
+	.Shield = MATERIAL_SHIELD_PATH,
+	.Calendar = MATERIAL_CALENDAR_PATH,
+	.Verified = MATERIAL_VERIFIED_PATH,
+	.Download = MATERIAL_DOWNLOAD_PATH,
+	.Help   = MATERIAL_HELP_PATH,
 }
 
 // `icon` at 24 dp in `color`, a local ref; nil when it has no path (android_icon_res has the rest).
