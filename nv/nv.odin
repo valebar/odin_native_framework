@@ -1032,6 +1032,15 @@ draw_line :: proc(p: ^Painter, x0, y0, x1, y1: f64, color: Color, width: f64 = 1
 	_draw_line(p, x0, y0, x1, y1, color, width)
 }
 
+// Separate segments {x0, y0, x1, y1} in one color and width, each as draw_line draws it (a dashed
+// grid). The Linux GPU canvas strokes them as one path: a draw call per segment is slow there.
+draw_lines :: proc(p: ^Painter, segments: [][4]f64, color: Color, width: f64 = 1) {
+	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+		if _draw_lines_gpu(p, segments, color, width) do return
+	}
+	for s in segments do _draw_line(p, s[0], s[1], s[2], s[3], color, width)
+}
+
 // The ellipse inscribed in the rect.
 fill_ellipse :: proc(p: ^Painter, x, y, w, h: f64, color: Color) {
 	_fill_ellipse(p, x, y, w, h, color)

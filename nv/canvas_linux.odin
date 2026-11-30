@@ -128,6 +128,15 @@ _stroke_rect :: proc(p: ^Painter, x, y, w, h: f64, color: Color, width: f64) {
 	cairo_stroke(cr)
 }
 
+// draw_lines on the GPU canvas; false on a cairo one.
+@(private)
+_draw_lines_gpu :: proc(p: ^Painter, segments: [][4]f64, color: Color, width: f64) -> bool {
+	vg := gl_of(p)
+	if vg == nil do return false
+	gl_draw_lines(vg, segments, color, width)
+	return true
+}
+
 @(private)
 _draw_line :: proc(p: ^Painter, x0, y0, x1, y1: f64, color: Color, width: f64) {
 	if vg := gl_of(p); vg != nil { gl_draw_line(vg, x0, y0, x1, y1, color, width); return }
