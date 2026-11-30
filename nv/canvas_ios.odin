@@ -78,14 +78,46 @@ canvas_link_resume :: proc "c" (h: ^Canvas_Handle) {
 }
 
 // Pauses on the first frame with nothing to redraw (also a canvas that is no longer displayed).
+// UIKit still draws a canvas under a hidden view, so an animation there (a spinner) would run on
+// unseen: its redraw is held until canvas_wake_hidden shows the subtree again.
 @(private)
 canvas_link_frame :: proc "c" (self: NS.id, _: NS.SEL, link: NS.id) {
 	c := (^Apple_Canvas)(objc_handle(self, Canvas_Handle).extra)
 	if c.redraw_queued {
 		c.redraw_queued = false
-		send(nil, (^NS.Object)(self), "setNeedsDisplay")
-	} else {
-		send(nil, (^NS.Object)(link), "setPaused:", NS.BOOL(true))
+		if canvas_in_hidden((^NS.Object)(self)) {
+			c.hidden_held = true
+		} else {
+			send(nil, (^NS.Object)(self), "setNeedsDisplay")
+			return
+		}
+	}
+	send(nil, (^NS.Object)(link), "setPaused:", NS.BOOL(true))
+}
+
+@(private)
+canvas_in_hidden :: proc "c" (v: ^NS.Object) -> bool {
+	for v := v; v != nil; v = send(^NS.Object, v, "superview") {
+		if send(NS.BOOL, v, "isHidden") do return true
+	}
+	return false
+}
+
+// After `v` was shown: the held redraws of the canvases under it go to the display link.
+@(private)
+canvas_wake_hidden :: proc "c" (v: ^NS.Object) {
+	if canvas_class != nil && send(NS.BOOL, v, "isKindOfClass:", canvas_class) {
+		h := objc_handle(v, Canvas_Handle)
+		c := (^Apple_Canvas)(h.extra)
+		if c.hidden_held {
+			c.hidden_held = false
+			c.redraw_queued = true
+			canvas_link_resume(h)
+		}
+	}
+	subs := send(^NS.Array, v, "subviews")
+	for i in 0 ..< send(NS.UInteger, subs, "count") {
+		canvas_wake_hidden(send(^NS.Object, subs, "objectAtIndex:", i))
 	}
 }
 
