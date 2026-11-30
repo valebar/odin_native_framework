@@ -89,7 +89,10 @@ _dialog_set_hidden :: proc(h: ^Dialog_Handle, hidden: bool) {
 	for v in ([]rawptr{h.scrim, h.card}) {
 		if v == nil do continue
 		ui_view_set_hidden((^UI_View)(v), NS.BOOL(hidden))
-		if !hidden do ui_view_bring_to_front(host, (^UI_View)(v))
+		if !hidden {
+			ui_view_bring_to_front(host, (^UI_View)(v))
+			canvas_wake_hidden((^NS.Object)(v))
+		}
 	}
 	ios_dialog_apply_modal()
 }

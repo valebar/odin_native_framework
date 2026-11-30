@@ -292,6 +292,9 @@ container_intrinsic :: proc "c" (h: ^Container_Handle) -> NS.Size {
 @(private)
 _view_set_hidden :: proc(v: View, hidden: bool) {
 	send(nil, (^NS.Object)(v), "setHidden:", NS.BOOL(hidden))
+	when IS_IOS {
+		if !hidden do canvas_wake_hidden((^NS.Object)(v))
+	}
 }
 
 // The overlay's children with their constraints, so overlay_place can swap them: the array grows in

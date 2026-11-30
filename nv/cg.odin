@@ -10,7 +10,9 @@ package nv
 // are shared the same way.
 
 import "base:runtime"
+import "core:hash"
 import "core:math"
+import "core:mem"
 import NS "core:sys/darwin/Foundation"
 
 IS_IOS :: ODIN_PLATFORM_SUBTARGET_IOS
@@ -32,6 +34,7 @@ foreign cg {
 	CGContextSetLineCap        :: proc(c: CGContextRef, cap: i32) ---
 	CGContextSetLineJoin       :: proc(c: CGContextRef, join: i32) ---
 	CGContextAddLines          :: proc(c: CGContextRef, points: [^][2]f64, count: uint) --- // CGPoint = [2]f64 (asserted below)
+	CGContextStrokeLineSegments :: proc(c: CGContextRef, points: [^][2]f64, count: uint) --- // pairs of points
 	CGContextClipToRect        :: proc(c: CGContextRef, rect: NS.Rect) ---
 	CGContextFillRect          :: proc(c: CGContextRef, rect: NS.Rect) ---
 	CGContextStrokeRectWithWidth :: proc(c: CGContextRef, rect: NS.Rect, width: NS.Float) ---
@@ -338,6 +341,15 @@ _draw_line :: proc(p: ^Painter, x0, y0, x1, y1: f64, color: Color, width: f64) {
 	CGContextStrokePath(ctx)
 }
 
+// draw_lines in one stroke: {x0, y0, x1, y1} is two CGPoints, so the segments are the point pairs.
+@(private)
+_draw_lines_cg :: proc(p: ^Painter, segments: [][4]f64, color: Color, width: f64) {
+	if len(segments) == 0 do return
+	ctx := cg_stroke(p, color, width)
+	CGContextSetLineCap(ctx, CG_LINE_CAP_ROUND)
+	CGContextStrokeLineSegments(ctx, ([^][2]f64)(raw_data(segments)), uint(2 * len(segments)))
+}
+
 @(private)
 _fill_ellipse :: proc(p: ^Painter, x, y, w, h: f64, color: Color) {
 	CGContextFillEllipseInRect(cg_fill(p, color), cg_rect(x, y, w, h))
@@ -372,6 +384,20 @@ _stroke_arc :: proc(p: ^Painter, cx, cy, radius, start, sweep: f64, color: Color
 	pending:       ^Apple_Canvas_Redraw, // macOS: the main-queue hop in flight, nil when none
 	link:          ^NS.Object,           // iOS: the CADisplayLink (canvas_link_resume), nil until needed
 	touch:         ^NS.Object,           // iOS: the touch on_pointer follows (a pinch's second is the recognizer's)
+	hidden_held:   bool,                 // iOS: a redraw held while the canvas is in a hidden subtree (canvas_wake_hidden)
+	sizes:         [MEASURE_SLOTS]Apple_Measure, // _measure_text's answers, by the text's hash
+}
+
+// sizeWithAttributes: lays the text out each call; a canvas re-measures the same labels every frame.
+@(private) MEASURE_SLOTS :: 128
+@(private) Apple_Measure :: struct {
+	hash:   u64, // of the text, its length and the style's font fields (0 = empty slot)
+	len:    int,
+	size:   f64,
+	font:   ^Font,
+	weight: Weight,
+	italic: bool,
+	w, h:   f64,
 }
 
 // A redraw asked for during drawRect:. CoreAnimation drops a setNeedsDisplay issued while the
@@ -470,8 +496,18 @@ _draw_text_rotated :: proc(p: ^Painter, text: string, x, y, angle: f64, style: T
 // sizeWithAttributes: is the box drawAtPoint:withAttributes: fills: the advance and the line height.
 @(private)
 _measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width, height: f64) {
+	c := (^Apple_Canvas)(p.h.extra)
+	k := hash.fnv64a(transmute([]u8)text)
+	sz := style.size
+	k = hash.fnv64a(mem.ptr_to_bytes(&sz), k) ~ u64(uintptr(style.font)) ~ (u64(style.weight) << 56) ~ (u64(style.italic) << 63)
+	k = max(k, 1)
+	e := &c.sizes[k % MEASURE_SLOTS]
+	if e.hash == k && e.len == len(text) && e.size == style.size && e.font == style.font && e.weight == style.weight && e.italic == style.italic {
+		return e.w, e.h
+	}
 	size := send(NS.Size, ns_string(text), "sizeWithAttributes:", apple_text_attrs(p, style))
-	return f64(size.width), f64(size.height)
+	e^ = {k, len(text), style.size, style.font, style.weight, style.italic, f64(size.width), f64(size.height)}
+	return e.w, e.h
 }
 
 // The canvas's attribute dictionary for `style`, kept while the style repeats.
