@@ -9,10 +9,10 @@ import "core:strings"
 
 @(private)
 _button_init :: proc(h: ^Button_Handle) {
-	button := gtk_button_new_with_label(strings.clone_to_cstring(h.button.title, context.temp_allocator))
+	button := gx_button_new_with_label(strings.clone_to_cstring(h.button.title, context.temp_allocator))
 	g_signal_connect(button, "clicked", rawptr(on_button_clicked), h)
 	style_widget(button, h.button.style)
-	if g_theme.accent.a > 0 do gtk_widget_add_css_class(button, "nv-accent")
+	if g_theme.accent.a > 0 do gx_add_css_class(button, "nv-accent")
 
 	h.root = View(button)
 	h.control = button

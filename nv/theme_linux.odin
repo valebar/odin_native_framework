@@ -2,8 +2,8 @@
 #+private
 package nv
 
-// Linux (GTK4) theme backend. The mode is the gtk-application-prefer-dark-theme setting. Plain
-// GTK4 doesn't follow the desktop's light / dark preference by itself, so the System mode reads
+// Linux (GTK) theme backend. The mode is the gtk-application-prefer-dark-theme setting. Plain
+// GTK doesn't follow the desktop's light / dark preference by itself, so the System mode reads
 // org.gnome.desktop.interface color-scheme from GSettings (when that schema is installed) and
 // follows its "changed" signal. The widgets use the theme's colors and recolor themselves.
 //
@@ -98,7 +98,7 @@ style_widget :: proc(w: ^GtkWidget, s: Text_Style) {
 		strings.write_string(b, " }\n")
 		theme_css_reload()
 	}
-	gtk_widget_add_css_class(w, fmt.ctprintf("nv-s%d", index))
+	gx_add_css_class(w, fmt.ctprintf("nv-s%d", index))
 }
 
 // NV_CSS (app_linux.odin), the accent and the style classes. The provider is replaced as a whole.
@@ -108,19 +108,25 @@ theme_css_reload :: proc() {
 	b: strings.Builder
 	strings.builder_init(&b, context.temp_allocator)
 	strings.write_string(&b, NV_CSS)
+	strings.write_string(&b, NV_CSS_GTK)
 	if a := g_theme.accent; a.a > 0 {
 		c := css_color(a)
 		fmt.sbprintf(&b, "button.nv-accent {{ background-image: none; background-color: %s; color: white; }}\n", c)
 		fmt.sbprintf(&b, "button.nv-accent:hover {{ background-color: mix(%s, white, 0.1); }}\n", c)
 		fmt.sbprintf(&b, "button.nv-accent:active {{ background-color: shade(%s, 0.85); }}\n", c)
-		fmt.sbprintf(&b, "entry:focus-within {{ outline-color: alpha(%s, 0.6); }}\n", c)
-		fmt.sbprintf(&b, "listview > row:selected {{ background-color: alpha(%s, 0.25); }}\n", c)
+		when NV_GTK == 3 {
+			fmt.sbprintf(&b, "entry:focus {{ border-color: %s; box-shadow: inset 0 0 0 1px alpha(%s, 0.6); }}\n", c, c)
+			fmt.sbprintf(&b, "treeview.view:selected {{ background-color: alpha(%s, 0.25); color: @theme_fg_color; }}\n", c)
+		} else {
+			fmt.sbprintf(&b, "entry:focus-within {{ outline-color: alpha(%s, 0.6); }}\n", c)
+			fmt.sbprintf(&b, "listview > row:selected {{ background-color: alpha(%s, 0.25); }}\n", c)
+		}
 		fmt.sbprintf(&b, "button.nv-fab {{ background-color: %s; }}\n", c)
 		fmt.sbprintf(&b, "button.nv-fab:hover {{ background-color: mix(%s, white, 0.1); }}\n", c)
 		fmt.sbprintf(&b, ".nv-tabbar button:checked {{ color: %s; }}\n", c)
 	}
 	strings.write_string(&b, strings.to_string(g_theme_linux.rules))
-	gtk_css_provider_load_from_data(g_theme_linux.css, strings.to_cstring(&b), -1)
+	gx_css_load(g_theme_linux.css, strings.to_cstring(&b))
 }
 
 @(private)

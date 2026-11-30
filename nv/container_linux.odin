@@ -3,7 +3,7 @@
 package nv
 
 // Linux container backend: a GtkBox that is the margin box (the GTK margin properties keep the
-// box's own CSS background inside them), decorated through CSS, since GTK4 has no API for a
+// box's own CSS background inside them), decorated through CSS, since GTK has no API for a
 // widget's background. Every container gets a class of its own ("nv-c<N>") and a GtkCssProvider
 // added for the display (the per-widget provider API is deprecated); container_set_color reloads
 // that provider. The size request is a minimum: a larger child grows the container.
@@ -22,13 +22,13 @@ import "core:strings"
 @(private)
 _container_init :: proc(h: ^Container_Handle) {
 	c := &h.container
-	box := gtk_box_new(.Vertical, 0)
+	box := gx_clip_box_new() // clips the child to the corners
+	g_object_set_data(box, "nv-container", h) // GTK 3's clip reads the radius and border
 	gtk_widget_set_margin_start(box, i32(c.margin.left + 0.5))
 	gtk_widget_set_margin_end(box, i32(c.margin.right + 0.5))
 	gtk_widget_set_margin_top(box, i32(c.margin.top + 0.5))
 	gtk_widget_set_margin_bottom(box, i32(c.margin.bottom + 0.5))
 	gtk_widget_set_size_request(box, c.width > 0 ? i32(c.width + 0.5) : -1, c.height > 0 ? i32(c.height + 0.5) : -1)
-	gtk_widget_set_overflow(box, .Hidden) // clips the child to the corners
 	// Explicit, so the child's expand flags below don't propagate up; _flex_create sets the main axis.
 	gtk_widget_set_hexpand(box, false)
 	gtk_widget_set_vexpand(box, false)
@@ -37,8 +37,8 @@ _container_init :: proc(h: ^Container_Handle) {
 	lc := scope_new_in(Linux_Container)
 	lc^ = {gtk_css_provider_new(), g_container_seq}
 	scope_on_dispose(container_dispose, lc)
-	gtk_widget_add_css_class(box, strings.clone_to_cstring(fmt.tprintf("nv-c%d", lc.seq), context.temp_allocator))
-	gtk_style_context_add_provider_for_display(gdk_display_get_default(), lc.provider, GTK_STYLE_PROVIDER_PRIORITY_APPLICATION)
+	gx_add_css_class(box, strings.clone_to_cstring(fmt.tprintf("nv-c%d", lc.seq), context.temp_allocator))
+	gx_css_provider_add(lc.provider)
 	h.box = lc
 	h.root = View(box)
 	container_load_css(h)
@@ -47,7 +47,7 @@ _container_init :: proc(h: ^Container_Handle) {
 		child := (^GtkWidget)(c.child)
 		gtk_widget_set_hexpand(child, true)
 		gtk_widget_set_vexpand(child, true)
-		gtk_box_append(box, child)
+		gx_box_append(box, child)
 	}
 }
 
@@ -55,7 +55,7 @@ _container_init :: proc(h: ^Container_Handle) {
 @(private)
 container_dispose :: proc(data: rawptr) {
 	lc := (^Linux_Container)(data)
-	gtk_style_context_remove_provider_for_display(gdk_display_get_default(), lc.provider)
+	gx_css_provider_remove(lc.provider)
 	g_object_unref(lc.provider)
 }
 
@@ -78,7 +78,7 @@ container_load_css :: proc(h: ^Container_Handle) {
 	css := fmt.tprintf(".nv-c%d {{ background-color: %s; border: %s; border-radius: %dpx; padding: %dpx %dpx %dpx %dpx; }}", // fmt escapes braces doubled
 		lc.seq, background, border, int(c.radius + 0.5),
 		int(c.padding.top + 0.5), int(c.padding.right + 0.5), int(c.padding.bottom + 0.5), int(c.padding.left + 0.5))
-	gtk_css_provider_load_from_data(lc.provider, strings.clone_to_cstring(css, context.temp_allocator), -1)
+	gx_css_load(lc.provider, strings.clone_to_cstring(css, context.temp_allocator))
 }
 
 @(private)

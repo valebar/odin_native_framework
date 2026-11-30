@@ -10,14 +10,14 @@ package nv
 
 @(private)
 _flex_create :: proc(f: Flex) -> View {
-	box := gtk_box_new(GtkOrientation(f.axis), i32(f.spacing))
+	box := gx_box_new(GtkOrientation(f.axis), i32(f.spacing))
 	for c in f.children {
 		child := (^GtkWidget)(c.view)
 		switch f.axis {
 		case .Horizontal: gtk_widget_set_hexpand(child, c.flex > 0)
 		case .Vertical:   gtk_widget_set_vexpand(child, c.flex > 0)
 		}
-		gtk_box_append(box, child)
+		gx_box_append(box, child)
 	}
 	return View(box)
 }

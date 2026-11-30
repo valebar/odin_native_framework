@@ -3,8 +3,10 @@
 package nv
 
 // Linux canvas backend: a GtkDrawingArea drawn with cairo, a GtkGestureDrag for the pointer
-// (it reports offsets from the start point, so Move / Up add them back) and a
-// GtkEventControllerScroll for the wheel / touchpad.
+// (it reports offsets from the start point, so Move / Up add them back), GtkGestureZoom and
+// GtkGestureRotate for a pinch, and the wheel / touchpad. How the area draws and how the gestures
+// and the wheel are attached differ between GTK 4 and 3: canvas_gtk4_linux.odin /
+// canvas_gtk3_linux.odin.
 
 import "core:math"
 import "core:strings"
@@ -15,55 +17,18 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 		gl_canvas_init(h)
 		return
 	}
-	area := gtk_drawing_area_new()
+	h.extra = scope_new_in(Linux_Canvas)
+	area := canvas_area_new(h) // drawn by on_canvas_draw
 	gtk_widget_set_hexpand(area, true)
 	gtk_widget_set_vexpand(area, true)
-	gtk_drawing_area_set_draw_func(area, rawptr(on_canvas_draw), h, nil)
 	canvas_add_controllers(h, area)
 
 	// The canvas holds its own reference, so a pending tick can still be removed when the scope dies.
 	g_object_ref_sink(area)
-	h.extra = scope_new_in(Linux_Canvas)
 	scope_on_dispose(canvas_dispose, h)
 
 	h.root = View(area)
 	h.view = area
-}
-
-// The drag (pointer) and scroll (wheel) controllers, for the cairo and the GL canvas.
-@(private)
-canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
-	drag := gtk_gesture_drag_new()
-	g_signal_connect(drag, "drag-begin", rawptr(on_canvas_drag_begin), h)
-	g_signal_connect(drag, "drag-update", rawptr(on_canvas_drag_update), h)
-	g_signal_connect(drag, "drag-end", rawptr(on_canvas_drag_end), h)
-	gtk_widget_add_controller(area, drag) // takes ownership
-
-	scroll := gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES)
-	g_signal_connect(scroll, "scroll", rawptr(on_canvas_scroll), h)
-	gtk_widget_add_controller(area, scroll)
-
-	// Where the pointer hovers, for on_scroll's source.
-	motion := gtk_event_controller_motion_new()
-	g_signal_connect(motion, "motion", rawptr(on_canvas_motion), h)
-	g_signal_connect(motion, "leave", rawptr(on_canvas_leave), h)
-	gtk_widget_add_controller(area, motion)
-
-	// Two fingers' or a touchpad's pinch: the zoom and the rotation, grouped so both run, as one
-	// pinch (canvas_pinch_part).
-	if h.canvas.on_scale != nil {
-		zoom := gtk_gesture_zoom_new()
-		g_signal_connect(zoom, "begin", rawptr(on_canvas_zoom_begin), h)
-		g_signal_connect(zoom, "scale-changed", rawptr(on_canvas_zoom_changed), h)
-		g_signal_connect(zoom, "end", rawptr(on_canvas_zoom_end), h)
-		gtk_widget_add_controller(area, zoom)
-		turn := gtk_gesture_rotate_new()
-		g_signal_connect(turn, "begin", rawptr(on_canvas_turn_begin), h)
-		g_signal_connect(turn, "angle-changed", rawptr(on_canvas_turn_changed), h)
-		g_signal_connect(turn, "end", rawptr(on_canvas_turn_end), h)
-		gtk_widget_add_controller(area, turn)
-		gtk_gesture_group(zoom, turn)
-	}
 }
 
 // Per-canvas redraw state (Canvas_Handle.extra, in the page's arena).
@@ -72,6 +37,7 @@ canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
 	tick:    guint, // the pending tick callback (canvas_tick), 0 when none
 	hover:   [2]f64, // the pointer over the canvas (motion), while `hovering`
 	hovering: bool,
+	gestures: [3]^GtkEventController, // GTK 3's drag, zoom and rotate: the widget doesn't own them
 }
 
 @(private)
@@ -79,7 +45,16 @@ canvas_dispose :: proc(data: rawptr) {
 	h := (^Canvas_Handle)(data)
 	c := (^Linux_Canvas)(h.extra)
 	if c.tick != 0 do gtk_widget_remove_tick_callback((^GtkWidget)(h.view), c.tick)
+	canvas_release_gestures(c)
 	g_object_unref(h.view)
+}
+
+@(private)
+canvas_release_gestures :: proc(c: ^Linux_Canvas) {
+	for &g in c.gestures do if g != nil {
+		g_object_unref(g)
+		g = nil
+	}
 }
 
 // A queue_draw issued from inside the canvas's own draw func is lost (GTK clears the flag when the
@@ -256,28 +231,6 @@ canvas_font :: proc(cr: ^cairo_t, style: Text_Style) -> (ext: cairo_font_extents
 }
 
 @(private)
-on_canvas_draw :: proc "c" (_: ^GtkWidget, cr: ^cairo_t, width, height: i32, user: gpointer) {
-	h := (^Canvas_Handle)(user)
-	context = h.ctx
-	c := (^Linux_Canvas)(h.extra)
-	c.drawing = true
-	defer c.drawing = false
-	canvas_draw_notify(h, cr, f64(width), f64(height))
-}
-
-// GdkModifierType: Shift, Control, Alt, Super / Meta.
-@(private)
-canvas_mods :: proc "c" (c: ^GtkEventController) -> Modifiers {
-	f := gtk_event_controller_get_current_event_state(c)
-	m: Modifiers
-	if f & (1 << 0) != 0 do m += {.Shift}
-	if f & (1 << 2) != 0 do m += {.Ctrl}
-	if f & (1 << 3) != 0 do m += {.Alt}
-	if f & (1 << 26 | 1 << 28) != 0 do m += {.Cmd}
-	return m
-}
-
-@(private)
 on_canvas_drag_begin :: proc "c" (g: ^GtkEventController, x, y: f64, user: gpointer) {
 	h := (^Canvas_Handle)(user)
 	context = h.ctx
@@ -290,17 +243,6 @@ canvas_drag :: proc "c" (g: ^GtkEventController, dx, dy: f64, h: ^Canvas_Handle,
 	x, y: f64
 	gtk_gesture_drag_get_start_point(g, &x, &y)
 	canvas_pointer_notify(h, kind, x + dx, y + dy, canvas_mods(g))
-}
-
-@(private)
-on_canvas_motion :: proc "c" (_: ^GtkEventController, x, y: f64, user: gpointer) {
-	c := (^Linux_Canvas)((^Canvas_Handle)(user).extra)
-	c.hover, c.hovering = {x, y}, true
-}
-
-@(private)
-on_canvas_leave :: proc "c" (_: ^GtkEventController, user: gpointer) {
-	(^Linux_Canvas)((^Canvas_Handle)(user).extra).hovering = false
 }
 
 // GtkGestureZoom's scale and GtkGestureRotate's angle delta (radians, clockwise on screen) are since
@@ -357,20 +299,6 @@ on_canvas_drag_update :: proc "c" (g: ^GtkEventController, dx, dy: f64, user: gp
 @(private)
 on_canvas_drag_end :: proc "c" (g: ^GtkEventController, dx, dy: f64, user: gpointer) {
 	canvas_drag(g, dx, dy, (^Canvas_Handle)(user), .Up)
-}
-
-// Wheel deltas come in notches, a touchpad's (GDK_SCROLL_UNIT_SURFACE) in pixels; both are
-// positive towards the bottom / right, like on_scroll.
-@(private)
-on_canvas_scroll :: proc "c" (c: ^GtkEventController, dx, dy: f64, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
-	context = h.ctx
-	if h.canvas.on_scroll == nil do return false
-	wheel := gtk_event_controller_scroll_get_unit(c) == GDK_SCROLL_UNIT_WHEEL
-	k := wheel ? f64(SCROLL_LINE) : 1
-	lc := (^Linux_Canvas)(h.extra)
-	canvas_scroll_notify(h, dx * k, dy * k, {lc.hover.x, lc.hover.y, lc.hovering, !wheel}, canvas_mods(c))
-	return true
 }
 
 // One path, butt ends and round joins; the join goes back to miter, which the rects stroke with.

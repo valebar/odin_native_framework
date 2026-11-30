@@ -2,7 +2,7 @@
 #+private
 package nv
 
-// Linux file dialogs: GtkFileChooserNative (every GTK 4.x; the desktop portal under a sandbox),
+// Linux file dialogs: GtkFileChooserNative (GTK 3.20 and every 4.x; the desktop portal under a sandbox),
 // modal to the window, with a filter by suffix. The file is read or written once the user
 // answered; the dialog is unreferenced from an idle, outside its own "response" emission.
 
@@ -35,10 +35,11 @@ file_chooser_show :: proc(r: ^File_Request, action: i32) {
 	if len(r.extensions) > 0 {
 		filter := gtk_file_filter_new()
 		gtk_file_filter_set_name(filter, strings.clone_to_cstring(strings.join(r.extensions, ", ", context.temp_allocator), context.temp_allocator))
-		for e in r.extensions do gtk_file_filter_add_suffix(filter, strings.clone_to_cstring(e, context.temp_allocator))
+		for e in r.extensions do gx_file_filter_add_extension(filter, e)
 		gtk_file_chooser_add_filter(dialog, filter) // takes it
 	}
 	if r.save && r.name != "" do gtk_file_chooser_set_current_name(dialog, strings.clone_to_cstring(r.name, context.temp_allocator))
+	if r.save do gx_file_chooser_confirm_overwrite(dialog)
 	gtk_native_dialog_set_modal(dialog, true)
 	g_signal_connect(dialog, "response", rawptr(file_chooser_response), r)
 	r.native = dialog

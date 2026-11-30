@@ -4,7 +4,7 @@ package nv
 
 // Linux dialog backend: the card is a GtkBox with the "nv-dialog" style class (app_linux.odin),
 // centered as a child of the window's GtkOverlay; a modal dialog adds a full-size "nv-scrim" box
-// under it, whose GtkGestureClick reports a press for a dismissible dialog. GTK4 delivers pointer
+// under it, whose press gesture (gx_on_press) reports a press for a dismissible dialog. GTK4 delivers pointer
 // events to the topmost widget under the pointer and bubbles them to its ancestors only, so the
 // scrim blocks the page from the pointer by existing (and never sees a press on the card); the
 // keyboard is blocked by making the stack and the header bar's buttons insensitive while a modal
@@ -20,21 +20,19 @@ import "core:strings"
 @(private)
 _dialog_show :: proc(h: ^Dialog_Handle) {
 	if h.dialog.modal {
-		scrim := gtk_box_new(.Vertical, 0)
+		scrim := gx_scrim_new()
 		gtk_widget_set_hexpand(scrim, true)
 		gtk_widget_set_vexpand(scrim, true)
-		gtk_widget_add_css_class(scrim, "nv-scrim")
-		click := gtk_gesture_click_new()
-		g_signal_connect(click, "pressed", rawptr(on_dialog_scrim_pressed), scrim)
-		gtk_widget_add_controller(scrim, click)
+		gx_add_css_class(scrim, "nv-scrim")
+		gx_on_press(scrim, rawptr(on_dialog_scrim_pressed), scrim)
 		g_object_ref_sink(scrim)
 		gtk_overlay_add_overlay(g_linux.overlay, scrim)
 		h.scrim = scrim
 	}
 
-	card := gtk_box_new(.Vertical, 0)
-	gtk_widget_add_css_class(card, "nv-dialog")
-	if h.dialog.light do gtk_widget_add_css_class(card, "nv-light")
+	card := gx_box_new(.Vertical, 0)
+	gx_add_css_class(card, "nv-dialog")
+	if h.dialog.light do gx_add_css_class(card, "nv-light")
 	dialog_load_css(h, card, (^GtkWidget)(h.scrim))
 	// Fill: on_dialog_position places and sizes it. With any other alignment GTK would shrink the
 	// card to its natural size inside that allocation (a canvas body's natural width is ~0).
@@ -42,7 +40,7 @@ _dialog_show :: proc(h: ^Dialog_Handle) {
 	gtk_widget_set_valign(card, .Fill)
 	gtk_widget_set_margin_start(card, 16)
 	gtk_widget_set_margin_end(card, 16)
-	gtk_box_append(card, (^GtkWidget)(h.body))
+	gx_box_append(card, (^GtkWidget)(h.body))
 	g_object_ref_sink(card)
 	gtk_overlay_add_overlay(g_linux.overlay, card) // after the scrim: above it
 	h.card = card
@@ -66,11 +64,10 @@ on_dialog_position :: proc "c" (overlay, widget: ^GtkWidget, alloc: ^GdkRectangl
 	h: ^Dialog_Handle
 	for d in g_dialogs do if d.card == rawptr(widget) do h = d
 	if h == nil do return false
-	ow, oh := gtk_widget_get_width(overlay), gtk_widget_get_height(overlay)
-	min_w, nat_w, min_h, nat_h: i32
-	gtk_widget_measure(widget, .Horizontal, -1, &min_w, &nat_w, nil, nil)
+	ow, oh := gx_widget_width(overlay), gx_widget_height(overlay)
+	min_w, _ := gx_measure(widget, .Horizontal, -1)
 	w := max(min_w, min(i32(dialog_width(h) + 0.5) + 32, ow))
-	gtk_widget_measure(widget, .Vertical, w, &min_h, &nat_h, nil, nil)
+	min_h, nat_h := gx_measure(widget, .Vertical, w)
 	hh := max(min_h, min(nat_h, oh))
 	alloc^ = {(ow - w) / 2, (oh - hh) / 2, w, hh}
 	return true
@@ -88,15 +85,15 @@ dialog_load_css :: proc(h: ^Dialog_Handle, card, scrim: ^GtkWidget) {
 	lc^ = {gtk_css_provider_new(), g_dialog_seq}
 	scope_on_dispose_in(h.scope, container_dispose, lc)
 	class := fmt.tprintf("nv-d%d", lc.seq)
-	gtk_widget_add_css_class(card, strings.clone_to_cstring(class, context.temp_allocator))
+	gx_add_css_class(card, strings.clone_to_cstring(class, context.temp_allocator))
 	b := strings.builder_make(context.temp_allocator)
 	if h.dialog.radius > 0 do fmt.sbprintf(&b, ".nv-dialog.%s {{ border-radius: %dpx; }}\n", class, int(dialog_radius(h, 12) + 0.5))
 	if scrim != nil && h.dialog.scrim.a > 0 {
-		gtk_widget_add_css_class(scrim, strings.clone_to_cstring(class, context.temp_allocator))
+		gx_add_css_class(scrim, strings.clone_to_cstring(class, context.temp_allocator))
 		fmt.sbprintf(&b, ".nv-scrim.%s {{ background-color: %s; }}\n", class, css_color(dialog_scrim(h)))
 	}
-	gtk_css_provider_load_from_data(lc.provider, strings.to_cstring(&b), -1)
-	gtk_style_context_add_provider_for_display(gdk_display_get_default(), lc.provider, GTK_STYLE_PROVIDER_PRIORITY_APPLICATION)
+	gx_css_load(lc.provider, strings.to_cstring(&b))
+	gx_css_provider_add(lc.provider)
 }
 
 @(private)
@@ -104,13 +101,13 @@ _dialog_close :: proc(h: ^Dialog_Handle) {
 	// GTK's Wayland input method binds its protocol after the first focus, asynchronously; a
 	// focus-out before that keeps the entry's context as its current one, which the protocol's next
 	// event uses after the card is gone. The sync (a roundtrip) binds it, so the focus-out clears it.
-	if f := gtk_root_get_focus(g_linux.window); f != nil && h.card != nil && gtk_widget_is_ancestor(f, (^GtkWidget)(h.card)) {
+	if f := gx_window_get_focus(g_linux.window); f != nil && h.card != nil && gtk_widget_is_ancestor(f, (^GtkWidget)(h.card)) {
 		gdk_display_sync(gdk_display_get_default())
-		gtk_root_set_focus(g_linux.window, nil)
+		gx_window_set_focus(g_linux.window, nil)
 	}
 	for w in ([]rawptr{h.card, h.scrim}) {
 		if w == nil do continue
-		gtk_overlay_remove_overlay(g_linux.overlay, (^GtkWidget)(w))
+		gx_overlay_remove(g_linux.overlay, (^GtkWidget)(w))
 		g_idle_add(unref_widget_idle, w)
 	}
 	g_idle_add(dialog_retire_idle, h.scope) // same priority: runs after the unrefs
