@@ -739,8 +739,6 @@ __convexFill :: proc(ctx: ^Context, call: ^Call) {
 }
 
 __stroke :: proc(ctx: ^Context, call: ^Call) {
-	paths := ctx.paths[call.pathOffset:]
-
 	if .STENCIL_STROKES in ctx.flags {
 		gl.Enable(gl.STENCIL_TEST)
 		__stencilMask(ctx, 0xff)
@@ -751,26 +749,20 @@ __stroke :: proc(ctx: ^Context, call: ^Call) {
 		__setUniforms(ctx, call.uniformOffset + ctx.fragSize, call.image)
 		__checkError(ctx, "stroke fill 0")
 		
-		for i in 0..<call.pathCount {
-			gl.DrawArrays(gl.TRIANGLE_STRIP, i32(paths[i].strokeOffset), i32(paths[i].strokeCount))
-		}
+		__strokeDraw(ctx, call)
 
 		// Draw anti-aliased pixels.
 		__setUniforms(ctx, call.uniformOffset, call.image)
 		__stencilFunc(ctx, gl.EQUAL, 0x00, 0xff)
 		gl.StencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
-		for i in 0..<call.pathCount {
-			gl.DrawArrays(gl.TRIANGLE_STRIP, i32(paths[i].strokeOffset), i32(paths[i].strokeCount))
-		}
+		__strokeDraw(ctx, call)
 
 		// Clear stencil buffer.
 		gl.ColorMask(gl.FALSE, gl.FALSE, gl.FALSE, gl.FALSE)
 		__stencilFunc(ctx, gl.ALWAYS, 0x0, 0xff)
 		gl.StencilOp(gl.ZERO, gl.ZERO, gl.ZERO)
 		__checkError(ctx, "stroke fill 1")
-		for i in 0..<call.pathCount {
-			gl.DrawArrays(gl.TRIANGLE_STRIP, i32(paths[i].strokeOffset), i32(paths[i].strokeCount))
-		}
+		__strokeDraw(ctx, call)
 		gl.ColorMask(gl.TRUE, gl.TRUE, gl.TRUE, gl.TRUE)
 
 		gl.Disable(gl.STENCIL_TEST)
@@ -779,9 +771,20 @@ __stroke :: proc(ctx: ^Context, call: ^Call) {
 		__checkError(ctx, "stroke fill")
 		
 		// Draw Strokes
-		for i in 0..<call.pathCount {
-			gl.DrawArrays(gl.TRIANGLE_STRIP, i32(paths[i].strokeOffset), i32(paths[i].strokeCount))
-		}
+		__strokeDraw(ctx, call)
+	}
+}
+
+// A stroke of several paths is one triangle list (__renderStroke): a draw call each costs drivers
+// such as PowerVR's far more than the vertices.
+__strokeDraw :: proc(ctx: ^Context, call: ^Call) {
+	if call.triangleCount > 0 {
+		gl.DrawArrays(gl.TRIANGLES, i32(call.triangleOffset), i32(call.triangleCount))
+		return
+	}
+	paths := ctx.paths[call.pathOffset:]
+	for i in 0..<call.pathCount {
+		gl.DrawArrays(gl.TRIANGLE_STRIP, i32(paths[i].strokeOffset), i32(paths[i].strokeCount))
 	}
 }
 
@@ -1058,20 +1061,39 @@ __renderStroke :: proc(
 	call.image = paint.image
 	call.blendFunc = __blendCompositeOperation(compositeOperation)
 
-	// allocate vertices for all the paths
-	maxverts := __maxVertCount(paths)
-	offset := __allocVerts(ctx, maxverts)
+	if len(paths) > 1 {
+		// The strips as one triangle list, odd triangles turned back to the strip's winding.
+		count := 0
+		for &path in paths do if len(path.stroke) >= 3 do count += (len(path.stroke) - 2) * 3
+		for i in 0..<len(paths) do ctx.paths[call.pathOffset + i] = {}
+		call.triangleOffset = __allocVerts(ctx, count)
+		call.triangleCount = count
+		o := call.triangleOffset
+		for &path in paths {
+			v := path.stroke
+			for j in 0..<len(v) - 2 {
+				a, b := v[j], v[j + 1]
+				if j % 2 == 1 do a, b = b, a
+				ctx.verts[o], ctx.verts[o + 1], ctx.verts[o + 2] = a, b, v[j + 2]
+				o += 3
+			}
+		}
+	} else {
+		// allocate vertices for all the paths
+		maxverts := __maxVertCount(paths)
+		offset := __allocVerts(ctx, maxverts)
 
-	for i in 0..<len(paths) {
-		copy := &ctx.paths[call.pathOffset + i]
-		copy^ = {}
-		path := &paths[i]
+		for i in 0..<len(paths) {
+			copy := &ctx.paths[call.pathOffset + i]
+			copy^ = {}
+			path := &paths[i]
 
-		if len(path.stroke) != 0 {
-			copy.strokeOffset = offset
-			copy.strokeCount = len(path.stroke)
-			mem.copy(&ctx.verts[offset], &path.stroke[0], size_of(Vertex) * len(path.stroke))
-			offset += len(path.stroke)
+			if len(path.stroke) != 0 {
+				copy.strokeOffset = offset
+				copy.strokeCount = len(path.stroke)
+				mem.copy(&ctx.verts[offset], &path.stroke[0], size_of(Vertex) * len(path.stroke))
+				offset += len(path.stroke)
+			}
 		}
 	}
 

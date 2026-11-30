@@ -279,6 +279,22 @@ gl_draw_line :: proc(vg: ^nvg.Context, x0, y0, x1, y1: f64, color: Color, width:
 	gl_stroke(vg, color, width, .ROUND)
 }
 
+// The segments as one path (one stroke call); a degenerate one is gl_draw_line's dot.
+gl_draw_lines :: proc(vg: ^nvg.Context, segments: [][4]f64, color: Color, width: f64) {
+	n := 0
+	nvg.BeginPath(vg)
+	for s in segments {
+		if gl_degenerate({{s[0], s[1]}, {s[2], s[3]}}) do continue
+		nvg.MoveTo(vg, f32(s[0]), f32(s[1]))
+		nvg.LineTo(vg, f32(s[2]), f32(s[3]))
+		n += 1
+	}
+	if n > 0 do gl_stroke(vg, color, width, .ROUND)
+	if n < len(segments) {
+		for s in segments do if gl_degenerate({{s[0], s[1]}, {s[2], s[3]}}) do gl_draw_line(vg, s[0], s[1], s[2], s[3], color, width)
+	}
+}
+
 // false: too small to draw (gl_degenerate), with no path made.
 gl_ellipse :: proc(vg: ^nvg.Context, x, y, w, h: f64) -> bool {
 	if abs(w) <= 2 * GL_MERGE_TOL && abs(h) <= 2 * GL_MERGE_TOL do return false
