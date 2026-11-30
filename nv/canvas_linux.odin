@@ -113,7 +113,10 @@ cairo_of :: #force_inline proc "contextless" (p: ^Painter, c: Color) -> ^cairo_t
 
 @(private)
 _fill_rect :: proc(p: ^Painter, x, y, w, h: f64, color: Color) {
-	if vg := gl_of(p); vg != nil { gl_fill_rect(vg, x, y, w, h, color); return }
+	if vg := gl_of(p); vg != nil {
+		if !gl_clear_fill(p, x, y, w, h, color) do gl_fill_rect(vg, x, y, w, h, color)
+		return
+	}
 	cr := cairo_of(p, color)
 	cairo_rectangle(cr, x, y, w, h)
 	cairo_fill(cr)
@@ -126,6 +129,14 @@ _stroke_rect :: proc(p: ^Painter, x, y, w, h: f64, color: Color, width: f64) {
 	cairo_set_line_width(cr, width)
 	cairo_rectangle(cr, x, y, w, h)
 	cairo_stroke(cr)
+}
+
+// stroke_trace on the GPU canvas; false on a cairo one.
+@(private)
+_stroke_trace_gpu :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64) -> bool {
+	if gl_of(p) == nil do return false
+	gl_stroke_trace(p, points, color, width)
+	return true
 }
 
 // draw_lines on the GPU canvas; false on a cairo one.
