@@ -70,6 +70,25 @@ Gl_Canvas :: struct {
 	images:     map[rawptr]Gl_Image, // the context's images of the bitmaps drawn (by their cairo surface)
 	em:         map[int]f32,    // per fontstash id: its line height per em (fontstash sizes by line height)
 	gen:        int,            // draws; an image not drawn in the last one is deleted
+	gles:       bool,
+	view:       [2]f32,         // this draw's size in points, its pixel ratio and framebuffer height
+	ratio:      f32,
+	fb_h:       i32,
+	trace:      Gl_Trace,
+}
+
+// stroke_trace's quads: a program of its own (a position and the distance from the line in pixels),
+// created at the first one.
+Gl_Trace :: struct {
+	tried:          bool,
+	prog, vao:      u32,
+	// A buffer per trace of the draw: the PowerVR draws at the frame's end, and a buffer refilled
+	// in between lost the earlier traces' vertices.
+	vbos:           [dynamic]u32,
+	used:           int,
+	u_view:         i32,
+	u_color:        i32,
+	u_half:         i32,
 }
 
 // A bitmap's texture: the bitmap's version and size it was uploaded with, the draw it was last in.
@@ -134,7 +153,9 @@ on_gl_realize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 		gl.load_up_to(3, 3, egl.gl_set_proc_address)
 		g_gl_loaded = true
 	}
-	flags := nvgl.CreateFlags{.ANTI_ALIAS, .STENCIL_STROKES}
+	// No STENCIL_STROKES: three passes per stroke (only a translucent stroke over itself differs);
+	// without them the AM62's PowerVR drew a recorder at 21 fps instead of 14.
+	flags := nvgl.CreateFlags{.ANTI_ALIAS}
 	glc := gtk_gl_area_get_context(area)
 	if gtk_gl_area_get_api(area) == GDK_GL_API_GLES {
 		major, minor: i32
@@ -144,6 +165,7 @@ on_gl_realize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 			return
 		}
 		flags += {.GLES}
+		c.gles = true
 	} else if gdk_gl_context_is_legacy(glc) {
 		gl_warn_once("nv: a GPU canvas needs an OpenGL 3.2 core context (the driver gave a legacy one); it stays empty")
 		return
@@ -190,6 +212,13 @@ gl_release :: proc(c: ^Gl_Canvas) {
 		nvgl.Destroy(c.vg)
 		c.vg = nil
 	}
+	if c.trace.prog != 0 {
+		gl.DeleteProgram(c.trace.prog)
+		gl.DeleteVertexArrays(1, &c.trace.vao)
+	}
+	if len(c.trace.vbos) > 0 do gl.DeleteBuffers(i32(len(c.trace.vbos)), raw_data(c.trace.vbos))
+	delete(c.trace.vbos)
+	c.trace = {}
 	delete(c.fonts)
 	for k in c.sys_fonts do delete(k)
 	delete(c.sys_fonts)
@@ -211,6 +240,8 @@ on_gl_render :: proc "c" (area: ^GtkWidget, _: rawptr, user: gpointer) -> gboole
 	w, ht := gtk_widget_get_width(area), gtk_widget_get_height(area)
 	if w <= 0 || ht <= 0 do return true
 	nvg.BeginFrame(c.vg, f32(w), f32(ht), f32(vp[2]) / f32(w))
+	c.view, c.ratio, c.fb_h = {f32(w), f32(ht)}, f32(vp[2]) / f32(w), vp[3]
+	c.trace.used = 0
 	c.drawing = true
 	c.gen += 1
 	canvas_draw_notify(h, c, f64(w), f64(ht))
@@ -229,6 +260,20 @@ on_gl_render :: proc "c" (area: ^GtkWidget, _: rawptr, user: gpointer) -> gboole
 // nil for cairo, including a Painter without a canvas (an image's, image_linux.odin).
 gl_of :: #force_inline proc "contextless" (p: ^Painter) -> ^nvg.Context {
 	return p.h != nil && p.h.canvas.gpu ? (^Gl_Canvas)(p.native).vg : nil
+}
+
+// An opaque fill of the whole canvas before anything else is drawn is a glClear: a full-screen pass
+// of nanovg's shader less, which tile-based GPUs (the AM62's PowerVR) feel.
+gl_clear_fill :: proc(p: ^Painter, x, y, w, h: f64, color: Color) -> bool {
+	c := (^Gl_Canvas)(p.native)
+	vg := c.vg
+	if color.a < 1 || len((^nvgl.Context)(vg.params.userPtr).calls) > 0 do return false
+	st := &vg.states[vg.nstates - 1]
+	if st.xform != {1, 0, 0, 1, 0, 0} || st.scissor.extent[0] >= 0 do return false
+	if x > 0 || y > 0 || x + w < f64(c.view.x) || y + h < f64(c.view.y) do return false
+	gl.ClearColor(color.r, color.g, color.b, 1)
+	gl.Clear(gl.COLOR_BUFFER_BIT)
+	return true
 }
 
 gl_fill_rect :: proc(vg: ^nvg.Context, x, y, w, h: f64, color: Color) {
@@ -318,6 +363,138 @@ gl_stroke_polyline :: proc(vg: ^nvg.Context, points: [][2]f64, color: Color, wid
 	nvg.MoveTo(vg, f32(points[0].x), f32(points[0].y))
 	for pt in points[1:] do nvg.LineTo(vg, f32(pt.x), f32(pt.y))
 	gl_stroke(vg, color, width, .BUTT, .ROUND)
+}
+
+// stroke_trace: each segment a quad over what nanovg queued (flushed first, so the order holds), in
+// its current transform and clip, its edges faded over a pixel by the distance from the line. As
+// nanovg's strokes but with a shader that does only that: a dense trace in nanovg's general one
+// cost the AM62's PowerVR more than the rest of the frame. Plain GL lines shimmered as the trace
+// moved and dropped segments shorter than a pixel.
+gl_stroke_trace :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64) {
+	c := (^Gl_Canvas)(p.native)
+	vg := c.vg
+	if len(points) < 2 do return
+	if !gl_trace_ready(c) {
+		gl_stroke_polyline(vg, points, color, width)
+		return
+	}
+	st := &vg.states[vg.nstates - 1]
+	xf := st.xform
+	r := c.ratio
+	half := f32(width) / 2 // in points; reach adds the fringe
+	reach := half + 1 / r
+	verts := make([dynamic]f32, 0, 18 * (len(points) - 1), context.temp_allocator)
+	px := xf[0] * f32(points[0].x) + xf[2] * f32(points[0].y) + xf[4]
+	py := xf[1] * f32(points[0].x) + xf[3] * f32(points[0].y) + xf[5]
+	for pt in points[1:] {
+		x := xf[0] * f32(pt.x) + xf[2] * f32(pt.y) + xf[4]
+		y := xf[1] * f32(pt.x) + xf[3] * f32(pt.y) + xf[5]
+		dx, dy := x - px, y - py
+		l := math.sqrt(dx * dx + dy * dy)
+		if l < 1e-4 do continue // the next segment starts from the same point
+		dx, dy = dx / l, dy / l
+		nx, ny := -dy * reach, dx * reach
+		ex, ey := dx * half, dy * half // square ends: zigzag joins stay closed
+		ax, ay, bx, by := px - ex, py - ey, x + ex, y + ey
+		d := reach * r
+		append(&verts,
+			ax + nx, ay + ny, d, ax - nx, ay - ny, -d, bx + nx, by + ny, d,
+			bx + nx, by + ny, d, ax - nx, ay - ny, -d, bx - nx, by - ny, -d)
+		px, py = x, y
+	}
+	if len(verts) == 0 do return
+	if vg.textureDirty {
+		nvg.__flushTextTexture(vg)
+		vg.textureDirty = false
+	}
+	vg.params.renderFlush(vg.params.userPtr)
+
+	t := &c.trace
+	gl.UseProgram(t.prog)
+	gl.Uniform2f(t.u_view, c.view.x, c.view.y)
+	gl.Uniform4f(t.u_color, color.r, color.g, color.b, color.a)
+	gl.Uniform1f(t.u_half, half * r)
+	gl.Enable(gl.BLEND)
+	gl.BlendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+	if ex := st.scissor.extent; ex[0] >= 0 { // its bounding box in framebuffer pixels
+		m := st.scissor.xform
+		hw, hh := abs(m[0]) * ex[0] + abs(m[2]) * ex[1], abs(m[1]) * ex[0] + abs(m[3]) * ex[1]
+		gl.Enable(gl.SCISSOR_TEST)
+		gl.Scissor(i32((m[4] - hw) * r), c.fb_h - i32((m[5] + hh) * r), i32(2 * hw * r + 0.5), i32(2 * hh * r + 0.5))
+	}
+	if t.used == len(t.vbos) {
+		vbo: u32
+		gl.GenBuffers(1, &vbo)
+		append(&t.vbos, vbo)
+	}
+	gl.BindVertexArray(t.vao)
+	gl.BindBuffer(gl.ARRAY_BUFFER, t.vbos[t.used])
+	t.used += 1
+	gl.BufferData(gl.ARRAY_BUFFER, len(verts) * size_of(f32), raw_data(verts), gl.STREAM_DRAW)
+	gl.EnableVertexAttribArray(0)
+	gl.EnableVertexAttribArray(1)
+	gl.VertexAttribPointer(0, 2, gl.FLOAT, gl.FALSE, 3 * size_of(f32), 0)
+	gl.VertexAttribPointer(1, 1, gl.FLOAT, gl.FALSE, 3 * size_of(f32), 2 * size_of(f32))
+	gl.DrawArrays(gl.TRIANGLES, 0, i32(len(verts) / 3))
+	gl.Disable(gl.SCISSOR_TEST)
+	gl.BindVertexArray(0)
+	gl.BindBuffer(gl.ARRAY_BUFFER, 0)
+	gl.UseProgram(0)
+}
+
+// The trace program, made once per canvas; false: it didn't build (nanovg strokes instead).
+@(private = "file")
+gl_trace_ready :: proc(c: ^Gl_Canvas) -> bool {
+	t := &c.trace
+	if t.tried do return t.prog != 0
+	t.tried = true
+	head := c.gles ? "#version 300 es\nprecision highp float;\n" : "#version 150\n"
+	vs := strings.concatenate({head, `uniform vec2 view;
+in vec2 pos;
+in float dist;
+out float d;
+void main() {
+	d = dist;
+	gl_Position = vec4(2.0 * pos.x / view.x - 1.0, 1.0 - 2.0 * pos.y / view.y, 0.0, 1.0);
+}
+`}, context.temp_allocator)
+	fs := strings.concatenate({head, `uniform vec4 color;
+uniform float half_width;
+in float d;
+out vec4 outColor;
+void main() { outColor = vec4(color.rgb, color.a * clamp(half_width + 0.5 - abs(d), 0.0, 1.0)); }
+`}, context.temp_allocator)
+	prog := gl.CreateProgram()
+	for src, i in ([2]string{vs, fs}) {
+		sh := gl.CreateShader(i == 0 ? gl.VERTEX_SHADER : gl.FRAGMENT_SHADER)
+		cs := cstring(raw_data(src))
+		n := i32(len(src))
+		gl.ShaderSource(sh, 1, &cs, &n)
+		gl.CompileShader(sh)
+		ok: i32
+		gl.GetShaderiv(sh, gl.COMPILE_STATUS, &ok)
+		gl.AttachShader(prog, sh)
+		gl.DeleteShader(sh)
+		if ok == 0 {
+			gl.DeleteProgram(prog)
+			return false
+		}
+	}
+	gl.BindAttribLocation(prog, 0, "pos")
+	gl.BindAttribLocation(prog, 1, "dist")
+	gl.LinkProgram(prog)
+	ok: i32
+	gl.GetProgramiv(prog, gl.LINK_STATUS, &ok)
+	if ok == 0 {
+		gl.DeleteProgram(prog)
+		return false
+	}
+	t.prog = prog
+	t.u_view = gl.GetUniformLocation(prog, "view")
+	t.u_color = gl.GetUniformLocation(prog, "color")
+	t.u_half = gl.GetUniformLocation(prog, "half_width")
+	gl.GenVertexArrays(1, &t.vao)
+	return true
 }
 
 // nanovg makes a single path's winding solid whichever way the points go.

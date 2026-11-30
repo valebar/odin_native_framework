@@ -1183,6 +1183,15 @@ draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
 	_draw_image(p, b, x, y, w, h, smooth)
 }
 
+// A data trace (a recorder's line): stroke_polyline, except on the Linux GPU canvas, which draws
+// its segments as antialiased quads with square ends and no joins: far cheaper there for dense data.
+stroke_trace :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64 = 1) {
+	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
+		if len(points) >= 2 && g_draw_mock == nil && _stroke_trace_gpu(p, points, color, width) do return
+	}
+	stroke_polyline(p, points, color, width)
+}
+
 // One stroked path through `points`: round joins, butt ends. Fewer than two points draw nothing.
 stroke_polyline :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64 = 1) {
 	if len(points) < 2 do return
