@@ -14,6 +14,9 @@ build/
 .idea/
 
 # The build tool binary that `odin run tools/nvbuild` leaves in the cwd
+/nv/nvbuild
+/nv/nvbuild.exe
+/nv/nvbuild.pb
 /nvbuild
 /nvbuild.exe
 /nvbuild.pdb
