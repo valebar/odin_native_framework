@@ -164,6 +164,7 @@ foreign gtk {
 	gtk_window_set_child        :: proc(window: ^GtkWidget, child: ^GtkWidget) ---
 	gtk_window_set_titlebar     :: proc(window: ^GtkWidget, titlebar: ^GtkWidget) ---
 	gtk_window_is_fullscreen    :: proc(window: ^GtkWidget) -> gboolean ---
+	gtk_window_fullscreen       :: proc(window: ^GtkWidget) ---
 	gtk_window_present          :: proc(window: ^GtkWidget) ---
 
 	gtk_header_bar_new        :: proc() -> ^GtkWidget ---

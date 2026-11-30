@@ -148,6 +148,7 @@ on_activate :: proc "c" (app: ^GtkApplication, _: gpointer) {
 	theme_start()
 
 	nav_show_root()
+	if os.get_env("NV_FULLSCREEN", context.temp_allocator) == "1" do gtk_window_fullscreen(wnd) // experiment: kiosk boards
 	gtk_window_present(wnd)
 }
 
