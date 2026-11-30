@@ -2,15 +2,15 @@
 #+private
 package nv
 
-// Linux input backend: a GtkEntry. GtkEditable's "changed" reports every edit (including
-// gtk_editable_set_text, muted by h.silent) and "activate" is Enter.
+// Linux input backend: a GtkEntry. "changed" reports every edit (including a programmatic set,
+// muted by h.silent) and "activate" is Enter.
 
 import "core:strings"
 
 @(private)
 _input_init :: proc(h: ^Input_Handle) {
-	entry := gtk_entry_new()
-	gtk_editable_set_text(entry, strings.clone_to_cstring(h.input.text, context.temp_allocator))
+	entry := gx_entry_new()
+	gx_entry_set_text(entry, strings.clone_to_cstring(h.input.text, context.temp_allocator))
 	if h.input.placeholder != "" {
 		gtk_entry_set_placeholder_text(entry, strings.clone_to_cstring(h.input.placeholder, context.temp_allocator))
 	}
@@ -25,12 +25,12 @@ _input_init :: proc(h: ^Input_Handle) {
 
 @(private)
 _input_text :: proc(h: ^Input_Handle, allocator := context.allocator) -> string {
-	return strings.clone_from_cstring(gtk_editable_get_text((^GtkWidget)(h.field)), allocator)
+	return strings.clone_from_cstring(gx_entry_get_text((^GtkWidget)(h.field)), allocator)
 }
 
 @(private)
 _input_set_text :: proc(h: ^Input_Handle, text: string) {
-	gtk_editable_set_text((^GtkWidget)(h.field), strings.clone_to_cstring(text, context.temp_allocator))
+	gx_entry_set_text((^GtkWidget)(h.field), strings.clone_to_cstring(text, context.temp_allocator))
 }
 
 @(private)

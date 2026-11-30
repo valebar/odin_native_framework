@@ -38,7 +38,8 @@ import "core:strings"
 @(private)
 _nav_push :: proc(e: ^Page_Handle) {
 	root := (^GtkWidget)(e.root)
-	gtk_stack_add_child(g_linux.stack, root) // the stack owns the page from here on
+	gx_show(root) // GTK 3: a stack ignores a hidden child as its visible one
+	gx_stack_add(g_linux.stack, root) // the stack owns the page from here on
 	gtk_stack_set_visible_child(g_linux.stack, root) // a later child: slides left
 	nav_update_chrome(e)
 }
@@ -65,7 +66,7 @@ _nav_release :: proc(e: ^Page_Handle) {
 	if gtk_stack_get_transition_running(g_linux.stack) {
 		append(&g_linux.dying, Linux_Dying{root, e.scope})
 	} else {
-		gtk_stack_remove(g_linux.stack, root) // drops the stack's reference: the page tree is finalized
+		gx_stack_remove(g_linux.stack, root) // drops the stack's reference: the page tree is finalized
 		scope_retire(e.scope)
 	}
 }
@@ -107,7 +108,7 @@ nav_update_chrome :: proc(e: ^Page_Handle) {
 nav_set_leading :: proc(e: ^Page_Handle) {
 	v := (^GtkWidget)(e.bar_leading)
 	if v == g_linux.leading_view do return
-	if g_linux.leading_view != nil do gtk_box_remove(g_linux.leading, g_linux.leading_view)
+	if g_linux.leading_view != nil do gx_box_remove(g_linux.leading, g_linux.leading_view)
 	g_linux.leading_view = v
 	if v == nil do return
 	if g_object_get_data(v, "nv-bar") == nil {
@@ -115,7 +116,7 @@ nav_set_leading :: proc(e: ^Page_Handle) {
 		g_object_set_data(v, "nv-bar", v)
 		scope_on_dispose_in(e.scope, unref_widget, v)
 	}
-	gtk_box_append(g_linux.leading, v)
+	gx_box_append(g_linux.leading, v)
 }
 
 @(private)
@@ -125,7 +126,7 @@ unref_widget :: proc(data: rawptr) {
 
 @(private)
 nav_set_title :: proc(e: ^Page_Handle) {
-	gtk_window_set_title(g_linux.window, strings.clone_to_cstring(e.page.title, context.temp_allocator))
+	gx_set_title(strings.clone_to_cstring(e.page.title, context.temp_allocator))
 }
 
 @(private)
@@ -134,7 +135,7 @@ nav_rebuild_actions :: proc(e: ^Page_Handle) {
 	// creation) until an idle callback: this often runs inside one of these buttons' own "clicked"
 	// emission, and a finalized button is not allowed there.
 	for b in g_linux.actions {
-		gtk_header_bar_remove(g_linux.header, b)
+		gx_header_bar_remove(g_linux.header, b)
 		g_idle_add(unref_widget_idle, b)
 	}
 	clear(&g_linux.actions)
@@ -145,10 +146,10 @@ nav_rebuild_actions :: proc(e: ^Page_Handle) {
 		title := strings.clone_to_cstring(h.action.title, context.temp_allocator)
 		b: ^GtkWidget
 		if icon != "" {
-			b = gtk_button_new_from_icon_name(icon)
+			b = gx_button_new_from_icon_name(icon)
 			gtk_widget_set_tooltip_text(b, title)
 		} else {
-			b = gtk_button_new_with_label(title)
+			b = gx_button_new_with_label(title)
 		}
 		g_object_ref_sink(b)
 		g_signal_connect(b, "clicked", rawptr(on_action_clicked), h)
@@ -176,7 +177,7 @@ on_transition_running :: proc "c" (_: ^GObject, _: rawptr, _: gpointer) {
 	context = g_linux.ctx
 	if gtk_stack_get_transition_running(g_linux.stack) do return
 	for d in g_linux.dying {
-		gtk_stack_remove(g_linux.stack, d.root)
+		gx_stack_remove(g_linux.stack, d.root)
 		scope_retire(d.scope)
 	}
 	clear(&g_linux.dying)

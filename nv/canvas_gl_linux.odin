@@ -12,10 +12,13 @@ package nv
 // Every GL area has its own context: its nanovg context is made at realize and goes at
 // unrealize, with the fonts and images it uploaded. The area takes desktop GL (3.2 core) or GLES
 // (3.0), whichever GDK makes: embedded GPUs such as the AM62's PowerVR have only GLES, and GDK
-// prefers it on some desktops too (GDK_DISABLE=gles-api turns it off). Without either (or with a
-// legacy GL context, or shaders the driver rejects) the canvas stays empty and says so once on
-// stderr.
+// prefers it on some desktops too (GDK_DISABLE=gles-api turns it off). GTK 3 makes GLES only when
+// GDK_GL=gles is in the environment at startup (a process-wide choice: its area's use-es setting
+// is not read), and on X11 its contexts are GLX ones, whose entry points come from
+// glXGetProcAddressARB. Without either (or with a legacy GL context, or shaders the driver
+// rejects) the canvas stays empty and says so once on stderr.
 
+import "core:dynlib"
 import "core:encoding/endian"
 import "core:math"
 import "core:os"
@@ -26,7 +29,15 @@ import egl "vendor:egl"
 import nvg "vendor:nanovg"
 import nvgl "nanovg_gl"
 
-foreign import gtk_gl "system:gtk-4"
+_ :: dynlib // GTK 3 only
+
+when NV_GTK == 3 {
+	foreign import gtk_gl "system:gtk-3"
+	foreign import gdk_gl "system:gdk-3"
+} else {
+	foreign import gtk_gl "system:gtk-4"
+	foreign import gdk_gl "system:gtk-4"
+}
 foreign import fc_gl "system:fontconfig"
 
 GDK_GL_API_GL   :: 1
@@ -37,16 +48,30 @@ GdkGLContext :: struct {}
 @(default_calling_convention = "c")
 foreign gtk_gl {
 	gtk_gl_area_new                  :: proc() -> ^GtkWidget ---
-	gtk_gl_area_set_allowed_apis     :: proc(area: ^GtkWidget, apis: u32) ---
 	gtk_gl_area_set_required_version :: proc(area: ^GtkWidget, major, minor: i32) ---
 	gtk_gl_area_set_has_stencil_buffer :: proc(area: ^GtkWidget, has: gboolean) ---
 	gtk_gl_area_make_current         :: proc(area: ^GtkWidget) ---
 	gtk_gl_area_get_error            :: proc(area: ^GtkWidget) -> rawptr ---
-	gtk_gl_area_get_api              :: proc(area: ^GtkWidget) -> u32 ---
 	gtk_gl_area_get_context          :: proc(area: ^GtkWidget) -> ^GdkGLContext ---
+}
+
+@(default_calling_convention = "c")
+foreign gdk_gl {
 	gdk_gl_context_get_version       :: proc(ctx: ^GdkGLContext, major, minor: ^i32) ---
 	gdk_gl_context_is_legacy         :: proc(ctx: ^GdkGLContext) -> gboolean ---
-	gtk_widget_set_can_target        :: proc(widget: ^GtkWidget, can_target: gboolean) ---
+}
+
+when NV_GTK == 3 {
+	@(default_calling_convention = "c")
+	foreign gtk_gl {
+		gtk_gl_area_set_use_es :: proc(area: ^GtkWidget, use_es: gboolean) --- // 3.22
+	}
+} else {
+	@(default_calling_convention = "c")
+	foreign gtk_gl {
+		gtk_gl_area_set_allowed_apis :: proc(area: ^GtkWidget, apis: u32) ---
+		gtk_gl_area_get_api          :: proc(area: ^GtkWidget) -> u32 ---
+	}
 }
 
 Fc_Pattern :: struct {}
@@ -107,23 +132,32 @@ Gl_Image :: struct {
 g_gl_font_list: [dynamic]^Font
 
 gl_canvas_init :: proc(h: ^Canvas_Handle) {
+	h.extra = scope_new_in(Gl_Canvas)
 	area := gtk_gl_area_new()
+	gx_show(area)
 	gtk_widget_set_hexpand(area, true)
 	gtk_widget_set_vexpand(area, true)
-	gtk_gl_area_set_allowed_apis(area, GDK_GL_API_GL | GDK_GL_API_GLES)
-	// GDK raises it to its own minimum per API: GL 3.2 core, GLES 3.0 (nanovg_gl's uniform buffer).
-	gtk_gl_area_set_required_version(area, 3, 0)
+	when NV_GTK == 3 {
+		// GDK_GL decides GL or GLES for the whole process; asking the area for what it will get
+		// keeps its getters right. GL 3.2 core, or GLES 3.0 (nanovg_gl's uniform buffers).
+		gles := gl_gdk_wants_gles()
+		gtk_gl_area_set_use_es(area, gboolean(gles))
+		gtk_gl_area_set_required_version(area, 3, gles ? 0 : 2)
+	} else {
+		gtk_gl_area_set_allowed_apis(area, GDK_GL_API_GL | GDK_GL_API_GLES)
+		// GDK raises it to its own minimum per API: GL 3.2 core, GLES 3.0 (nanovg_gl's uniform buffer).
+		gtk_gl_area_set_required_version(area, 3, 0)
+	}
 	gtk_gl_area_set_has_stencil_buffer(area, true)
 	g_signal_connect(area, "realize", rawptr(on_gl_realize), h)
 	g_signal_connect(area, "unrealize", rawptr(on_gl_unrealize), h)
 	g_signal_connect(area, "render", rawptr(on_gl_render), h)
 	if h.canvas.on_pointer == nil && h.canvas.on_scroll == nil {
-		gtk_widget_set_can_target(area, false)
+		gx_widget_set_can_target(area, false)
 	} else {
 		canvas_add_controllers(h, area)
 	}
 	g_object_ref_sink(area)
-	h.extra = scope_new_in(Gl_Canvas)
 	scope_on_dispose(gl_canvas_dispose, h)
 	h.root = View(area)
 	h.view = area
@@ -133,6 +167,7 @@ gl_canvas_dispose :: proc(data: rawptr) {
 	h := (^Canvas_Handle)(data)
 	c := (^Gl_Canvas)(h.extra)
 	if c.tick != 0 do gtk_widget_remove_tick_callback((^GtkWidget)(h.view), c.tick)
+	canvas_release_gestures(c)
 	g_object_unref(h.view) // an area still realized unrealizes as it goes (gl_release)
 }
 
@@ -143,21 +178,30 @@ on_gl_realize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 	c := (^Gl_Canvas)(h.extra)
 	gtk_gl_area_make_current(area)
 	if gtk_gl_area_get_error(area) != nil {
-		gl_warn_once("nv: no OpenGL 3.2 or OpenGL ES 3.0 context for a GPU canvas; it stays empty")
+		when NV_GTK == 3 {
+			gl_warn_once("nv: no OpenGL 3.2 or OpenGL ES 3.0 context for a GPU canvas; it stays empty (GTK 3 makes GLES only with GDK_GL=gles in the environment)")
+		} else {
+			gl_warn_once("nv: no OpenGL 3.2 or OpenGL ES 3.0 context for a GPU canvas; it stays empty")
+		}
 		return
 	}
 	// Before the checks: GTK still emits render for an area realize gave up on without setting its
 	// error, and on_gl_render clears through these. The same entry points on both APIs; the ones
 	// GLES lacks stay nil and nanovg_gl calls none.
 	if !g_gl_loaded {
-		gl.load_up_to(3, 3, egl.gl_set_proc_address)
+		gl.load_up_to(3, 3, gl_proc_address_loader())
 		g_gl_loaded = true
 	}
 	// No STENCIL_STROKES: three passes per stroke (only a translucent stroke over itself differs);
 	// without them the AM62's PowerVR drew a recorder at 21 fps instead of 14.
 	flags := nvgl.CreateFlags{.ANTI_ALIAS}
 	glc := gtk_gl_area_get_context(area)
-	if gtk_gl_area_get_api(area) == GDK_GL_API_GLES {
+	when NV_GTK == 3 {
+		es := strings.has_prefix(string(cstring(gl.GetString(gl.VERSION))), "OpenGL ES")
+	} else {
+		es := gtk_gl_area_get_api(area) == GDK_GL_API_GLES
+	}
+	if es {
 		major, minor: i32
 		gdk_gl_context_get_version(glc, &major, &minor)
 		if major < 3 {
@@ -176,6 +220,34 @@ on_gl_realize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 		return
 	}
 	c.vg.fs.callbackResize = gl_atlas_resized
+}
+
+// GTK 3 reads GDK_GL once, as GTK starts: "gles" among its comma-separated flags makes GLES.
+@(private = "file")
+gl_gdk_wants_gles :: proc() -> bool {
+	for flag in strings.split(os.get_env("GDK_GL", context.temp_allocator), ",", context.temp_allocator) {
+		if strings.trim_space(flag) == "gles" do return true
+	}
+	return false
+}
+
+// GL's entry points: eglGetProcAddress, except for GTK 3 on X11, whose contexts are GLX ones
+// (glXGetProcAddressARB from libGL, opened at run time so nothing links against it).
+@(private = "file") g_glx_get_proc: proc "c" (name: cstring) -> rawptr
+
+@(private = "file")
+gl_proc_address_loader :: proc() -> gl.Set_Proc_Address_Type {
+	when NV_GTK == 3 {
+		if d := gdk_display_get_default(); d != nil && g_type_name_from_instance(d) == "GdkX11Display" {
+			if lib, ok := dynlib.load_library("libGL.so.1"); ok {
+				if sym, found := dynlib.symbol_address(lib, "glXGetProcAddressARB"); found {
+					g_glx_get_proc = auto_cast sym
+					return proc(p: rawptr, name: cstring) { (^rawptr)(p)^ = g_glx_get_proc(name) }
+				}
+			}
+		}
+	}
+	return egl.gl_set_proc_address
 }
 
 @(private = "file")
@@ -237,7 +309,7 @@ on_gl_render :: proc "c" (area: ^GtkWidget, _: rawptr, user: gpointer) -> gboole
 	if c.vg == nil do return true
 	vp: [4]i32
 	gl.GetIntegerv(gl.VIEWPORT, &vp[0])
-	w, ht := gtk_widget_get_width(area), gtk_widget_get_height(area)
+	w, ht := gx_widget_width(area), gx_widget_height(area)
 	if w <= 0 || ht <= 0 do return true
 	nvg.BeginFrame(c.vg, f32(w), f32(ht), f32(vp[2]) / f32(w))
 	c.view, c.ratio, c.fb_h = {f32(w), f32(ht)}, f32(vp[2]) / f32(w), vp[3]

@@ -2,10 +2,25 @@
 #+private
 package nv
 
-// Minimal hand-written GTK4 / GObject / GIO bindings used by the Linux backend.
-// Names match the C API so the GTK docs apply directly.
+// Minimal hand-written GTK / GObject / GIO bindings used by the Linux backend. Names match the C
+// API so the GTK docs apply directly. The backend builds against GTK 4 (the default) or GTK 3.24
+// (`-define:NV_GTK=3`, nvbuild's --gtk=3). Odin's build tags can't see a define, so what differs
+// lives under `when NV_GTK == 3`: the bindings and the gx_* procs of gtk3_linux.odin /
+// gtk4_linux.odin, which the shared files call for anything the two versions spell differently, and
+// the *_gtk3_linux.odin / *_gtk4_linux.odin files whose whole body is one version's. This file
+// declares what both versions have with the same C signature.
 
-foreign import gtk  "system:gtk-4"
+NV_GTK :: #config(NV_GTK, 4)
+#assert(NV_GTK == 3 || NV_GTK == 4, "NV_GTK is 3 or 4")
+
+// GTK 3's GDK is a library of its own; GTK 4's is inside libgtk-4.
+when NV_GTK == 3 {
+	foreign import gtk "system:gtk-3"
+	foreign import gdk "system:gdk-3"
+} else {
+	foreign import gtk "system:gtk-4"
+	foreign import gdk "system:gtk-4"
+}
 foreign import gobj "system:gobject-2.0"
 foreign import gio  "system:gio-2.0"
 foreign import cairo "system:cairo"
@@ -154,6 +169,7 @@ foreign gio {
 	g_file_get_path :: proc(file: rawptr) -> cstring --- // g_free it
 }
 
+// The same C signature in GTK 3 and 4.
 @(default_calling_convention="c")
 foreign gtk {
 	gtk_application_new        :: proc(application_id: cstring, flags: i32) -> ^GtkApplication ---
@@ -161,21 +177,15 @@ foreign gtk {
 	gtk_window_set_title        :: proc(window: ^GtkWidget, title: cstring) ---
 	gtk_window_set_default_size :: proc(window: ^GtkWidget, width, height: i32) ---
 	gtk_window_get_default_size :: proc(window: ^GtkWidget, width, height: ^i32) ---
-	gtk_window_set_child        :: proc(window: ^GtkWidget, child: ^GtkWidget) ---
 	gtk_window_set_titlebar     :: proc(window: ^GtkWidget, titlebar: ^GtkWidget) ---
-	gtk_window_is_fullscreen    :: proc(window: ^GtkWidget) -> gboolean ---
 	gtk_window_fullscreen       :: proc(window: ^GtkWidget) ---
 	gtk_window_present          :: proc(window: ^GtkWidget) ---
 
 	gtk_header_bar_new        :: proc() -> ^GtkWidget ---
 	gtk_header_bar_pack_start :: proc(bar: ^GtkWidget, child: ^GtkWidget) ---
 	gtk_header_bar_pack_end   :: proc(bar: ^GtkWidget, child: ^GtkWidget) ---
-	gtk_header_bar_remove     :: proc(bar: ^GtkWidget, child: ^GtkWidget) ---
-	gtk_header_bar_set_show_title_buttons :: proc(bar: ^GtkWidget, setting: gboolean) ---
 
 	gtk_stack_new                    :: proc() -> ^GtkWidget ---
-	gtk_stack_add_child              :: proc(stack: ^GtkWidget, child: ^GtkWidget) -> rawptr --- // GtkStackPage*, not owned
-	gtk_stack_remove                 :: proc(stack: ^GtkWidget, child: ^GtkWidget) ---
 	gtk_stack_set_visible_child      :: proc(stack: ^GtkWidget, child: ^GtkWidget) ---
 	gtk_stack_set_transition_type    :: proc(stack: ^GtkWidget, transition: GtkStackTransitionType) ---
 	gtk_stack_get_transition_running :: proc(stack: ^GtkWidget) -> gboolean ---
@@ -184,66 +194,38 @@ foreign gtk {
 	gtk_widget_set_margin_end    :: proc(widget: ^GtkWidget, margin: i32) ---
 	gtk_widget_set_margin_top    :: proc(widget: ^GtkWidget, margin: i32) ---
 	gtk_widget_set_margin_bottom :: proc(widget: ^GtkWidget, margin: i32) ---
-	gtk_widget_set_overflow      :: proc(widget: ^GtkWidget, overflow: GtkOverflow) ---
 	gtk_widget_set_size_request  :: proc(widget: ^GtkWidget, width, height: i32) ---
 	gtk_widget_get_size_request  :: proc(widget: ^GtkWidget, width, height: ^i32) ---
 	gtk_widget_set_vexpand       :: proc(widget: ^GtkWidget, expand: gboolean) ---
 	gtk_widget_set_hexpand       :: proc(widget: ^GtkWidget, expand: gboolean) ---
 	gtk_widget_set_valign        :: proc(widget: ^GtkWidget, align: GtkAlign) ---
 	gtk_widget_set_halign        :: proc(widget: ^GtkWidget, align: GtkAlign) ---
-	gtk_widget_add_css_class     :: proc(widget: ^GtkWidget, css_class: cstring) ---
 	gtk_widget_set_visible       :: proc(widget: ^GtkWidget, visible: gboolean) ---
 	gtk_widget_set_sensitive     :: proc(widget: ^GtkWidget, sensitive: gboolean) ---
-	gtk_widget_grab_focus        :: proc(widget: ^GtkWidget) -> gboolean ---
+	gtk_widget_grab_focus        :: proc(widget: ^GtkWidget) --- // a gboolean in GTK 4, void in 3: never read
 	gtk_widget_is_ancestor       :: proc(widget, ancestor: ^GtkWidget) -> gboolean ---
-	gtk_root_get_focus           :: proc(root: ^GtkWidget) -> ^GtkWidget ---
-	gtk_root_set_focus           :: proc(root, focus: ^GtkWidget) ---
 	gtk_widget_set_tooltip_text  :: proc(widget: ^GtkWidget, text: cstring) ---
-	gtk_widget_get_first_child   :: proc(widget: ^GtkWidget) -> ^GtkWidget ---
-	gtk_widget_get_next_sibling  :: proc(widget: ^GtkWidget) -> ^GtkWidget ---
+	gtk_widget_queue_draw        :: proc(widget: ^GtkWidget) ---
+	gtk_widget_add_tick_callback :: proc(widget: ^GtkWidget, callback: rawptr, user: gpointer, notify: rawptr) -> guint ---
+	gtk_widget_remove_tick_callback :: proc(widget: ^GtkWidget, id: guint) ---
 
-	gtk_overlay_new            :: proc() -> ^GtkWidget ---
-	gtk_overlay_set_child      :: proc(overlay: ^GtkWidget, child: ^GtkWidget) ---
-	gtk_overlay_add_overlay    :: proc(overlay: ^GtkWidget, widget: ^GtkWidget) ---
-	gtk_overlay_remove_overlay :: proc(overlay: ^GtkWidget, widget: ^GtkWidget) ---
-	gtk_overlay_set_measure_overlay :: proc(overlay: ^GtkWidget, widget: ^GtkWidget, measure: gboolean) ---
+	gtk_overlay_new         :: proc() -> ^GtkWidget ---
+	gtk_overlay_add_overlay :: proc(overlay: ^GtkWidget, widget: ^GtkWidget) ---
 
-	gtk_css_provider_new              :: proc() -> ^GtkCssProvider ---
-	gtk_css_provider_load_from_data   :: proc(provider: ^GtkCssProvider, data: cstring, length: int) --- // every 4.x (4.12+ prefers load_from_string)
-	gtk_style_context_add_provider_for_display :: proc(display: ^GdkDisplay, provider: gpointer, priority: guint) ---
-	gtk_style_context_remove_provider_for_display :: proc(display: ^GdkDisplay, provider: gpointer) ---
-	gdk_display_get_default           :: proc() -> ^GdkDisplay ---
-	gdk_display_get_clipboard         :: proc(display: ^GdkDisplay) -> rawptr ---
-	gdk_display_sync                  :: proc(display: ^GdkDisplay) ---
-	gdk_clipboard_set_text            :: proc(clipboard: rawptr, text: cstring) ---
-	gtk_icon_theme_get_for_display    :: proc(display: ^GdkDisplay) -> rawptr ---
-	gtk_icon_theme_add_search_path    :: proc(theme: rawptr, path: cstring) ---
-	gtk_settings_get_default          :: proc() -> gpointer ---
+	gtk_css_provider_new     :: proc() -> ^GtkCssProvider ---
+	gtk_settings_get_default :: proc() -> gpointer ---
 
-	gtk_scrolled_window_new       :: proc() -> ^GtkWidget ---
-	gtk_scrolled_window_set_child :: proc(scrolled_window: ^GtkWidget, child: ^GtkWidget) ---
+	gtk_box_new             :: proc(orientation: GtkOrientation, spacing: i32) -> ^GtkWidget ---
+	gtk_box_set_homogeneous :: proc(box: ^GtkWidget, homogeneous: gboolean) ---
 
-	gtk_box_new    :: proc(orientation: GtkOrientation, spacing: i32) -> ^GtkWidget ---
-	gtk_box_append :: proc(box: ^GtkWidget, child: ^GtkWidget) ---
-	gtk_box_prepend :: proc(box: ^GtkWidget, child: ^GtkWidget) ---
-	gtk_box_remove :: proc(box: ^GtkWidget, child: ^GtkWidget) ---
-
-	gtk_file_chooser_native_new       :: proc(title: cstring, parent: ^GtkWidget, action: i32, accept_label, cancel_label: cstring) -> rawptr ---
+	gtk_file_chooser_native_new       :: proc(title: cstring, parent: ^GtkWidget, action: i32, accept_label, cancel_label: cstring) -> rawptr --- // GTK 3.20
 	gtk_native_dialog_set_modal       :: proc(dialog: rawptr, modal: gboolean) ---
 	gtk_native_dialog_show            :: proc(dialog: rawptr) ---
 	gtk_file_chooser_get_file         :: proc(chooser: rawptr) -> rawptr --- // GFile*, owned
 	gtk_file_chooser_set_current_name :: proc(chooser: rawptr, name: cstring) ---
 	gtk_file_chooser_add_filter       :: proc(chooser: rawptr, filter: rawptr) ---
 	gtk_file_filter_new               :: proc() -> rawptr ---
-	gtk_file_filter_add_suffix        :: proc(filter: rawptr, suffix: cstring) --- // 4.4
 	gtk_file_filter_set_name          :: proc(filter: rawptr, name: cstring) ---
-
-	gtk_custom_layout_new         :: proc(request_mode: rawptr, measure: GtkCustomMeasureFunc, allocate: GtkCustomAllocateFunc) -> rawptr --- // GtkLayoutManager*
-	gtk_widget_set_layout_manager :: proc(widget: ^GtkWidget, layout_manager: rawptr) --- // takes it
-	gtk_widget_get_width          :: proc(widget: ^GtkWidget) -> i32 ---
-	gtk_widget_get_height         :: proc(widget: ^GtkWidget) -> i32 ---
-	gtk_widget_measure            :: proc(widget: ^GtkWidget, orientation: GtkOrientation, for_size: i32, minimum, natural, minimum_baseline, natural_baseline: ^i32) ---
-	gtk_widget_allocate           :: proc(widget: ^GtkWidget, width, height, baseline: i32, transform: rawptr) ---
 
 	gtk_label_new           :: proc(str: cstring) -> ^GtkWidget ---
 	gtk_label_set_text      :: proc(label: ^GtkWidget, str: cstring) ---
@@ -255,65 +237,31 @@ foreign gtk {
 	gtk_button_new            :: proc() -> ^GtkWidget ---
 	gtk_button_new_with_label :: proc(label: cstring) -> ^GtkWidget ---
 	gtk_button_set_label      :: proc(button: ^GtkWidget, label: cstring) ---
-	gtk_button_new_from_icon_name :: proc(icon_name: cstring) -> ^GtkWidget ---
-	gtk_button_get_child      :: proc(button: ^GtkWidget) -> ^GtkWidget ---
 
 	gtk_entry_new                  :: proc() -> ^GtkWidget ---
 	gtk_entry_set_placeholder_text :: proc(entry: ^GtkWidget, text: cstring) ---
-	gtk_editable_get_text          :: proc(editable: ^GtkWidget) -> cstring ---
-	gtk_editable_set_text          :: proc(editable: ^GtkWidget, text: cstring) ---
 	gtk_editable_select_region     :: proc(editable: ^GtkWidget, start_pos, end_pos: i32) ---
 	gtk_editable_set_position      :: proc(editable: ^GtkWidget, position: i32) ---
-	gtk_entry_grab_focus_without_selecting :: proc(entry: ^GtkWidget) -> gboolean ---
+	gtk_entry_grab_focus_without_selecting :: proc(entry: ^GtkWidget) --- // a gboolean in GTK 4: never read
 	gtk_entry_set_visibility       :: proc(entry: ^GtkWidget, visible: gboolean) ---
 	gtk_entry_set_input_purpose    :: proc(entry: ^GtkWidget, purpose: i32) ---
 	gtk_entry_set_input_hints      :: proc(entry: ^GtkWidget, hints: u32) ---
 
-	gtk_list_view_new                :: proc(model: ^GtkSingleSelection, factory: ^GtkListItemFactory) -> ^GtkWidget ---
-	gtk_signal_list_item_factory_new :: proc() -> ^GtkListItemFactory ---
-	gtk_list_item_get_position       :: proc(self: ^GtkListItem) -> guint ---
-	gtk_list_item_set_child          :: proc(self: ^GtkListItem, child: ^GtkWidget) ---
-	gtk_list_item_get_child          :: proc(self: ^GtkListItem) -> ^GtkWidget ---
-
-	gtk_single_selection_new            :: proc(model: ^GObject) -> ^GtkSingleSelection ---
-	gtk_single_selection_get_selected   :: proc(self: ^GtkSingleSelection) -> guint ---
-	gtk_single_selection_set_autoselect :: proc(self: ^GtkSingleSelection, autoselect: gboolean) ---
-	gtk_single_selection_set_selected   :: proc(self: ^GtkSingleSelection, position: guint) ---
-	gtk_single_selection_set_can_unselect :: proc(self: ^GtkSingleSelection, can_unselect: gboolean) ---
-
-	gtk_drawing_area_new           :: proc() -> ^GtkWidget ---
-	gtk_drawing_area_set_draw_func :: proc(area: ^GtkWidget, draw_func: rawptr, user_data: gpointer, destroy: rawptr) ---
-	gtk_drawing_area_set_content_width  :: proc(area: ^GtkWidget, width: i32) ---
-	gtk_drawing_area_set_content_height :: proc(area: ^GtkWidget, height: i32) ---
-	gdk_texture_new_from_bytes :: proc(bytes: ^GBytes, error: ^^GError) -> ^GdkTexture ---
-	gdk_texture_get_width      :: proc(texture: ^GdkTexture) -> i32 ---
-	gdk_texture_get_height     :: proc(texture: ^GdkTexture) -> i32 ---
-	gdk_texture_download       :: proc(texture: ^GdkTexture, data: [^]u8, stride: uint) ---
-	gtk_widget_queue_draw          :: proc(widget: ^GtkWidget) ---
-	gtk_widget_add_tick_callback   :: proc(widget: ^GtkWidget, callback: rawptr, user: gpointer, notify: rawptr) -> guint ---
-	gtk_widget_remove_tick_callback :: proc(widget: ^GtkWidget, id: guint) ---
-	gtk_widget_add_controller      :: proc(widget: ^GtkWidget, controller: ^GtkEventController) ---
-	gtk_gesture_drag_new           :: proc() -> ^GtkEventController ---
-	gtk_event_controller_scroll_new      :: proc(flags: u32) -> ^GtkEventController ---
-	gtk_event_controller_scroll_get_unit :: proc(controller: ^GtkEventController) -> i32 --- // GTK 4.8
-	gtk_gesture_drag_get_start_point :: proc(gesture: ^GtkEventController, x, y: ^f64) -> gboolean ---
-	gtk_gesture_zoom_new           :: proc() -> ^GtkEventController ---
-	gtk_gesture_rotate_new         :: proc() -> ^GtkEventController ---
-	gtk_gesture_group              :: proc(group_gesture, gesture: ^GtkEventController) ---
-	gtk_show_uri                   :: proc(parent: ^GtkWidget, uri: cstring, timestamp: u32) --- // deprecated in 4.10, kept in GTK 4
+	gtk_drawing_area_new :: proc() -> ^GtkWidget ---
+	gtk_gesture_drag_get_start_point    :: proc(gesture: ^GtkEventController, x, y: ^f64) -> gboolean ---
 	gtk_gesture_get_bounding_box_center :: proc(gesture: ^GtkEventController, x, y: ^f64) -> gboolean ---
-	gtk_event_controller_motion_new :: proc() -> ^GtkEventController ---
-	gtk_event_controller_get_current_event_state :: proc(controller: ^GtkEventController) -> u32 --- // GdkModifierType
-	gtk_gesture_click_new          :: proc() -> ^GtkEventController ---
+	gtk_gesture_group                   :: proc(group_gesture, gesture: ^GtkEventController) ---
 
-	gtk_box_set_homogeneous         :: proc(box: ^GtkWidget, homogeneous: gboolean) ---
-	gtk_toggle_button_new           :: proc() -> ^GtkWidget ---
-	gtk_toggle_button_set_group     :: proc(button: ^GtkWidget, group: ^GtkWidget) ---
-	gtk_toggle_button_set_active    :: proc(button: ^GtkWidget, is_active: gboolean) ---
-	gtk_toggle_button_get_active    :: proc(button: ^GtkWidget) -> gboolean ---
-	gtk_button_set_child            :: proc(button: ^GtkWidget, child: ^GtkWidget) ---
-	gtk_image_new_from_icon_name    :: proc(icon_name: cstring) -> ^GtkWidget ---
-	gtk_image_set_pixel_size        :: proc(image: ^GtkWidget, pixel_size: i32) ---
+	gtk_toggle_button_new        :: proc() -> ^GtkWidget ---
+	gtk_toggle_button_set_active :: proc(button: ^GtkWidget, is_active: gboolean) ---
+	gtk_toggle_button_get_active :: proc(button: ^GtkWidget) -> gboolean ---
+	gtk_image_set_pixel_size     :: proc(image: ^GtkWidget, pixel_size: i32) ---
+}
+
+@(default_calling_convention="c")
+foreign gdk {
+	gdk_display_get_default :: proc() -> ^GdkDisplay ---
+	gdk_display_sync        :: proc(display: ^GdkDisplay) ---
 }
 
 @(default_calling_convention="c")

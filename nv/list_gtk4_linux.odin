@@ -2,7 +2,7 @@
 #+private
 package nv
 
-// Linux list backend: GtkListView inside a GtkScrolledWindow, rows recycled through a
+// Linux list backend (GTK 4): GtkListView inside a GtkScrolledWindow, rows recycled through a
 // GtkSignalListItemFactory (setup creates a cell, bind fills it by position).
 //
 // GtkListView needs a GListModel, so "NVListModel" is a GObject type registered at runtime
@@ -11,6 +11,10 @@ package nv
 // item per position matters, because GTK only rebinds a row whose item object changed.
 
 import "core:strings"
+
+_ :: strings
+
+when NV_GTK == 4 {
 
 @(private) model_type:   GType
 @(private) model_offset: guint // ^Model_Data lives at this offset inside a model instance
@@ -156,3 +160,5 @@ on_bind :: proc "c" (_: ^GtkListItemFactory, item: ^GtkListItem, user: gpointer)
 	gtk_label_set_text(title, strings.clone_to_cstring(r.title, context.temp_allocator))
 	gtk_label_set_text(subtitle, strings.clone_to_cstring(r.subtitle, context.temp_allocator))
 }
+
+} // when NV_GTK == 4

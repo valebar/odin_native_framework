@@ -2,10 +2,9 @@
 #+private
 package nv
 
-// Linux image backend. GTK decodes (gdk_texture_new_from_bytes, GTK 4.6), and the pixels are
-// downloaded once into a cairo image surface, which is all the bitmap keeps: both the canvas and
-// the widget draw with cairo. The widget is a GtkDrawingArea rather than a GtkPicture, since its
-// natural size (gtk_drawing_area_set_content_width / height) can then be exactly the requested
+// Linux image backend. GTK decodes (image_gtk4_linux.odin / image_gtk3_linux.odin), and the pixels
+// go once into a cairo image surface, which is all the bitmap keeps: both the canvas and the
+// widget draw with cairo. The widget is a drawing area whose natural size is exactly the requested
 // one. Downloads use libcurl on the worker thread (fetch_thread.odin) and come back through
 // g_idle_add, which is thread-safe.
 
@@ -36,26 +35,6 @@ foreign curl {
 }
 
 @(private)
-_bitmap_decode :: proc(b: ^Bitmap, data: []u8) -> bool {
-	bytes := g_bytes_new(raw_data(data), uint(len(data)))
-	defer g_bytes_unref(bytes)
-	err: ^GError
-	texture := gdk_texture_new_from_bytes(bytes, &err)
-	if texture == nil {
-		if err != nil do g_error_free(err)
-		return false
-	}
-	defer g_object_unref(texture)
-	w, h := gdk_texture_get_width(texture), gdk_texture_get_height(texture)
-	surface := cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h)
-	gdk_texture_download(texture, cairo_image_surface_get_data(surface), uint(cairo_image_surface_get_stride(surface)))
-	cairo_surface_mark_dirty(surface)
-	b.native = surface
-	b.width, b.height = int(w), int(h)
-	return true
-}
-
-@(private)
 _bitmap_free :: proc(b: ^Bitmap) {
 	cairo_surface_destroy((^cairo_surface_t)(b.native))
 }
@@ -76,35 +55,9 @@ _draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
 }
 
 @(private)
-_image_init :: proc(h: ^Image_Handle) {
-	area := gtk_drawing_area_new()
-	gtk_drawing_area_set_draw_func(area, rawptr(on_image_draw), h, nil)
-	h.root = View(area)
-	h.view = area // owned by the tree; a download that lands after the scope died is dropped (image_dispose)
-	image_update_size(h)
-}
-
-@(private)
 _image_set_bitmap :: proc(h: ^Image_Handle) {
 	image_update_size(h)
 	gtk_widget_queue_draw((^GtkWidget)(h.view))
-}
-
-@(private)
-image_update_size :: proc(h: ^Image_Handle) {
-	s := image_natural_size(h)
-	gtk_drawing_area_set_content_width((^GtkWidget)(h.view), i32(s.x + 0.5))
-	gtk_drawing_area_set_content_height((^GtkWidget)(h.view), i32(s.y + 0.5))
-}
-
-@(private)
-on_image_draw :: proc "c" (_: ^GtkWidget, cr: ^cairo_t, width, height: i32, user: gpointer) {
-	h := (^Image_Handle)(user)
-	if h.bitmap == nil do return
-	context = h.ctx
-	r := image_fit_rect(h.image.fit, h.bitmap, f64(width), f64(height))
-	p := Painter{native = cr}
-	_draw_image(&p, h.bitmap, r[0], r[1], r[2], r[3])
 }
 
 // Runs on the worker thread, with its own context: allocates with nv_heap only. The body of any
@@ -139,11 +92,9 @@ _http_get :: proc(f: ^Fetch) {
 	f.data = out[:]
 }
 
-// The desktop's handler for the URI (gtk_show_uri: asynchronous, no answer).
 @(private)
 _open_url :: proc(url: string) -> bool {
-	gtk_show_uri(g_linux.window, strings.clone_to_cstring(url, context.temp_allocator), 0)
-	return true
+	return gx_open_uri(strings.clone_to_cstring(url, context.temp_allocator))
 }
 
 @(private)
@@ -153,10 +104,7 @@ _open_settings :: proc(actions: []string) -> bool {
 
 @(private)
 _clipboard_set :: proc(text: string) -> bool {
-	display := gdk_display_get_default()
-	if display == nil do return false
-	gdk_clipboard_set_text(gdk_display_get_clipboard(display), strings.clone_to_cstring(text, context.temp_allocator))
-	return true
+	return gx_clipboard_set_text(strings.clone_to_cstring(text, context.temp_allocator))
 }
 
 @(private)

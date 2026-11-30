@@ -3,9 +3,10 @@
 package nv
 
 // Linux scaffold backend: the overlay is a GtkOverlay (its child the base, the rest overlay
-// children placed by halign / valign, margins and a size request), the scrim a "nv-scrim" box with
-// a click gesture, the FAB a GtkButton with the "nv-fab" class (app_linux.odin; the accent from
-// theme_linux.odin), the tab bar a homogeneous box of grouped, flat GtkToggleButtons, and the timer
+// children placed by halign / valign, margins and a size request), the scrim a "nv-scrim" widget
+// with a press gesture (gx_scrim_new, gx_on_press), the FAB a GtkButton with the "nv-fab" class (app_linux.odin; the accent from
+// theme_linux.odin), the tab bar a homogeneous box of grouped, flat toggle buttons (GTK 3: radio
+// buttons drawn as buttons), and the timer
 // g_timeout_add. The parents own the widgets, as everywhere in this backend.
 
 import "core:strings"
@@ -22,18 +23,19 @@ _view_set_enabled :: proc(v: View, enabled: bool) {
 
 @(private)
 _overlay_init :: proc(h: ^Overlay_Handle) {
-	overlay := gtk_overlay_new()
+	overlay := gx_measuring_overlay_new()
 	base := (^GtkWidget)(h.base)
 	gtk_widget_set_hexpand(base, true)
 	gtk_widget_set_vexpand(base, true)
-	gtk_overlay_set_child(overlay, base)
+	gx_overlay_set_child(overlay, base)
 	h.root = View(overlay)
 }
 
 @(private)
 _overlay_add :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
 	gtk_overlay_add_overlay((^GtkWidget)(h.root), (^GtkWidget)(child)) // above the earlier ones
-	if place.sizes do gtk_overlay_set_measure_overlay((^GtkWidget)(h.root), (^GtkWidget)(child), true) // the main child always counts
+	gx_overlay_child_added((^GtkWidget)(h.root), (^GtkWidget)(child))
+	if place.sizes do gx_overlay_set_measure((^GtkWidget)(h.root), (^GtkWidget)(child)) // the main child always counts
 	_overlay_place(h, child, place)
 }
 
@@ -82,24 +84,24 @@ _overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
 
 @(private) OVERLAY_OWN_SIZE :: "nv-own-size"
 
-// The child's own size request (-1: none) in a pointer that is never nil.
+// The child's own size request (-1: none, else under 32767) in a pointer that is never nil: 15
+// bits per side plus one, and bit 31 set. The width's mask leaves that bit out (it shifts down
+// onto the width's bit 15): with it, an unset width came back as 32767.
 @(private)
 overlay_own_size_pack :: proc(w, h: i32) -> uintptr {
-	return 1 << 31 | uintptr(u16(w + 1)) << 16 | uintptr(u16(h + 1))
+	return 1 << 31 | uintptr(u16(w + 1) & 0x7fff) << 16 | uintptr(u16(h + 1) & 0x7fff)
 }
 
 @(private)
 overlay_own_size_unpack :: proc(p: uintptr) -> (w, h: i32) {
-	return i32(p >> 16 & 0xffff) - 1, i32(p & 0xffff) - 1
+	return i32(p >> 16 & 0x7fff) - 1, i32(p & 0x7fff) - 1
 }
 
 @(private)
 _overlay_scrim_init :: proc(h: ^Overlay_Handle) {
-	scrim := gtk_box_new(.Vertical, 0)
-	gtk_widget_add_css_class(scrim, "nv-scrim")
-	click := gtk_gesture_click_new()
-	g_signal_connect(click, "pressed", rawptr(on_scrim_pressed), h)
-	gtk_widget_add_controller(scrim, click)
+	scrim := gx_scrim_new()
+	gx_add_css_class(scrim, "nv-scrim")
+	gx_on_press(scrim, rawptr(on_scrim_pressed), h)
 	gtk_overlay_add_overlay((^GtkWidget)(h.root), scrim) // fills the overlay (halign / valign Fill)
 	h.scrim = View(scrim)
 }
@@ -118,18 +120,18 @@ _fab_init :: proc(h: ^Fab_Handle) {
 	b: ^GtkWidget
 	if f.title == "" && icon == "" do icon = gtk_icon_names[.Add] // no image for it here
 	if f.title == "" {
-		b = gtk_button_new()
-		gtk_button_set_child(b, fab_icon(icon))
+		b = gx_button_new()
+		gx_button_set_child(b, fab_icon(icon))
 	} else {
-		b = gtk_button_new()
-		gtk_widget_add_css_class(b, "nv-extended")
-		box := gtk_box_new(.Horizontal, 8)
-		if icon != "" do gtk_box_append(box, fab_icon(icon))
-		gtk_box_append(box, gtk_label_new(strings.clone_to_cstring(f.title, context.temp_allocator)))
+		b = gx_button_new()
+		gx_add_css_class(b, "nv-extended")
+		box := gx_box_new(.Horizontal, 8)
+		if icon != "" do gx_box_append(box, fab_icon(icon))
+		gx_box_append(box, gx_label_new(strings.clone_to_cstring(f.title, context.temp_allocator)))
 		gtk_widget_set_halign(box, .Center)
-		gtk_button_set_child(b, box)
+		gx_button_set_child(b, box)
 	}
-	gtk_widget_add_css_class(b, "nv-fab")
+	gx_add_css_class(b, "nv-fab")
 	g_signal_connect(b, "clicked", rawptr(on_fab_clicked), h)
 	h.root = View(b)
 	h.control = b
@@ -137,7 +139,7 @@ _fab_init :: proc(h: ^Fab_Handle) {
 
 @(private)
 fab_icon :: proc(name: cstring) -> ^GtkWidget {
-	img := gtk_image_new_from_icon_name(name)
+	img := gx_image_new_from_icon_name(name)
 	gtk_image_set_pixel_size(img, 24)
 	return img
 }
@@ -152,25 +154,24 @@ on_fab_clicked :: proc "c" (_: ^GtkWidget, user: gpointer) {
 // The tab buttons, in tab order (Tabbar_Handle.items, in the scope's arena).
 @(private)
 _tabbar_init :: proc(h: ^Tabbar_Handle) {
-	bar := gtk_box_new(.Horizontal, 0)
+	bar := gx_box_new(.Horizontal, 0)
 	gtk_box_set_homogeneous(bar, true)
-	gtk_widget_add_css_class(bar, "nv-tabbar")
+	gx_add_css_class(bar, "nv-tabbar")
 	buttons := make([]^GtkWidget, len(h.tabs), scope_allocator(scope_current()))
 	for t, i in h.tabs {
-		b := gtk_toggle_button_new()
-		gtk_widget_add_css_class(b, "flat")
-		box := gtk_box_new(.Vertical, 2)
+		b := gx_tab_button_new(i > 0 ? buttons[0] : nil)
+		gx_add_css_class(b, "flat")
+		box := gx_box_new(.Vertical, 2)
 		if icon := gtk_icon_names[t.icon]; icon != "" {
-			img := gtk_image_new_from_icon_name(icon)
+			img := gx_image_new_from_icon_name(icon)
 			gtk_image_set_pixel_size(img, 20)
-			gtk_box_append(box, img)
+			gx_box_append(box, img)
 		}
-		gtk_box_append(box, gtk_label_new(strings.clone_to_cstring(t.title, context.temp_allocator)))
-		gtk_button_set_child(b, box)
-		if i > 0 do gtk_toggle_button_set_group(b, buttons[0])
+		gx_box_append(box, gx_label_new(strings.clone_to_cstring(t.title, context.temp_allocator)))
+		gx_button_set_child(b, box)
 		gtk_toggle_button_set_active(b, i == h.selected) // before the signal: no report
 		g_signal_connect(b, "toggled", rawptr(on_tab_toggled), h)
-		gtk_box_append(bar, b)
+		gx_box_append(bar, b)
 		buttons[i] = b
 	}
 	h.items = raw_data(buttons)

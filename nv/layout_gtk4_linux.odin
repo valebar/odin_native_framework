@@ -2,11 +2,13 @@
 #+private
 package nv
 
-// Linux Layout backend: GTK4 has no size-allocate signal, so the Layout is a GtkBox whose layout
+// Linux Layout backend (GTK 4): GTK 4 has no size-allocate signal, so the Layout is a GtkBox whose layout
 // manager is a GtkCustomLayout. Its allocate reports the size first, then measures and allocates
 // the child, so what the app changed in on_layout is in this frame (a resize queued meanwhile makes
 // the frame clock lay out again before painting). It asks for no minimum of its own: it takes the
 // size it is given, and the child is clipped if it still needs more.
+
+when NV_GTK == 4 {
 
 @(private)
 _layout_init :: proc(h: ^Layout_Handle) {
@@ -43,3 +45,5 @@ layout_allocate :: proc "c" (widget: ^GtkWidget, width, height, baseline: i32) {
 	gtk_widget_measure(child, .Vertical, -1, &min_h, &nat, &mb, &nb)
 	gtk_widget_allocate(child, max(width, min_w), max(height, min_h), -1, nil)
 }
+
+} // when NV_GTK == 4

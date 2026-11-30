@@ -4,7 +4,7 @@ package nvbuild
 //
 //   odin run tools/nvbuild -- [build|check|clean|test|ci] [--platform=windows|macos|ios|android|linux|web|all]
 //                              [--release|--debug] [--no-run] [--sim="iPhone 17"] [--avd=Pixel_10] [--device=<serial>]
-//                              [--team=<id>] [--port=8000] [--no-open] [--any-odin]
+//                              [--team=<id>] [--port=8000] [--no-open] [--gtk=3|4] [--any-odin]
 //
 // `build` (the default) compiles app/ for the platform (this host when none is given), packages
 // it (assets next to the executable, the iOS bundle, the APK, the web page) and runs it with the
@@ -12,7 +12,9 @@ package nvbuild
 // nv and app with -vet and -strict-style for one target, or every target with `all` (plus this
 // tool and android/jnigen): the cross-target checks work from any host. `test` builds and runs the core's tests (nv/*_test.odin, against a mock backend) on this
 // host. `ci` is `check --platform=all`, then `test`: what has to pass before a push (there is no
-// hosted CI). `clean` removes build/<platform>, or all of build/.
+// hosted CI). `clean` removes build/<platform>, or all of build/. On Linux, --gtk=3 builds and
+// tests against GTK 3.24 instead of GTK 4 (-define:NV_GTK=3, into build/linux/gtk3); `check`
+// covers both versions either way.
 // Every command but `clean` first makes sure that odin is the pinned compiler (ODIN_PIN);
 // --any-odin skips only the comparison with the pin, to try another compiler.
 // Every command it spawns is echoed with a leading `+`, and the first failing one ends the build
@@ -41,6 +43,7 @@ Options :: struct {
 	team:     string   `usage:"Apple team id whose provisioning profile signs an iOS device build (default: the first profile that fits)"`,
 	no_open:  bool     `usage:"web: serve without opening the browser (reload the tab that is already open)"`,
 	port:     int      `usage:"web: the port the dev server listens on, on 127.0.0.1 (default: 8000)"`,
+	gtk:      int      `usage:"linux: build and test against GTK 3 (3.24) or 4 (default: 4); check covers both"`,
 	any_odin: bool     `usage:"do not require the pinned Odin (ODIN_PIN): try another compiler before moving the pin"`,
 }
 
@@ -64,6 +67,11 @@ main :: proc() {
 	if opt.sim == "" do opt.sim = SIM_DEFAULT
 	if opt.avd == "" do opt.avd = AVD_DEFAULT
 	if opt.platform == .host do opt.platform = host_platform()
+	if opt.gtk == 0 do opt.gtk = 4
+	if opt.gtk != 3 && opt.gtk != 4 do fail("--gtk is 3 or 4, not %d", opt.gtk)
+	if opt.gtk == 3 && opt.platform != .linux && (opt.command == .build || opt.command == .test) {
+		fail("--gtk=3 is for the linux platform, not %v", opt.platform)
+	}
 	if opt.command != .clean do odin_pin_check(opt.any_odin) // clean compiles nothing
 
 	start := time.tick_now()
@@ -258,7 +266,8 @@ target_flags := [Platform][][]string{
 	.macos   = {{"-target:darwin_arm64"}},
 	.ios     = {{"-target:darwin_arm64", "-subtarget:iphonesimulator"}, {"-target:darwin_arm64", "-subtarget:iphone"}},
 	.android = {{"-target:linux_arm64", "-subtarget:android"}},
-	.linux   = {{"-target:linux_amd64"}},
+	// GTK 4 and 3 (gtk.odin's NV_GTK), the second also for the arm64 kiosk boards that only ship GTK 3.
+	.linux   = {{"-target:linux_amd64"}, {"-target:linux_amd64", "-define:NV_GTK=3"}, {"-target:linux_arm64", "-define:NV_GTK=3"}},
 	.web     = {{"-target:js_wasm32"}},
 	.all     = {},
 }
@@ -314,26 +323,35 @@ check :: proc(opt: Options) {
 test :: proc(opt: Options) {
 	host := host_platform()
 	if opt.platform != host do fail("test runs on this host only, not for %v", opt.platform)
-	out := path("build", fmt.tprint(host))
+	out := host == .linux ? linux_out(opt.gtk) : path("build", fmt.tprint(host))
 	mkdir(out)
 	cmd := make([dynamic]string)
 	append(&cmd, "odin", "test", "nv", opt_flag(opt), "-vet", "-strict-style",
 		"-define:ODIN_TEST_THREADS=1", "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true",
 		strings.concatenate({"-out:", exe(path(out, "nv_test"))}))
-	if host == .linux do append(&cmd, linux_link_flag())
+	if host == .linux do append(&cmd, ..linux_flags(opt.gtk))
 	run(..cmd[:])
 }
 
 // ---- ci ----
 
 // What has to pass before a push (there is no hosted CI): the check of every platform, then the
-// core's tests on this host.
+// core's tests on this host; on Linux against GTK 4, and against GTK 3 too when it is installed.
 ci :: proc(opt: Options) {
 	opt := opt
 	opt.platform = .all
 	check(opt)
 	opt.platform = host_platform()
+	opt.gtk = 4
 	test(opt)
+	if opt.platform == .linux {
+		if linux_has_gtk3() {
+			opt.gtk = 3
+			test(opt)
+		} else {
+			fmt.println("nvbuild: no libgtk-3.so.0 here: skipping the GTK 3 tests")
+		}
+	}
 }
 
 // ---- clean ----

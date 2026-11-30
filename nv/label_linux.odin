@@ -9,9 +9,9 @@ import "core:strings"
 
 @(private)
 _label_init :: proc(h: ^Label_Handle) {
-	label := gtk_label_new(strings.clone_to_cstring(h.label.text, context.temp_allocator))
+	label := gx_label_new(strings.clone_to_cstring(h.label.text, context.temp_allocator))
 	gtk_label_set_xalign(label, 0)
-	if h.label.heading do gtk_widget_add_css_class(label, "title-4")
+	if h.label.heading do gx_add_css_class(label, "title-4")
 	style_widget(label, h.label.style)
 
 	h.root = View(label)

@@ -1,0 +1,631 @@
+#+build linux:default
+#+private
+package nv
+
+// GTK 3.24's bindings and side of the gx_* procs (gtk.odin; gtk4_linux.odin has the same names for
+// GTK 4), plus the runtime subclasses that stand in for what GTK 3 lacks:
+// - NvLayout (a GtkBin) for GTK 4's GtkCustomLayout: the Layout widget (layout_gtk3_linux.odin);
+// - NvContainer (a GtkBox) for gtk_widget_set_overflow: draws its CSS background and border, then
+//   its child clipped to the rounded padding box (a Container's box);
+// - NvOverlay (a GtkOverlay) for gtk_overlay_set_measure_overlay: its natural size also takes the
+//   children gx_overlay_set_measure marked (a Stack's, a Scaffold's overlay);
+// - NVImageArea (a GtkDrawingArea), the Image widget, whose natural size is the image's
+//   (image_gtk3_linux.odin).
+// Their vfuncs are written into the class structs through Gtk3_Widget_Class, whose offsets are
+// GTK 3's frozen ABI (checked against 3.24's headers).
+//
+// What GTK 3 does differently, everywhere: a new widget is hidden until shown (the gx_ constructors
+// show what they make; never gtk_widget_show_all, which would show what view_set_hidden hid), a
+// widget does not own its gestures (gx_on_press hands the gesture to the widget as object data),
+// and CSS providers go on the screen.
+
+import "core:strings"
+
+_ :: strings
+
+when NV_GTK == 3 {
+
+foreign import gtk3 "system:gtk-3"
+foreign import gdk3 "system:gdk-3"
+foreign import pixbuf3 "system:gdk_pixbuf-2.0"
+foreign import gobj3 "system:gobject-2.0"
+foreign import cairo3 "system:cairo"
+foreign import pango3 "system:pango-1.0"
+
+GdkEvent :: struct {}
+
+// GdkEventWindowState (gdkevents.h); new_window_state and changed_mask are GdkWindowState bits.
+GdkEventWindowState :: struct {
+	type:             i32,
+	window:           rawptr,
+	send_event:       i8,
+	changed_mask:     u32,
+	new_window_state: u32,
+}
+#assert(offset_of(GdkEventWindowState, changed_mask) == 20)
+
+GDK_WINDOW_STATE_FULLSCREEN :: u32(1 << 4)
+GTK_ICON_SIZE_BUTTON        :: i32(4)
+GDK_SELECTION_CLIPBOARD     :: rawptr(uintptr(69))
+
+// GdkEventMask bits the canvas asks for (gdktypes.h).
+GDK_BUTTON_MOTION_MASK    :: i32(1 << 4)
+GDK_BUTTON_PRESS_MASK     :: i32(1 << 8)
+GDK_BUTTON_RELEASE_MASK   :: i32(1 << 9)
+GDK_SCROLL_MASK           :: i32(1 << 21)
+GDK_TOUCH_MASK            :: i32(1 << 22)
+GDK_SMOOTH_SCROLL_MASK    :: i32(1 << 23)
+GDK_TOUCHPAD_GESTURE_MASK :: i32(1 << 24)
+
+// GdkInputSource
+GDK_SOURCE_TOUCHPAD   :: i32(6)
+GDK_SOURCE_TRACKPOINT :: i32(7)
+
+// The head of GtkWidgetClass up to the size vfuncs (gtkwidget.h, 64-bit).
+Gtk3_Widget_Class :: struct {
+	_:                              [136]u8, // GObjectClass
+	activate_signal:                u32,
+	_:                              [9]rawptr, // dispatch_child_properties_changed .. hide_all
+	size_allocate:                  proc "c" (w: ^GtkWidget, a: ^GdkRectangle),
+	_:                              [8]rawptr, // state_changed .. compute_expand
+	draw:                           proc "c" (w: ^GtkWidget, cr: ^cairo_t) -> gboolean,
+	get_request_mode:               proc "c" (w: ^GtkWidget) -> i32,
+	get_preferred_height:           proc "c" (w: ^GtkWidget, minimum, natural: ^i32),
+	get_preferred_width_for_height: proc "c" (w: ^GtkWidget, height: i32, minimum, natural: ^i32),
+	get_preferred_width:            proc "c" (w: ^GtkWidget, minimum, natural: ^i32),
+	get_preferred_height_for_width: proc "c" (w: ^GtkWidget, width: i32, minimum, natural: ^i32),
+}
+#assert(offset_of(Gtk3_Widget_Class, size_allocate) == 216)
+#assert(offset_of(Gtk3_Widget_Class, draw) == 288)
+#assert(offset_of(Gtk3_Widget_Class, get_preferred_height) == 304)
+#assert(offset_of(Gtk3_Widget_Class, get_preferred_width) == 320)
+#assert(offset_of(Gtk3_Widget_Class, get_preferred_height_for_width) == 328)
+
+GTK_SIZE_REQUEST_CONSTANT_SIZE :: i32(2)
+
+@(default_calling_convention="c")
+foreign gtk3 {
+	gtk_container_add            :: proc(container, widget: ^GtkWidget) ---
+	gtk_container_remove         :: proc(container, widget: ^GtkWidget) ---
+	gtk_container_foreach        :: proc(container: ^GtkWidget, callback: proc "c" (w: ^GtkWidget, data: rawptr), data: rawptr) ---
+	gtk_container_propagate_draw :: proc(container, child: ^GtkWidget, cr: ^cairo_t) ---
+	gtk_box_pack_start           :: proc(box, child: ^GtkWidget, expand, fill: gboolean, padding: guint) ---
+	gtk_box_reorder_child        :: proc(box, child: ^GtkWidget, position: i32) ---
+	gtk_bin_get_child            :: proc(bin: ^GtkWidget) -> ^GtkWidget ---
+	gtk_bin_get_type             :: proc() -> GType ---
+	gtk_box_get_type             :: proc() -> GType ---
+	gtk_overlay_get_type         :: proc() -> GType ---
+	gtk_drawing_area_get_type    :: proc() -> GType ---
+	gtk_overlay_set_overlay_pass_through :: proc(overlay, widget: ^GtkWidget, pass_through: gboolean) ---
+
+	gtk_widget_show                  :: proc(widget: ^GtkWidget) ---
+	gtk_widget_get_visible           :: proc(widget: ^GtkWidget) -> gboolean ---
+	gtk_widget_get_style_context     :: proc(widget: ^GtkWidget) -> rawptr ---
+	gtk_widget_get_allocated_width   :: proc(widget: ^GtkWidget) -> i32 ---
+	gtk_widget_get_allocated_height  :: proc(widget: ^GtkWidget) -> i32 ---
+	gtk_widget_get_preferred_width   :: proc(widget: ^GtkWidget, minimum, natural: ^i32) ---
+	gtk_widget_get_preferred_height  :: proc(widget: ^GtkWidget, minimum, natural: ^i32) ---
+	gtk_widget_get_preferred_height_for_width :: proc(widget: ^GtkWidget, width: i32, minimum, natural: ^i32) ---
+	gtk_widget_get_preferred_width_for_height :: proc(widget: ^GtkWidget, height: i32, minimum, natural: ^i32) ---
+	gtk_widget_size_allocate         :: proc(widget: ^GtkWidget, allocation: ^GdkRectangle) ---
+	gtk_widget_set_allocation        :: proc(widget: ^GtkWidget, allocation: ^GdkRectangle) ---
+	gtk_widget_set_clip              :: proc(widget: ^GtkWidget, clip: ^GdkRectangle) ---
+	gtk_widget_queue_resize          :: proc(widget: ^GtkWidget) ---
+	gtk_widget_add_events            :: proc(widget: ^GtkWidget, events: i32) ---
+	gtk_widget_style_get             :: proc(widget: ^GtkWidget, first_property_name: cstring, #c_vararg args: ..any) ---
+
+	gtk_style_context_add_class                 :: proc(ctx: rawptr, class_name: cstring) ---
+	gtk_style_context_add_provider_for_screen   :: proc(screen: rawptr, provider: gpointer, priority: guint) ---
+	gtk_style_context_remove_provider_for_screen :: proc(screen: rawptr, provider: gpointer) ---
+	gtk_css_provider_load_from_data :: proc(provider: ^GtkCssProvider, data: cstring, length: int, error: ^^GError) -> gboolean ---
+	gtk_render_background :: proc(ctx: rawptr, cr: ^cairo_t, x, y, width, height: f64) ---
+	gtk_render_frame      :: proc(ctx: rawptr, cr: ^cairo_t, x, y, width, height: f64) ---
+
+	gtk_window_get_focus :: proc(window: ^GtkWidget) -> ^GtkWidget ---
+	gtk_window_set_focus :: proc(window, focus: ^GtkWidget) ---
+	gtk_window_get_size  :: proc(window: ^GtkWidget, width, height: ^i32) ---
+
+	gtk_header_bar_set_show_close_button :: proc(bar: ^GtkWidget, setting: gboolean) ---
+	gtk_header_bar_set_title             :: proc(bar: ^GtkWidget, title: cstring) ---
+	gtk_header_bar_set_has_subtitle      :: proc(bar: ^GtkWidget, setting: gboolean) ---
+
+	gtk_icon_theme_get_default        :: proc() -> rawptr ---
+	gtk_icon_theme_append_search_path :: proc(theme: rawptr, path: cstring) ---
+	gtk_button_new_from_icon_name     :: proc(icon_name: cstring, size: i32) -> ^GtkWidget ---
+	gtk_image_new_from_icon_name      :: proc(icon_name: cstring, size: i32) -> ^GtkWidget ---
+	gtk_radio_button_new              :: proc(group: rawptr) -> ^GtkWidget ---
+	gtk_radio_button_new_from_widget  :: proc(group_member: ^GtkWidget) -> ^GtkWidget ---
+	gtk_toggle_button_set_mode        :: proc(button: ^GtkWidget, draw_indicator: gboolean) ---
+	gtk_event_box_new                 :: proc() -> ^GtkWidget ---
+
+	gtk_gesture_multi_press_new :: proc(widget: ^GtkWidget) -> ^GtkEventController ---
+	gtk_gesture_drag_new        :: proc(widget: ^GtkWidget) -> ^GtkEventController ---
+	gtk_gesture_zoom_new        :: proc(widget: ^GtkWidget) -> ^GtkEventController ---
+	gtk_gesture_rotate_new      :: proc(widget: ^GtkWidget) -> ^GtkEventController ---
+	gtk_get_current_event_state :: proc(state: ^u32) -> gboolean ---
+
+	gtk_entry_get_text :: proc(entry: ^GtkWidget) -> cstring ---
+	gtk_entry_set_text :: proc(entry: ^GtkWidget, text: cstring) ---
+
+	gtk_file_filter_add_pattern :: proc(filter: rawptr, pattern: cstring) ---
+	gtk_file_chooser_set_do_overwrite_confirmation :: proc(chooser: rawptr, confirm: gboolean) ---
+	gtk_show_uri_on_window :: proc(parent: ^GtkWidget, uri: cstring, timestamp: u32, error: ^^GError) -> gboolean ---
+	gtk_clipboard_get      :: proc(selection: rawptr) -> rawptr ---
+	gtk_clipboard_set_text :: proc(clipboard: rawptr, text: cstring, len: i32) ---
+
+	gtk_scrolled_window_new        :: proc(hadjustment, vadjustment: rawptr) -> ^GtkWidget ---
+	gtk_scrolled_window_set_policy :: proc(scrolled_window: ^GtkWidget, hscrollbar_policy, vscrollbar_policy: i32) ---
+
+	gtk_tree_view_new_with_model      :: proc(model: rawptr) -> ^GtkWidget ---
+	gtk_tree_view_set_model           :: proc(tree: ^GtkWidget, model: rawptr) ---
+	gtk_tree_view_set_headers_visible :: proc(tree: ^GtkWidget, visible: gboolean) ---
+	gtk_tree_view_set_enable_search   :: proc(tree: ^GtkWidget, enable: gboolean) ---
+	gtk_tree_view_set_fixed_height_mode :: proc(tree: ^GtkWidget, enable: gboolean) ---
+	gtk_tree_view_append_column       :: proc(tree: ^GtkWidget, column: rawptr) -> i32 ---
+	gtk_tree_view_get_selection       :: proc(tree: ^GtkWidget) -> rawptr ---
+	gtk_tree_view_set_cursor          :: proc(tree: ^GtkWidget, path: rawptr, focus_column: rawptr, start_editing: gboolean) ---
+	gtk_tree_view_get_cursor          :: proc(tree: ^GtkWidget, path: ^rawptr, focus_column: ^rawptr) ---
+	gtk_tree_view_get_visible_range   :: proc(tree: ^GtkWidget, start_path, end_path: ^rawptr) -> gboolean ---
+	gtk_tree_selection_set_mode       :: proc(selection: rawptr, mode: i32) ---
+	gtk_tree_selection_get_selected   :: proc(selection: rawptr, model: ^rawptr, iter: ^GtkTreeIter) -> gboolean ---
+	gtk_tree_selection_unselect_all   :: proc(selection: rawptr) ---
+	gtk_tree_view_column_new_with_area :: proc(area: rawptr) -> rawptr ---
+	gtk_tree_view_column_set_sizing   :: proc(column: rawptr, type: i32) ---
+	gtk_tree_view_column_set_expand   :: proc(column: rawptr, expand: gboolean) ---
+	gtk_tree_view_column_set_cell_data_func :: proc(column: rawptr, cell: rawptr, func: rawptr, data: rawptr, destroy: rawptr) ---
+	gtk_cell_area_box_new             :: proc() -> rawptr ---
+	gtk_cell_area_box_pack_start      :: proc(box: rawptr, renderer: rawptr, expand, align, fixed: gboolean) ---
+	gtk_cell_area_box_set_spacing     :: proc(box: rawptr, spacing: i32) ---
+	gtk_orientable_set_orientation    :: proc(orientable: rawptr, orientation: GtkOrientation) ---
+	gtk_cell_renderer_text_new        :: proc() -> rawptr ---
+	gtk_cell_renderer_set_fixed_size  :: proc(cell: rawptr, width, height: i32) ---
+	gtk_cell_renderer_set_padding     :: proc(cell: rawptr, xpad, ypad: i32) ---
+	gtk_cell_renderer_set_alignment   :: proc(cell: rawptr, xalign, yalign: f32) ---
+	gtk_tree_path_new                 :: proc() -> rawptr ---
+	gtk_tree_path_append_index        :: proc(path: rawptr, index: i32) ---
+	gtk_tree_path_get_depth           :: proc(path: rawptr) -> i32 ---
+	gtk_tree_path_get_indices         :: proc(path: rawptr) -> [^]i32 ---
+	gtk_tree_path_free                :: proc(path: rawptr) ---
+	gtk_tree_model_get_type           :: proc() -> GType ---
+	gtk_tree_model_row_inserted       :: proc(model: rawptr, path: rawptr, iter: ^GtkTreeIter) ---
+	gtk_tree_model_row_deleted        :: proc(model: rawptr, path: rawptr) ---
+}
+
+@(default_calling_convention="c")
+foreign gdk3 {
+	gdk_screen_get_default         :: proc() -> rawptr ---
+	gdk_event_get_scroll_deltas    :: proc(event: ^GdkEvent, dx, dy: ^f64) -> gboolean ---
+	gdk_event_get_scroll_direction :: proc(event: ^GdkEvent, direction: ^i32) -> gboolean ---
+	gdk_event_get_coords           :: proc(event: ^GdkEvent, x, y: ^f64) -> gboolean ---
+	gdk_event_get_state            :: proc(event: ^GdkEvent, state: ^u32) -> gboolean ---
+	gdk_event_get_source_device    :: proc(event: ^GdkEvent) -> rawptr ---
+	gdk_device_get_source          :: proc(device: rawptr) -> i32 ---
+	gdk_cairo_set_source_pixbuf    :: proc(cr: ^cairo_t, pixbuf: rawptr, x, y: f64) ---
+}
+
+@(default_calling_convention="c")
+foreign pixbuf3 {
+	gdk_pixbuf_loader_new        :: proc() -> rawptr ---
+	gdk_pixbuf_loader_write      :: proc(loader: rawptr, buf: [^]u8, count: uint, error: ^^GError) -> gboolean ---
+	gdk_pixbuf_loader_close      :: proc(loader: rawptr, error: ^^GError) -> gboolean ---
+	gdk_pixbuf_loader_get_pixbuf :: proc(loader: rawptr) -> rawptr --- // the loader's
+	gdk_pixbuf_get_width         :: proc(pixbuf: rawptr) -> i32 ---
+	gdk_pixbuf_get_height        :: proc(pixbuf: rawptr) -> i32 ---
+}
+
+@(default_calling_convention="c")
+foreign gobj3 {
+	g_object_set_data_full    :: proc(object: gpointer, key: cstring, data: gpointer, destroy: rawptr) ---
+	g_type_name_from_instance :: proc(instance: gpointer) -> cstring ---
+	g_value_init              :: proc(value: rawptr, type: GType) -> rawptr ---
+}
+
+@(default_calling_convention="c")
+foreign cairo3 {
+	cairo_create       :: proc(target: ^cairo_surface_t) -> ^cairo_t ---
+	cairo_destroy      :: proc(cr: ^cairo_t) ---
+	cairo_paint        :: proc(cr: ^cairo_t) ---
+	cairo_new_sub_path :: proc(cr: ^cairo_t) ---
+}
+
+@(default_calling_convention="c")
+foreign pango3 {
+	pango_attr_scale_new            :: proc(scale: f64) -> ^PangoAttribute ---
+	pango_attr_foreground_new       :: proc(red, green, blue: u16) -> ^PangoAttribute ---
+	pango_attr_foreground_alpha_new :: proc(alpha: u16) -> ^PangoAttribute ---
+}
+
+// ---- constructors: each shows what it makes ----
+
+gx_show :: #force_inline proc "contextless" (w: ^GtkWidget) { gtk_widget_show(w) }
+
+@(private = "file")
+shown :: #force_inline proc "contextless" (w: ^GtkWidget) -> ^GtkWidget {
+	gtk_widget_show(w)
+	return w
+}
+
+gx_box_new :: proc "contextless" (o: GtkOrientation, spacing: i32) -> ^GtkWidget { return shown(gtk_box_new(o, spacing)) }
+gx_label_new :: proc "contextless" (text: cstring) -> ^GtkWidget { return shown(gtk_label_new(text)) }
+gx_button_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_button_new()) }
+gx_button_new_with_label :: proc "contextless" (text: cstring) -> ^GtkWidget { return shown(gtk_button_new_with_label(text)) }
+gx_button_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget { return shown(gtk_button_new_from_icon_name(name, GTK_ICON_SIZE_BUTTON)) }
+gx_image_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget { return shown(gtk_image_new_from_icon_name(name, GTK_ICON_SIZE_BUTTON)) }
+gx_entry_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_entry_new()) }
+gx_stack_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_stack_new()) }
+gx_overlay_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_overlay_new()) }
+
+// GTK 3's header bar shows no window buttons by default, and reserves a subtitle line.
+gx_header_bar_new :: proc "contextless" () -> ^GtkWidget {
+	bar := gtk_header_bar_new()
+	gtk_header_bar_set_show_close_button(bar, true)
+	gtk_header_bar_set_has_subtitle(bar, false)
+	return shown(bar)
+}
+
+gx_measuring_overlay_new :: proc "contextless" () -> ^GtkWidget {
+	return shown((^GtkWidget)(g_object_new(nv_overlay_type(), nil)))
+}
+
+// A GtkEventBox: a plain box has no window of its own, so it never sees a press.
+gx_scrim_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_event_box_new()) }
+
+gx_clip_box_new :: proc "contextless" () -> ^GtkWidget {
+	box := (^GtkWidget)(g_object_new(nv_container_type(), nil))
+	gtk_orientable_set_orientation(box, .Vertical)
+	return shown(box)
+}
+
+// Radio buttons drawn as buttons (CSS `button.radio`, :checked when active). A lone active radio
+// button refuses to turn off, so the group always has one.
+gx_tab_button_new :: proc "contextless" (group: ^GtkWidget) -> ^GtkWidget {
+	b := group != nil ? gtk_radio_button_new_from_widget(group) : gtk_radio_button_new(nil)
+	gtk_toggle_button_set_mode(b, false)
+	return shown(b)
+}
+
+// ---- children ----
+
+gx_box_append :: proc "contextless" (box, child: ^GtkWidget) { gtk_container_add(box, child) }
+gx_box_prepend :: proc "contextless" (box, child: ^GtkWidget) {
+	gtk_box_pack_start(box, child, false, true, 0)
+	gtk_box_reorder_child(box, child, 0)
+}
+gx_box_remove :: proc "contextless" (box, child: ^GtkWidget) { gtk_container_remove(box, child) }
+gx_window_set_child :: proc "contextless" (window, child: ^GtkWidget) { gtk_container_add(window, child) }
+gx_overlay_set_child :: proc "contextless" (overlay, child: ^GtkWidget) { gtk_container_add(overlay, child) }
+gx_overlay_remove :: proc "contextless" (overlay, child: ^GtkWidget) { gtk_container_remove(overlay, child) }
+gx_button_set_child :: proc "contextless" (button, child: ^GtkWidget) { gtk_container_add(button, child) }
+gx_stack_add :: proc "contextless" (stack, child: ^GtkWidget) { gtk_container_add(stack, child) }
+gx_stack_remove :: proc "contextless" (stack, child: ^GtkWidget) { gtk_container_remove(stack, child) }
+gx_header_bar_remove :: proc "contextless" (bar, child: ^GtkWidget) { gtk_container_remove(bar, child) }
+
+@(private = "file") NV_MEASURE :: "nv-measure"
+
+gx_overlay_set_measure :: proc "contextless" (overlay, child: ^GtkWidget) {
+	g_object_set_data(child, NV_MEASURE, child)
+	gtk_widget_queue_resize(overlay)
+}
+
+// ---- style ----
+
+gx_add_css_class :: proc "contextless" (w: ^GtkWidget, class: cstring) {
+	gtk_style_context_add_class(gtk_widget_get_style_context(w), class)
+}
+gx_css_load :: proc "contextless" (p: ^GtkCssProvider, css: cstring) {
+	err: ^GError
+	gtk_css_provider_load_from_data(p, css, -1, &err)
+	if err != nil do g_error_free(err) // GTK printed the parse error
+}
+gx_css_provider_add :: proc "contextless" (p: ^GtkCssProvider) {
+	gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), p, GTK_STYLE_PROVIDER_PRIORITY_APPLICATION)
+}
+gx_css_provider_remove :: proc "contextless" (p: ^GtkCssProvider) {
+	gtk_style_context_remove_provider_for_screen(gdk_screen_get_default(), p)
+}
+gx_icon_search_path_add :: proc "contextless" (dir: cstring) {
+	gtk_icon_theme_append_search_path(gtk_icon_theme_get_default(), dir)
+}
+
+// ---- window and widgets ----
+
+gx_window_get_focus :: proc "contextless" (w: ^GtkWidget) -> ^GtkWidget { return gtk_window_get_focus(w) }
+gx_window_set_focus :: proc "contextless" (w, focus: ^GtkWidget) { gtk_window_set_focus(w, focus) }
+
+// GTK 3 titles a header bar only when it is the titlebar itself; here it sits in a holder
+// (app_gtk3_linux.odin), and in the content while the window is fullscreen.
+gx_set_title :: proc "contextless" (title: cstring) {
+	gtk_window_set_title(g_linux.window, title)
+	gtk_header_bar_set_title(g_linux.header, title)
+}
+
+gx_widget_width :: proc "contextless" (w: ^GtkWidget) -> i32 { return gtk_widget_get_allocated_width(w) }
+gx_widget_height :: proc "contextless" (w: ^GtkWidget) -> i32 { return gtk_widget_get_allocated_height(w) }
+
+// Margins included, as in GTK 4.
+gx_measure :: proc "contextless" (w: ^GtkWidget, o: GtkOrientation, for_size: i32) -> (minimum, natural: i32) {
+	switch {
+	case o == .Horizontal && for_size < 0: gtk_widget_get_preferred_width(w, &minimum, &natural)
+	case o == .Horizontal:                 gtk_widget_get_preferred_width_for_height(w, for_size, &minimum, &natural)
+	case for_size < 0:                     gtk_widget_get_preferred_height(w, &minimum, &natural)
+	case:                                  gtk_widget_get_preferred_height_for_width(w, for_size, &minimum, &natural)
+	}
+	return
+}
+
+// The gesture is the widget's object data, released with it.
+gx_on_press :: proc "contextless" (w: ^GtkWidget, handler: rawptr, data: gpointer) {
+	press := gtk_gesture_multi_press_new(w)
+	g_signal_connect(press, "pressed", handler, data)
+	g_object_set_data_full(w, "nv-press", press, rawptr(g_object_unref))
+}
+
+// GTK 3 has no can-target: the widget is marked, and an overlay that gets it as a child lets the
+// pointer through it (gx_overlay_child_added).
+@(private = "file") NV_NO_TARGET :: "nv-no-target"
+
+gx_widget_set_can_target :: proc "contextless" (w: ^GtkWidget, can: bool) {
+	g_object_set_data(w, NV_NO_TARGET, can ? nil : w)
+}
+
+gx_overlay_child_added :: proc "contextless" (overlay, child: ^GtkWidget) {
+	if g_object_get_data(child, NV_NO_TARGET) != nil do gtk_overlay_set_overlay_pass_through(overlay, child, true)
+}
+
+gx_entry_get_text :: proc "contextless" (e: ^GtkWidget) -> cstring { return gtk_entry_get_text(e) }
+gx_entry_set_text :: proc "contextless" (e: ^GtkWidget, text: cstring) { gtk_entry_set_text(e, text) }
+
+// GTK 3 filters by glob, case-sensitively: "json" becomes "*.[jJ][sS][oO][nN]", as GTK 4's suffix
+// matches in any case.
+gx_file_filter_add_extension :: proc(filter: rawptr, ext: string) {
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, "*.")
+	for r in ext {
+		lower, upper := r, r
+		if r >= 'A' && r <= 'Z' do lower = r + 32
+		if r >= 'a' && r <= 'z' do upper = r - 32
+		if lower == upper {
+			strings.write_rune(&b, r)
+		} else {
+			strings.write_byte(&b, '[')
+			strings.write_rune(&b, lower)
+			strings.write_rune(&b, upper)
+			strings.write_byte(&b, ']')
+		}
+	}
+	gtk_file_filter_add_pattern(filter, strings.to_cstring(&b))
+}
+
+// GTK 4's save dialog always asks before replacing a file; GTK 3's only when told to.
+gx_file_chooser_confirm_overwrite :: proc "contextless" (chooser: rawptr) {
+	gtk_file_chooser_set_do_overwrite_confirmation(chooser, true)
+}
+
+gx_open_uri :: proc "contextless" (uri: cstring) -> bool {
+	err: ^GError
+	ok := gtk_show_uri_on_window(g_linux.window, uri, 0, &err)
+	if err != nil do g_error_free(err)
+	return bool(ok)
+}
+
+gx_clipboard_set_text :: proc "contextless" (text: cstring) -> bool {
+	cb := gtk_clipboard_get(GDK_SELECTION_CLIPBOARD)
+	if cb == nil do return false
+	gtk_clipboard_set_text(cb, text, -1)
+	return true
+}
+
+// Wayland reports the pointer's and a touchpad's deltas differently from X11 (canvas_gtk3_linux.odin).
+gx_is_wayland :: proc "contextless" () -> bool {
+	d := gdk_display_get_default()
+	return d != nil && g_type_name_from_instance(d) == "GdkWaylandDisplay"
+}
+
+// ---- runtime subclasses ----
+
+// Registers `name` under `parent` with the parent's sizes; class_init writes the vfuncs.
+@(private = "file")
+gtk3_subclass :: proc "contextless" (parent: GType, name: cstring, class_init: proc "c" (class: rawptr, data: rawptr)) -> GType {
+	q: GTypeQuery
+	g_type_query(parent, &q)
+	return g_type_register_static_simple(parent, name, q.class_size, rawptr(class_init), q.instance_size, nil, 0)
+}
+
+// NvLayout: no minimum of its own and the child's natural size; its allocation reports the size
+// to the Layout (layout_notify), then gives the child the rest of it, at least the child's minimum,
+// clipped to its own (gtk_widget_set_clip: a no-window widget's drawing is clipped to its clip).
+@(private = "file") g_nv_layout_type: GType
+
+nv_layout_type :: proc "contextless" () -> GType {
+	if g_nv_layout_type == 0 {
+		g_nv_layout_type = gtk3_subclass(gtk_bin_get_type(), "NvLayout", proc "c" (class: rawptr, _: rawptr) {
+			c := (^Gtk3_Widget_Class)(class)
+			c.get_request_mode = proc "c" (_: ^GtkWidget) -> i32 { return GTK_SIZE_REQUEST_CONSTANT_SIZE }
+			c.get_preferred_width = proc "c" (w: ^GtkWidget, minimum, natural: ^i32) {
+				m: i32
+				minimum^, natural^ = 0, 0
+				if child := gtk_bin_get_child(w); child != nil do gtk_widget_get_preferred_width(child, &m, natural)
+			}
+			c.get_preferred_height = proc "c" (w: ^GtkWidget, minimum, natural: ^i32) {
+				m: i32
+				minimum^, natural^ = 0, 0
+				if child := gtk_bin_get_child(w); child != nil do gtk_widget_get_preferred_height(child, &m, natural)
+			}
+			c.get_preferred_width_for_height = proc "c" (w: ^GtkWidget, _: i32, minimum, natural: ^i32) {
+				(^Gtk3_Widget_Class)(g_object_class_of(w)).get_preferred_width(w, minimum, natural)
+			}
+			c.get_preferred_height_for_width = proc "c" (w: ^GtkWidget, _: i32, minimum, natural: ^i32) {
+				(^Gtk3_Widget_Class)(g_object_class_of(w)).get_preferred_height(w, minimum, natural)
+			}
+			c.size_allocate = nv_layout_allocate
+		})
+	}
+	return g_nv_layout_type
+}
+
+// The instance's class: GTypeInstance's first field.
+g_object_class_of :: #force_inline proc "contextless" (obj: rawptr) -> rawptr {
+	return (^rawptr)(obj)^
+}
+
+@(private = "file")
+nv_layout_allocate :: proc "c" (w: ^GtkWidget, a: ^GdkRectangle) {
+	gtk_widget_set_allocation(w, a)
+	if h := (^Layout_Handle)(g_object_get_data(w, "nv-layout")); h != nil {
+		context = h.ctx
+		layout_notify(h, f64(a.width), f64(a.height))
+	}
+	if child := gtk_bin_get_child(w); child != nil && gtk_widget_get_visible(child) {
+		min_w, min_h, nat: i32
+		gtk_widget_get_preferred_width(child, &min_w, &nat)
+		gtk_widget_get_preferred_height(child, &min_h, &nat)
+		ca := GdkRectangle{a.x, a.y, max(a.width, min_w), max(a.height, min_h)}
+		gtk_widget_size_allocate(child, &ca)
+	}
+	clip := a^
+	gtk_widget_set_clip(w, &clip)
+}
+
+// NvContainer: a vertical GtkBox that draws its CSS background and border, then its child clipped
+// to the rounded inside of the border (the Container's handle, object data "nv-container", gives
+// the radius and the border width). GTK 3 has no overflow property, and its box draws a child
+// over the rounded corners.
+@(private = "file") g_nv_container_type: GType
+
+nv_container_type :: proc "contextless" () -> GType {
+	if g_nv_container_type == 0 {
+		g_nv_container_type = gtk3_subclass(gtk_box_get_type(), "NvContainer", proc "c" (class: rawptr, _: rawptr) {
+			(^Gtk3_Widget_Class)(class).draw = nv_container_draw
+		})
+	}
+	return g_nv_container_type
+}
+
+@(private = "file")
+Container_Draw :: struct {
+	box: ^GtkWidget,
+	cr:  ^cairo_t,
+}
+
+@(private = "file")
+nv_container_draw :: proc "c" (w: ^GtkWidget, cr: ^cairo_t) -> gboolean {
+	ctx := gtk_widget_get_style_context(w)
+	ww, hh := f64(gtk_widget_get_allocated_width(w)), f64(gtk_widget_get_allocated_height(w))
+	gtk_render_background(ctx, cr, 0, 0, ww, hh)
+	gtk_render_frame(ctx, cr, 0, 0, ww, hh)
+	radius, border: f64
+	if h := (^Container_Handle)(g_object_get_data(w, "nv-container")); h != nil {
+		radius, border = f64(int(h.container.radius + 0.5)), f64(int(h.container.border_width + 0.5))
+	}
+	cairo_save(cr)
+	if r := max(radius - border, 0); r > 0 {
+		x, y, x1, y1 := border, border, ww - border, hh - border
+		r = min(r, (x1 - x) / 2, (y1 - y) / 2)
+		cairo_new_sub_path(cr)
+		cairo_arc(cr, x1 - r, y + r, r, -PI_2, 0)
+		cairo_arc(cr, x1 - r, y1 - r, r, 0, PI_2)
+		cairo_arc(cr, x + r, y1 - r, r, PI_2, 2 * PI_2)
+		cairo_arc(cr, x + r, y + r, r, 2 * PI_2, 3 * PI_2)
+		cairo_close_path(cr)
+		cairo_clip(cr)
+	}
+	d := Container_Draw{w, cr}
+	gtk_container_foreach(w, proc "c" (child: ^GtkWidget, data: rawptr) {
+		d := (^Container_Draw)(data)
+		gtk_container_propagate_draw(d.box, child, d.cr)
+	}, &d)
+	cairo_restore(cr)
+	return false
+}
+
+@(private = "file") PI_2 :: 1.5707963267948966
+
+// NvOverlay: GtkOverlay's size is its main child's; this one's natural (and minimum) size also
+// covers the overlay children marked by gx_overlay_set_measure (preferred sizes include margins).
+@(private = "file") g_nv_overlay_type: GType
+@(private = "file") g_overlay_parent: Gtk3_Widget_Class // the parent's vfuncs, copied at class_init
+
+nv_overlay_type :: proc "contextless" () -> GType {
+	if g_nv_overlay_type == 0 {
+		g_nv_overlay_type = gtk3_subclass(gtk_overlay_get_type(), "NvOverlay", proc "c" (class: rawptr, _: rawptr) {
+			c := (^Gtk3_Widget_Class)(class)
+			// GObject copied the parent's class into this one before class_init.
+			g_overlay_parent.get_preferred_width = c.get_preferred_width
+			g_overlay_parent.get_preferred_height = c.get_preferred_height
+			g_overlay_parent.get_preferred_width_for_height = c.get_preferred_width_for_height
+			g_overlay_parent.get_preferred_height_for_width = c.get_preferred_height_for_width
+			c.get_preferred_width = proc "c" (w: ^GtkWidget, minimum, natural: ^i32) {
+				g_overlay_parent.get_preferred_width(w, minimum, natural)
+				nv_overlay_measure(w, .Horizontal, minimum, natural)
+			}
+			c.get_preferred_height = proc "c" (w: ^GtkWidget, minimum, natural: ^i32) {
+				g_overlay_parent.get_preferred_height(w, minimum, natural)
+				nv_overlay_measure(w, .Vertical, minimum, natural)
+			}
+			c.get_preferred_width_for_height = proc "c" (w: ^GtkWidget, height: i32, minimum, natural: ^i32) {
+				g_overlay_parent.get_preferred_width_for_height(w, height, minimum, natural)
+				nv_overlay_measure(w, .Horizontal, minimum, natural)
+			}
+			c.get_preferred_height_for_width = proc "c" (w: ^GtkWidget, width: i32, minimum, natural: ^i32) {
+				g_overlay_parent.get_preferred_height_for_width(w, width, minimum, natural)
+				nv_overlay_measure(w, .Vertical, minimum, natural)
+			}
+		})
+	}
+	return g_nv_overlay_type
+}
+
+@(private = "file")
+Overlay_Measure :: struct {
+	o:                 GtkOrientation,
+	minimum, natural: ^i32,
+}
+
+@(private = "file")
+nv_overlay_measure :: proc "contextless" (w: ^GtkWidget, o: GtkOrientation, minimum, natural: ^i32) {
+	m := Overlay_Measure{o, minimum, natural}
+	gtk_container_foreach(w, proc "c" (child: ^GtkWidget, data: rawptr) {
+		m := (^Overlay_Measure)(data)
+		if g_object_get_data(child, NV_MEASURE) == nil || !gtk_widget_get_visible(child) do return
+		mn, nt: i32
+		if m.o == .Horizontal {
+			gtk_widget_get_preferred_width(child, &mn, &nt)
+		} else {
+			gtk_widget_get_preferred_height(child, &mn, &nt)
+		}
+		m.minimum^, m.natural^ = max(m.minimum^, mn), max(m.natural^, nt)
+	}, &m)
+}
+
+// NVImageArea: a GtkDrawingArea whose minimum and natural size are the Image's natural size (the
+// handle is object data "nv-image"), as GTK 4's content width / height are; a size request (a
+// Stack's place) still raises it.
+@(private = "file") g_nv_image_type: GType
+
+nv_image_area_type :: proc "contextless" () -> GType {
+	if g_nv_image_type == 0 {
+		g_nv_image_type = gtk3_subclass(gtk_drawing_area_get_type(), "NVImageArea", proc "c" (class: rawptr, _: rawptr) {
+			c := (^Gtk3_Widget_Class)(class)
+			c.get_preferred_width = proc "c" (w: ^GtkWidget, minimum, natural: ^i32) {
+				minimum^ = image_area_size(w).x
+				natural^ = minimum^
+			}
+			c.get_preferred_height = proc "c" (w: ^GtkWidget, minimum, natural: ^i32) {
+				minimum^ = image_area_size(w).y
+				natural^ = minimum^
+			}
+		})
+	}
+	return g_nv_image_type
+}
+
+@(private = "file")
+image_area_size :: proc "contextless" (w: ^GtkWidget) -> [2]i32 {
+	h := (^Image_Handle)(g_object_get_data(w, "nv-image"))
+	if h == nil do return {}
+	context = h.ctx
+	s := image_natural_size(h)
+	return {i32(s.x + 0.5), i32(s.y + 0.5)}
+}
+
+} // when NV_GTK == 3

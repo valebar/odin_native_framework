@@ -1,0 +1,217 @@
+#+build linux:default
+#+private
+package nv
+
+// The GTK 4 bindings that GTK 3 lacks or spells differently, and GTK 4's side of the gx_* procs
+// (gtk.odin): mostly the GTK 4 call itself. gtk3_linux.odin has the same names for GTK 3.
+
+import "core:strings"
+
+_ :: strings
+
+when NV_GTK == 4 {
+
+foreign import gtk4 "system:gtk-4"
+
+@(default_calling_convention="c")
+foreign gtk4 {
+	gtk_window_set_child        :: proc(window: ^GtkWidget, child: ^GtkWidget) ---
+	gtk_window_is_fullscreen    :: proc(window: ^GtkWidget) -> gboolean ---
+
+	gtk_header_bar_remove     :: proc(bar: ^GtkWidget, child: ^GtkWidget) ---
+	gtk_header_bar_set_show_title_buttons :: proc(bar: ^GtkWidget, setting: gboolean) ---
+
+	gtk_stack_add_child :: proc(stack: ^GtkWidget, child: ^GtkWidget) -> rawptr --- // GtkStackPage*, not owned
+	gtk_stack_remove    :: proc(stack: ^GtkWidget, child: ^GtkWidget) ---
+
+	gtk_widget_set_overflow      :: proc(widget: ^GtkWidget, overflow: GtkOverflow) ---
+	gtk_widget_add_css_class     :: proc(widget: ^GtkWidget, css_class: cstring) ---
+	gtk_root_get_focus           :: proc(root: ^GtkWidget) -> ^GtkWidget ---
+	gtk_root_set_focus           :: proc(root, focus: ^GtkWidget) ---
+	gtk_widget_get_first_child   :: proc(widget: ^GtkWidget) -> ^GtkWidget ---
+	gtk_widget_get_next_sibling  :: proc(widget: ^GtkWidget) -> ^GtkWidget ---
+	gtk_widget_set_can_target    :: proc(widget: ^GtkWidget, can_target: gboolean) ---
+
+	gtk_overlay_set_child      :: proc(overlay: ^GtkWidget, child: ^GtkWidget) ---
+	gtk_overlay_remove_overlay :: proc(overlay: ^GtkWidget, widget: ^GtkWidget) ---
+	gtk_overlay_set_measure_overlay :: proc(overlay: ^GtkWidget, widget: ^GtkWidget, measure: gboolean) ---
+
+	gtk_css_provider_load_from_data   :: proc(provider: ^GtkCssProvider, data: cstring, length: int) --- // every 4.x (4.12+ prefers load_from_string)
+	gtk_style_context_add_provider_for_display :: proc(display: ^GdkDisplay, provider: gpointer, priority: guint) ---
+	gtk_style_context_remove_provider_for_display :: proc(display: ^GdkDisplay, provider: gpointer) ---
+	gdk_display_get_clipboard         :: proc(display: ^GdkDisplay) -> rawptr ---
+	gdk_clipboard_set_text            :: proc(clipboard: rawptr, text: cstring) ---
+	gtk_icon_theme_get_for_display    :: proc(display: ^GdkDisplay) -> rawptr ---
+	gtk_icon_theme_add_search_path    :: proc(theme: rawptr, path: cstring) ---
+	gtk_show_uri                      :: proc(parent: ^GtkWidget, uri: cstring, timestamp: u32) --- // deprecated in 4.10, kept in GTK 4
+
+	gtk_scrolled_window_new       :: proc() -> ^GtkWidget ---
+	gtk_scrolled_window_set_child :: proc(scrolled_window: ^GtkWidget, child: ^GtkWidget) ---
+
+	gtk_box_append  :: proc(box: ^GtkWidget, child: ^GtkWidget) ---
+	gtk_box_prepend :: proc(box: ^GtkWidget, child: ^GtkWidget) ---
+	gtk_box_remove  :: proc(box: ^GtkWidget, child: ^GtkWidget) ---
+
+	gtk_file_filter_add_suffix :: proc(filter: rawptr, suffix: cstring) --- // 4.4
+
+	gtk_custom_layout_new         :: proc(request_mode: rawptr, measure: GtkCustomMeasureFunc, allocate: GtkCustomAllocateFunc) -> rawptr --- // GtkLayoutManager*
+	gtk_widget_set_layout_manager :: proc(widget: ^GtkWidget, layout_manager: rawptr) --- // takes it
+	gtk_widget_get_width          :: proc(widget: ^GtkWidget) -> i32 ---
+	gtk_widget_get_height         :: proc(widget: ^GtkWidget) -> i32 ---
+	gtk_widget_measure            :: proc(widget: ^GtkWidget, orientation: GtkOrientation, for_size: i32, minimum, natural, minimum_baseline, natural_baseline: ^i32) ---
+	gtk_widget_allocate           :: proc(widget: ^GtkWidget, width, height, baseline: i32, transform: rawptr) ---
+
+	gtk_button_new_from_icon_name :: proc(icon_name: cstring) -> ^GtkWidget ---
+	gtk_button_set_child          :: proc(button: ^GtkWidget, child: ^GtkWidget) ---
+	gtk_image_new_from_icon_name  :: proc(icon_name: cstring) -> ^GtkWidget ---
+	gtk_toggle_button_set_group   :: proc(button: ^GtkWidget, group: ^GtkWidget) ---
+
+	gtk_editable_get_text :: proc(editable: ^GtkWidget) -> cstring ---
+	gtk_editable_set_text :: proc(editable: ^GtkWidget, text: cstring) ---
+
+	gtk_list_view_new                :: proc(model: ^GtkSingleSelection, factory: ^GtkListItemFactory) -> ^GtkWidget ---
+	gtk_signal_list_item_factory_new :: proc() -> ^GtkListItemFactory ---
+	gtk_list_item_get_position       :: proc(self: ^GtkListItem) -> guint ---
+	gtk_list_item_set_child          :: proc(self: ^GtkListItem, child: ^GtkWidget) ---
+	gtk_list_item_get_child          :: proc(self: ^GtkListItem) -> ^GtkWidget ---
+
+	gtk_single_selection_new            :: proc(model: ^GObject) -> ^GtkSingleSelection ---
+	gtk_single_selection_get_selected   :: proc(self: ^GtkSingleSelection) -> guint ---
+	gtk_single_selection_set_autoselect :: proc(self: ^GtkSingleSelection, autoselect: gboolean) ---
+	gtk_single_selection_set_selected   :: proc(self: ^GtkSingleSelection, position: guint) ---
+	gtk_single_selection_set_can_unselect :: proc(self: ^GtkSingleSelection, can_unselect: gboolean) ---
+
+	gtk_drawing_area_set_draw_func      :: proc(area: ^GtkWidget, draw_func: rawptr, user_data: gpointer, destroy: rawptr) ---
+	gtk_drawing_area_set_content_width  :: proc(area: ^GtkWidget, width: i32) ---
+	gtk_drawing_area_set_content_height :: proc(area: ^GtkWidget, height: i32) ---
+	gdk_texture_new_from_bytes :: proc(bytes: ^GBytes, error: ^^GError) -> ^GdkTexture ---
+	gdk_texture_get_width      :: proc(texture: ^GdkTexture) -> i32 ---
+	gdk_texture_get_height     :: proc(texture: ^GdkTexture) -> i32 ---
+	gdk_texture_download       :: proc(texture: ^GdkTexture, data: [^]u8, stride: uint) ---
+
+	gtk_widget_add_controller            :: proc(widget: ^GtkWidget, controller: ^GtkEventController) ---
+	gtk_gesture_drag_new                 :: proc() -> ^GtkEventController ---
+	gtk_gesture_zoom_new                 :: proc() -> ^GtkEventController ---
+	gtk_gesture_rotate_new               :: proc() -> ^GtkEventController ---
+	gtk_gesture_click_new                :: proc() -> ^GtkEventController ---
+	gtk_event_controller_scroll_new      :: proc(flags: u32) -> ^GtkEventController ---
+	gtk_event_controller_scroll_get_unit :: proc(controller: ^GtkEventController) -> i32 --- // GTK 4.8
+	gtk_event_controller_motion_new      :: proc() -> ^GtkEventController ---
+	gtk_event_controller_get_current_event_state :: proc(controller: ^GtkEventController) -> u32 --- // GdkModifierType
+}
+
+// ---- constructors (GTK 3 shows what it makes; GTK 4 widgets are visible from the start) ----
+
+gx_show :: #force_inline proc "contextless" (w: ^GtkWidget) {}
+
+gx_box_new :: proc "contextless" (o: GtkOrientation, spacing: i32) -> ^GtkWidget { return gtk_box_new(o, spacing) }
+gx_label_new :: proc "contextless" (text: cstring) -> ^GtkWidget { return gtk_label_new(text) }
+gx_button_new :: proc "contextless" () -> ^GtkWidget { return gtk_button_new() }
+gx_button_new_with_label :: proc "contextless" (text: cstring) -> ^GtkWidget { return gtk_button_new_with_label(text) }
+gx_button_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget { return gtk_button_new_from_icon_name(name) }
+gx_image_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget { return gtk_image_new_from_icon_name(name) }
+gx_entry_new :: proc "contextless" () -> ^GtkWidget { return gtk_entry_new() }
+gx_stack_new :: proc "contextless" () -> ^GtkWidget { return gtk_stack_new() }
+gx_overlay_new :: proc "contextless" () -> ^GtkWidget { return gtk_overlay_new() }
+gx_header_bar_new :: proc "contextless" () -> ^GtkWidget { return gtk_header_bar_new() }
+
+// An overlay whose natural size takes the children gx_overlay_set_measure marked into account.
+gx_measuring_overlay_new :: proc "contextless" () -> ^GtkWidget { return gtk_overlay_new() }
+
+// A full-size widget that takes presses (gx_on_press) and draws its CSS background.
+gx_scrim_new :: proc "contextless" () -> ^GtkWidget { return gtk_box_new(.Vertical, 0) }
+
+// A vertical box that clips its child to its rounded corners (a Container's box).
+gx_clip_box_new :: proc "contextless" () -> ^GtkWidget {
+	box := gtk_box_new(.Vertical, 0)
+	gtk_widget_set_overflow(box, .Hidden)
+	return box
+}
+
+// A tab bar button: one of a group (nil for the first), only one active.
+gx_tab_button_new :: proc "contextless" (group: ^GtkWidget) -> ^GtkWidget {
+	b := gtk_toggle_button_new()
+	if group != nil do gtk_toggle_button_set_group(b, group)
+	return b
+}
+
+// ---- children ----
+
+gx_box_append :: proc "contextless" (box, child: ^GtkWidget) { gtk_box_append(box, child) }
+gx_box_prepend :: proc "contextless" (box, child: ^GtkWidget) { gtk_box_prepend(box, child) }
+gx_box_remove :: proc "contextless" (box, child: ^GtkWidget) { gtk_box_remove(box, child) }
+gx_window_set_child :: proc "contextless" (window, child: ^GtkWidget) { gtk_window_set_child(window, child) }
+gx_overlay_set_child :: proc "contextless" (overlay, child: ^GtkWidget) { gtk_overlay_set_child(overlay, child) }
+gx_overlay_remove :: proc "contextless" (overlay, child: ^GtkWidget) { gtk_overlay_remove_overlay(overlay, child) }
+gx_overlay_set_measure :: proc "contextless" (overlay, child: ^GtkWidget) { gtk_overlay_set_measure_overlay(overlay, child, true) }
+gx_button_set_child :: proc "contextless" (button, child: ^GtkWidget) { gtk_button_set_child(button, child) }
+gx_stack_add :: proc "contextless" (stack, child: ^GtkWidget) { gtk_stack_add_child(stack, child) }
+gx_stack_remove :: proc "contextless" (stack, child: ^GtkWidget) { gtk_stack_remove(stack, child) }
+gx_header_bar_remove :: proc "contextless" (bar, child: ^GtkWidget) { gtk_header_bar_remove(bar, child) }
+
+// ---- style ----
+
+gx_add_css_class :: proc "contextless" (w: ^GtkWidget, class: cstring) { gtk_widget_add_css_class(w, class) }
+gx_css_load :: proc "contextless" (p: ^GtkCssProvider, css: cstring) { gtk_css_provider_load_from_data(p, css, -1) }
+gx_css_provider_add :: proc "contextless" (p: ^GtkCssProvider) {
+	gtk_style_context_add_provider_for_display(gdk_display_get_default(), p, GTK_STYLE_PROVIDER_PRIORITY_APPLICATION)
+}
+gx_css_provider_remove :: proc "contextless" (p: ^GtkCssProvider) {
+	gtk_style_context_remove_provider_for_display(gdk_display_get_default(), p)
+}
+gx_icon_search_path_add :: proc "contextless" (dir: cstring) {
+	gtk_icon_theme_add_search_path(gtk_icon_theme_get_for_display(gdk_display_get_default()), dir)
+}
+
+// ---- window and widgets ----
+
+gx_window_get_focus :: proc "contextless" (w: ^GtkWidget) -> ^GtkWidget { return gtk_root_get_focus(w) }
+gx_window_set_focus :: proc "contextless" (w, focus: ^GtkWidget) { gtk_root_set_focus(w, focus) }
+gx_set_title :: proc "contextless" (title: cstring) { gtk_window_set_title(g_linux.window, title) }
+gx_widget_width :: proc "contextless" (w: ^GtkWidget) -> i32 { return gtk_widget_get_width(w) }
+gx_widget_height :: proc "contextless" (w: ^GtkWidget) -> i32 { return gtk_widget_get_height(w) }
+
+// The widget's minimum and natural size along `o` (for the other axis at `for_size`, -1: none).
+gx_measure :: proc "contextless" (w: ^GtkWidget, o: GtkOrientation, for_size: i32) -> (minimum, natural: i32) {
+	gtk_widget_measure(w, o, for_size, &minimum, &natural, nil, nil)
+	return
+}
+
+// A press on `w` calls handler(gesture, n_press, x, y, data).
+gx_on_press :: proc "contextless" (w: ^GtkWidget, handler: rawptr, data: gpointer) {
+	click := gtk_gesture_click_new()
+	g_signal_connect(click, "pressed", handler, data)
+	gtk_widget_add_controller(w, click) // takes it
+}
+
+// A widget the pointer passes through (a chart over a page).
+gx_widget_set_can_target :: proc "contextless" (w: ^GtkWidget, can: bool) { gtk_widget_set_can_target(w, gboolean(can)) }
+
+// After gtk_overlay_add_overlay: GTK 3 lets the pointer through a child that can't be a target.
+gx_overlay_child_added :: proc "contextless" (overlay, child: ^GtkWidget) {}
+
+gx_entry_get_text :: proc "contextless" (e: ^GtkWidget) -> cstring { return gtk_editable_get_text(e) }
+gx_entry_set_text :: proc "contextless" (e: ^GtkWidget, text: cstring) { gtk_editable_set_text(e, text) }
+
+// A file filter's extension, without the dot; GTK 4 matches it in any case.
+gx_file_filter_add_extension :: proc(filter: rawptr, ext: string) {
+	gtk_file_filter_add_suffix(filter, strings.clone_to_cstring(ext, context.temp_allocator))
+}
+
+// GTK 4's save dialog asks before replacing a file by itself.
+gx_file_chooser_confirm_overwrite :: proc "contextless" (chooser: rawptr) {}
+
+// The desktop's handler for the URI (asynchronous, no answer).
+gx_open_uri :: proc "contextless" (uri: cstring) -> bool {
+	gtk_show_uri(g_linux.window, uri, 0)
+	return true
+}
+
+gx_clipboard_set_text :: proc "contextless" (text: cstring) -> bool {
+	display := gdk_display_get_default()
+	if display == nil do return false
+	gdk_clipboard_set_text(gdk_display_get_clipboard(display), text)
+	return true
+}
+
+} // when NV_GTK == 4
