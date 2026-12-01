@@ -100,6 +100,8 @@ Gl_Canvas :: struct {
 	ratio:      f32,
 	fb_h:       i32,
 	trace:      Gl_Trace,
+	target:     i32, // GTK 4: the texture the last render drew into (gl_retarget)
+	scratch:    [2]u32, // gl_retarget's 1×1 texture and framebuffer, made at its first use
 	wl:         ^Wl_Gl, // GTK 3 on Wayland: the subsurface it draws into (canvas_wl_gtk3_linux.odin), else nil
 }
 
@@ -298,6 +300,9 @@ gl_release :: proc(c: ^Gl_Canvas) {
 		gl.DeleteVertexArrays(1, &c.trace.vao)
 	}
 	if len(c.trace.vbos) > 0 do gl.DeleteBuffers(i32(len(c.trace.vbos)), raw_data(c.trace.vbos))
+	if c.scratch[1] != 0 do gl.DeleteFramebuffers(1, &c.scratch[1])
+	if c.scratch[0] != 0 do gl.DeleteTextures(1, &c.scratch[0])
+	c.scratch, c.target = {}, 0
 	delete(c.trace.vbos)
 	c.trace = {}
 	delete(c.fonts)
@@ -312,10 +317,48 @@ gl_release :: proc(c: ^Gl_Canvas) {
 on_gl_render :: proc "c" (area: ^GtkWidget, _: rawptr, user: gpointer) -> gboolean {
 	h := (^Canvas_Handle)(user)
 	context = h.ctx
+	c := (^Gl_Canvas)(h.extra)
 	vp: [4]i32
 	gl.GetIntegerv(gl.VIEWPORT, &vp[0])
-	gl_frame(h, (^Gl_Canvas)(h.extra), gx_widget_width(area), gx_widget_height(area), vp[2], vp[3], {})
+	when NV_GTK != 3 do gl_retarget(c, vp)
+	gl_frame(h, c, gx_widget_width(area), gx_widget_height(area), vp[2], vp[3], {})
 	return true
+}
+
+// GTK 4's area draws into one of a few textures: gtkglarea.c's ensure_texture takes the newest one
+// GSK has let go of. While the area shows, GSK holds the one it displays, so renders alternate;
+// after an unmap (the drawer closed, a page pushed over it) the first render gets the texture its
+// previous render drew. Seen with Mesa 26.0.8's iris on Intel Arc (Meteor Lake) and GTK 4.22.4:
+// every draw of that render is lost while its clear lands, so the canvas comes up empty until its
+// next render (the cause inside the driver is unknown; llvmpipe draws it). A draw into another
+// framebuffer first makes the render's draws land. A GTK that picks textures otherwise would skip
+// this check, harmlessly; once neither still loses the draws, it can go.
+@(private = "file")
+gl_retarget :: proc(c: ^Gl_Canvas, vp: [4]i32) {
+	tex: i32
+	gl.GetFramebufferAttachmentParameteriv(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &tex)
+	again := tex == c.target
+	c.target = tex
+	if !again || c.vg == nil do return
+	fb: i32
+	gl.GetIntegerv(gl.FRAMEBUFFER_BINDING, &fb)
+	if c.scratch[1] == 0 {
+		gl.GenTextures(1, &c.scratch[0])
+		gl.BindTexture(gl.TEXTURE_2D, c.scratch[0])
+		gl.TexImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, nil)
+		gl.BindTexture(gl.TEXTURE_2D, 0)
+		gl.GenFramebuffers(1, &c.scratch[1])
+		gl.BindFramebuffer(gl.FRAMEBUFFER, c.scratch[1])
+		gl.FramebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.scratch[0], 0)
+	} else {
+		gl.BindFramebuffer(gl.FRAMEBUFFER, c.scratch[1])
+	}
+	gl.Viewport(0, 0, 1, 1)
+	nvg.BeginFrame(c.vg, 1, 1, 1)
+	gl_fill_rect(c.vg, 0, 0, 1, 1, {0, 0, 0, 1})
+	nvg.EndFrame(c.vg)
+	gl.BindFramebuffer(gl.FRAMEBUFFER, u32(fb))
+	gl.Viewport(vp[0], vp[1], vp[2], vp[3])
 }
 
 // One frame of the canvas into the current framebuffer (fb_w × fb_h pixels for w × ht points),
