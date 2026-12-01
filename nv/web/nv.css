@@ -23,7 +23,7 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 #nv-app *, #nv-app *::before, #nv-app *::after { box-sizing: border-box; }
 .nv-hidden { display: none !important; }
 
-/* The bar: back / menu button and the leading view, title, actions. The side columns share what
+/* The bar: back / menu button and the leading view, title, the trailing view and actions. The side columns share what
    the title leaves, so the title is centred over the whole bar until a side needs the room. */
 .nv-bar {
 	flex: none; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
@@ -37,7 +37,9 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 	min-width: 0; padding: 0 8px; font-size: 18px; font-weight: 600; text-align: center;
 	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.nv-bar-actions { justify-self: end; display: flex; gap: 2px; }
+.nv-bar-actions { justify-self: end; display: flex; align-items: center; gap: 2px; }
+.nv-bar-trailing { display: flex; align-items: center; }
+.nv-bar-trailing:empty { display: none; }
 .nv-icon-btn {
 	flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 	min-width: 40px; height: 40px; padding: 0 8px; border: none; border-radius: 20px;

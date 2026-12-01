@@ -41,6 +41,7 @@ foreign liblog {
 	loader:   jobject,  // the app's ClassLoader (global ref), for the nv shims (jni_class_ref)
 	title_view: jobject, // the Activity's ActionBar title (global ref; android_title_install)
 	bar_leading: jobject, // the holder of the top page's bar_leading in the ActionBar (global ref; android_title_install)
+	bar_trailing: jobject, // the holder of the top page's bar_trailing (global ref; android_title_install)
 	ctx:      runtime.Context, // the app's, kept by _run; every JNI callback restores it
 	density:  f32,      // DisplayMetrics.density, read lazily by android_dp
 	cache_dir: string,  // Context.getCacheDir(), read lazily by _font_load
@@ -79,7 +80,8 @@ jni_on_create :: proc "c" (env: JNI_Env, _: jclass, activity: jobject) {
 	if g_android.title_view != nil { // the old Activity's
 		jni_delete_global_ref(env, g_android.title_view)
 		jni_delete_global_ref(env, g_android.bar_leading)
-		g_android.title_view, g_android.bar_leading = nil, nil
+		jni_delete_global_ref(env, g_android.bar_trailing)
+		g_android.title_view, g_android.bar_leading, g_android.bar_trailing = nil, nil, nil
 	}
 	if g_android.loader == nil {
 		loader := context_get_class_loader(env, activity)

@@ -60,26 +60,32 @@ ios_apply_leading :: proc(vc: ^UI_View_Controller, e: ^Page_Handle) {
 		n += 1
 	}
 	if e.bar_leading != nil {
-		view := (^UI_View)(e.bar_leading)
-		wrapper := ui_view_new()
-		ui_view_set_translates_autoresizing_mask(view, false)
-		ui_view_add_subview(wrapper, view)
-		layout_pin_edges(view, wrapper)
-		at_most := send(^Layout_Constraint, anchor_height(view), "constraintLessThanOrEqualToConstant:", NS.Float(44)) // the bar's height
-		send(nil, at_most, "setActive:", NS.BOOL(true))
-		alloc := send(^NS.Object, objc_class_object("UIBarButtonItem"), "alloc")
-		item := send(^NS.Object, alloc, "initWithCustomView:", wrapper)
-		wrapper->release()
-		if send(bool, item, "respondsToSelector:", intrinsics.objc_find_selector("setHidesSharedBackground:")) {
-			send(nil, item, "setHidesSharedBackground:", NS.BOOL(true)) // iOS 26: no glass capsule around it
-		}
-		items[n] = item
+		items[n] = ios_custom_item((^UI_View)(e.bar_leading))
 		n += 1
 	}
 	array := array_with_objects(raw_data(items[:]), n) // retains the items
 	for item in items[:n] do send(nil, item, "release")
 	send(nil, nav_item, "setLeftItemsSupplementBackButton:", NS.BOOL(true))
 	send(nil, nav_item, "setLeftBarButtonItems:", array)
+}
+
+// An owned (+1) bar item showing `view` (a page's bar_leading or bar_trailing) in a wrapper of its
+// natural size, at most the bar's height.
+@(private)
+ios_custom_item :: proc(view: ^UI_View) -> ^NS.Object {
+	wrapper := ui_view_new()
+	ui_view_set_translates_autoresizing_mask(view, false)
+	ui_view_add_subview(wrapper, view)
+	layout_pin_edges(view, wrapper)
+	at_most := send(^Layout_Constraint, anchor_height(view), "constraintLessThanOrEqualToConstant:", NS.Float(44)) // the bar's height
+	send(nil, at_most, "setActive:", NS.BOOL(true))
+	alloc := send(^NS.Object, objc_class_object("UIBarButtonItem"), "alloc")
+	item := send(^NS.Object, alloc, "initWithCustomView:", wrapper)
+	wrapper->release()
+	if send(bool, item, "respondsToSelector:", intrinsics.objc_find_selector("setHidesSharedBackground:")) {
+		send(nil, item, "setHidesSharedBackground:", NS.BOOL(true)) // iOS 26: no glass capsule around it
+	}
+	return item
 }
 
 @(private)
@@ -92,9 +98,9 @@ _nav_leading_changed :: proc(e: ^Page_Handle) {
 	if vc := (^UI_View_Controller)(e.native); vc != nil do ios_apply_leading(vc, e)
 }
 
-// rightBarButtonItems lays out from the right, so the declared order goes in reversed. The old
-// items may be inside their own action right now, so their array is autoreleased before it is
-// replaced.
+// rightBarButtonItems lays out from the right, so the declared order goes in reversed, then the
+// page's bar_trailing. The old items may be inside their own action right now, so their array is
+// autoreleased before it is replaced.
 @(private)
 ios_apply_actions :: proc(vc: ^UI_View_Controller, e: ^Page_Handle) {
 	nav_item := ui_view_controller_navigation_item(vc)
@@ -102,7 +108,9 @@ ios_apply_actions :: proc(vc: ^UI_View_Controller, e: ^Page_Handle) {
 		send(nil, old, "retain")
 		send(nil, old, "autorelease")
 	}
-	items := make([]^NS.Object, len(e.actions), context.temp_allocator)
+	trailing := e.bar_trailing != nil ? 1 : 0
+	items := make([]^NS.Object, len(e.actions) + trailing, context.temp_allocator)
+	if trailing == 1 do items[len(items) - 1] = ios_custom_item((^UI_View)(e.bar_trailing)) // left of the actions
 	for h, i in e.actions {
 		action := intrinsics.objc_find_selector("nvAction:")
 		title := ns_string(h.action.title)
@@ -114,7 +122,7 @@ ios_apply_actions :: proc(vc: ^UI_View_Controller, e: ^Page_Handle) {
 			item = ui_bar_button_item_with_title(title, g_app.nav_target, action)
 		}
 		object_set_tag(item, NS.Integer(uintptr(h)))
-		items[len(items) - 1 - i] = item
+		items[len(e.actions) - 1 - i] = item
 	}
 	array := array_with_objects(raw_data(items), len(items)) // retains the items
 	for item in items do send(nil, item, "release")
@@ -130,6 +138,11 @@ _nav_title_changed :: proc(e: ^Page_Handle) {
 @(private)
 _nav_actions_changed :: proc(e: ^Page_Handle) {
 	if vc := (^UI_View_Controller)(e.native); vc != nil do ios_apply_actions(vc, e)
+}
+
+@(private)
+_nav_trailing_changed :: proc(e: ^Page_Handle) {
+	if vc := (^UI_View_Controller)(e.native); vc != nil do ios_apply_actions(vc, e) // the last right item
 }
 
 @(private)

@@ -581,6 +581,76 @@ test_bar_leading_on_lower_page :: proc(t: ^testing.T) {
 	testing.expect_value(t, mock.views, 2) // the root's cluster and body; the top page's two went
 }
 
+// Bar trailing: the same contract as the leading view's, on its own hook.
+Mock_Trailing_Page :: struct {
+	page:    ^Page_Handle,
+	cluster: View,
+	markers: View,
+}
+
+@(test)
+test_bar_trailing_from_build_waits :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	tp: Mock_Trailing_Page
+	run({title = "Root", user = &tp, build = proc(user: rawptr, page: ^Page_Handle) -> View {
+		tp := (^Mock_Trailing_Page)(user)
+		tp.page = page
+		tp.markers = view(label_create({text = "markers"}))
+		page_set_bar_trailing(page, tp.markers)
+		return view(label_create({text = "body"}))
+	}})
+	expect_log(t, "theme_apply_mode System", "label_init markers", "label_init body", "nav_push Root")
+	testing.expect(t, tp.page.bar_trailing == tp.markers)
+	testing.expect(t, tp.page.bar_leading == nil)
+}
+
+@(test)
+test_bar_trailing_set_clear_reset :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	tp: Mock_Trailing_Page
+	run({title = "Root", user = &tp, build = proc(user: rawptr, page: ^Page_Handle) -> View {
+		tp := (^Mock_Trailing_Page)(user)
+		tp.page = page
+		tp.markers = view(label_create({text = "markers"}))
+		return view(label_create({text = "body"}))
+	}})
+	mock_log_clear()
+	views := mock.views
+	page_set_bar_trailing(tp.page, tp.markers)
+	page_set_bar_trailing(tp.page, nil)
+	page_set_bar_trailing(tp.page, tp.markers)
+	expect_log(t, "nav_trailing_changed Root label markers", "nav_trailing_changed Root none", "nav_trailing_changed Root label markers")
+	testing.expect_value(t, mock.views, views)
+}
+
+// Leading and trailing are independent, and a lower page hears of its trailing view too.
+@(test)
+test_bar_trailing_beside_leading :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	tp: Mock_Trailing_Page
+	run({title = "Root", user = &tp, build = proc(user: rawptr, page: ^Page_Handle) -> View {
+		tp := (^Mock_Trailing_Page)(user)
+		tp.page = page
+		tp.cluster = view(label_create({text = "cluster"}))
+		tp.markers = view(label_create({text = "markers"}))
+		page_set_bar_leading(page, tp.cluster)
+		return view(label_create({text = "body"}))
+	}})
+	push({title = "Top", build = proc(user: rawptr, page: ^Page_Handle) -> View {
+		page_set_bar_trailing(page, view(label_create({text = "top markers"})))
+		return view(label_create({text = "top"}))
+	}})
+	mock_log_clear()
+	page_set_bar_trailing(tp.page, tp.markers)
+	expect_log(t, "nav_trailing_changed Root label markers")
+	testing.expect(t, tp.page.bar_leading == tp.cluster)
+	pop()
+	testing.expect_value(t, mock.views, 3) // the root's cluster, markers and body; the top page's two went
+}
+
 // on_covered: the page below hears true once the pushed page is shown, the page back on top false
 // after a pop (the system's too); never the popped page, nor on the first show.
 @(test)
