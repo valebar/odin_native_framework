@@ -115,8 +115,8 @@ ios_apply_actions :: proc(vc: ^UI_View_Controller, e: ^Page_Handle) {
 		action := intrinsics.objc_find_selector("nvAction:")
 		title := ns_string(h.action.title)
 		item: ^UI_Bar_Button_Item
-		if name := sf_symbol_names[h.action.icon]; name != "" {
-			item = ui_bar_button_item_with_image(ui_image_system(ns_string(name)), g_app.nav_target, action)
+		if image := apple_icon_image(h.action.icon, nil, 22); image != nil {
+			item = ui_bar_button_item_with_image((^UI_Image)(image), g_app.nav_target, action)
 			ui_bar_button_item_set_accessibility_label(item, title)
 		} else {
 			item = ui_bar_button_item_with_title(title, g_app.nav_target, action)

@@ -159,8 +159,8 @@ nav_rebuild_actions :: proc(e: ^Page_Handle) {
 		action := intrinsics.objc_find_selector("nvAction:")
 		title := ns_string(h.action.title)
 		button: ^Button_View
-		if name := sf_symbol_names[h.action.icon]; name != "" {
-			button = button_with_image(image_system_symbol(ns_string(name), title), g_macos.nav_target, action)
+		if image := apple_icon_image(h.action.icon, title, 16); image != nil {
+			button = button_with_image((^AK.Image)(image), g_macos.nav_target, action)
 			view_set_tool_tip(button, title)
 		} else {
 			button = button_push(title, g_macos.nav_target, action)
