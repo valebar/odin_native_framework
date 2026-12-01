@@ -110,6 +110,7 @@ gx_button_new :: proc "contextless" () -> ^GtkWidget { return gtk_button_new() }
 gx_button_new_with_label :: proc "contextless" (text: cstring) -> ^GtkWidget { return gtk_button_new_with_label(text) }
 gx_button_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget { return gtk_button_new_from_icon_name(name) }
 gx_image_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget { return gtk_image_new_from_icon_name(name) }
+gx_image_set_pixel_size :: proc "contextless" (img: ^GtkWidget, size: i32) { gtk_image_set_pixel_size(img, size) }
 gx_entry_new :: proc "contextless" () -> ^GtkWidget { return gtk_entry_new() }
 gx_stack_new :: proc "contextless" () -> ^GtkWidget { return gtk_stack_new() }
 gx_overlay_new :: proc "contextless" () -> ^GtkWidget { return gtk_overlay_new() }
