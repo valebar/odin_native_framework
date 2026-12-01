@@ -86,7 +86,7 @@ _tabbar_init :: proc(h: ^Tabbar_Handle) {
 	items := make([]^NS.Object, len(h.tabs), context.temp_allocator)
 	for tab, i in h.tabs {
 		image: ^UI_Image
-		if name := sf_symbol_names[tab.icon]; name != "" do image = ui_image_system(ns_string(name))
+		image = (^UI_Image)(apple_icon_image(tab.icon, nil, 25)) // UITabBarItem's 25 pt
 		item := send(^NS.Object, objc_class_object("UITabBarItem"), "alloc")
 		items[i] = send(^NS.Object, item, "initWithTitle:image:tag:", ns_string(tab.title), image, NS.Integer(i))
 	}

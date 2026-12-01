@@ -109,8 +109,8 @@ _tabbar_init :: proc(h: ^Tabbar_Handle) {
 	seg := send(^AK.View, objc_class_object("NSSegmentedControl"), "segmentedControlWithLabels:trackingMode:target:action:",
 		array_with_objects(raw_data(labels), len(labels)), SEGMENT_SWITCH_TRACKING_SELECT_ONE, t, intrinsics.objc_find_selector("nvTab:"))
 	for tab, i in h.tabs {
-		if name := sf_symbol_names[tab.icon]; name != "" {
-			send(nil, seg, "setImage:forSegment:", image_system_symbol(ns_string(name), ns_string(tab.title)), NS.Integer(i))
+		if image := apple_icon_image(tab.icon, ns_string(tab.title), 16); image != nil {
+			send(nil, seg, "setImage:forSegment:", image, NS.Integer(i))
 		}
 	}
 	send(nil, seg, "setSelectedSegment:", NS.Integer(h.selected))

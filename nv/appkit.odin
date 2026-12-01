@@ -105,7 +105,7 @@ objc_clear_data_source_on_dispose :: proc(obj: rawptr) {
 	.Home     = "house",
 	.Star     = "star",
 	.Person   = "person",
-	.Hub      = "point.3.connected.trianglepath.dotted", // SF Symbols 3 (macOS 12, iOS 15)
+	.Hub      = "", // none: Material's hub is drawn (icon_apple.odin); point.3.connected.trianglepath.dotted read as another icon
 	.Person_Add= "person.badge.plus",
 	.Shield    = "lock.shield",
 	.Calendar  = "calendar",
