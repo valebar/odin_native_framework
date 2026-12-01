@@ -88,6 +88,11 @@ _nav_leading_changed :: proc(e: ^Page_Handle) {
 }
 
 @(private)
+_nav_trailing_changed :: proc(e: ^Page_Handle) {
+	if e == g_nav[len(g_nav) - 1] do nav_set_trailing(e)
+}
+
+@(private)
 _nav_menu_changed :: proc(e: ^Page_Handle) {
 	if e == g_nav[len(g_nav) - 1] do gtk_widget_set_visible(g_linux.menu, gboolean(nav_shows_menu(e)))
 }
@@ -98,6 +103,7 @@ nav_update_chrome :: proc(e: ^Page_Handle) {
 	gtk_widget_set_visible(g_linux.back, len(g_nav) > 1)
 	gtk_widget_set_visible(g_linux.menu, gboolean(nav_shows_menu(e)))
 	nav_set_leading(e)
+	nav_set_trailing(e)
 	nav_rebuild_actions(e)
 }
 
@@ -117,6 +123,22 @@ nav_set_leading :: proc(e: ^Page_Handle) {
 		scope_on_dispose_in(e.scope, unref_widget, v)
 	}
 	gx_box_append(g_linux.leading, v)
+}
+
+// The holder before the actions shows the page's bar_trailing, by nav_set_leading's rules.
+@(private)
+nav_set_trailing :: proc(e: ^Page_Handle) {
+	v := (^GtkWidget)(e.bar_trailing)
+	if v == g_linux.trailing_view do return
+	if g_linux.trailing_view != nil do gx_box_remove(g_linux.trailing, g_linux.trailing_view)
+	g_linux.trailing_view = v
+	if v == nil do return
+	if g_object_get_data(v, "nv-bar") == nil {
+		g_object_ref_sink(v)
+		g_object_set_data(v, "nv-bar", v)
+		scope_on_dispose_in(e.scope, unref_widget, v)
+	}
+	gx_box_append(g_linux.trailing, v)
 }
 
 @(private)
@@ -139,6 +161,7 @@ nav_rebuild_actions :: proc(e: ^Page_Handle) {
 		g_idle_add(unref_widget_idle, b)
 	}
 	clear(&g_linux.actions)
+	gx_header_bar_remove(g_linux.header, g_linux.trailing) // packed again last, so it stays left of the actions
 
 	// pack_end packs right to left, so the declared order is packed reversed to read left to right.
 	#reverse for h in e.actions {
@@ -157,6 +180,7 @@ nav_rebuild_actions :: proc(e: ^Page_Handle) {
 		gtk_header_bar_pack_end(g_linux.header, b)
 		append(&g_linux.actions, b)
 	}
+	gtk_header_bar_pack_end(g_linux.header, g_linux.trailing)
 }
 
 @(private)

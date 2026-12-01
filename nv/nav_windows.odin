@@ -256,9 +256,34 @@ nav_set_leading :: proc(e: ^Page_Handle) {
 }
 
 @(private)
+_nav_trailing_changed :: proc(e: ^Page_Handle) {
+	if e != g_nav[len(g_nav) - 1] do return
+	nav_set_trailing(e)
+	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE)
+	nav_layout(g_windows.root)
+}
+
+// The trailing view, by nav_set_leading's rules.
+@(private)
+nav_set_trailing :: proc(e: ^Page_Handle) {
+	v := win.HWND(e.bar_trailing)
+	if v == g_windows.nav_trailing do return
+	if old := g_windows.nav_trailing; old != nil {
+		win.ShowWindow(old, win.SW_HIDE)
+		win.SetParent(old, g_windows.nav_trailing_home)
+	}
+	g_windows.nav_trailing, g_windows.nav_trailing_home = v, win.HWND(e.root)
+	if v == nil do return
+	win.SetWindowLongPtrW(v, win.GWL_STYLE, win.GetWindowLongPtrW(v, win.GWL_STYLE) | win.LONG_PTR(win.WS_CLIPSIBLINGS))
+	win.SetParent(v, g_windows.root)
+	win.ShowWindow(v, win.SW_SHOW)
+}
+
+@(private)
 nav_update_chrome :: proc(e: ^Page_Handle) {
 	nav_set_title(e)
 	nav_set_leading(e)
+	nav_set_trailing(e)
 	nav_rebuild_actions(e)
 	win.ShowWindow(g_windows.nav_back, len(g_nav) > 1 ? win.SW_SHOW : win.SW_HIDE)
 	win.ShowWindow(g_windows.nav_menu, nav_shows_menu(e) ? win.SW_SHOW : win.SW_HIDE)
@@ -295,11 +320,12 @@ nav_rebuild_actions :: proc(e: ^Page_Handle) {
 @(private)
 nav_bar_shown :: proc "contextless" () -> bool {
 	top := g_nav[len(g_nav) - 1]
-	return len(g_nav) > 1 || len(top.actions) > 0 || nav_shows_menu(top) || top.bar_leading != nil
+	return len(g_nav) > 1 || len(top.actions) > 0 || nav_shows_menu(top) || top.bar_leading != nil || top.bar_trailing != nil
 }
 
 // The bar, when shown, is the title font height plus padding, at least 48 dp: the back button at
-// the left, the action buttons right-aligned in declared order, the title in between. The top
+// the left, the action buttons right-aligned in declared order with the trailing view before them,
+// the title in between. The top
 // page gets the rest, and its dialogs are placed over everything (dialog_layout).
 @(private)
 nav_layout :: proc(host: win.HWND) {
@@ -314,6 +340,11 @@ nav_layout :: proc(host: win.HWND) {
 		if g_windows.nav_leading != nil {
 			lead = measure(g_windows.nav_leading)
 			bar = max(bar, lead.y + px(8))
+		}
+		trail: [2]i32
+		if g_windows.nav_trailing != nil {
+			trail = measure(g_windows.nav_trailing)
+			bar = max(bar, trail.y + px(8))
 		}
 		side := bar - px(8) // a glyph button: square, 4 dp from the bar's edges
 		x := px(4)
@@ -330,6 +361,10 @@ nav_layout :: proc(host: win.HWND) {
 			w := nav_button_width(b, side)
 			right -= w
 			win.MoveWindow(b, right, px(4), w, side, true)
+		}
+		if g_windows.nav_trailing != nil {
+			right -= trail.x + px(4)
+			win.MoveWindow(g_windows.nav_trailing, right, (bar - trail.y) / 2, trail.x, trail.y, true)
 		}
 		right -= px(4)
 		if g_windows.nav_leading != nil {

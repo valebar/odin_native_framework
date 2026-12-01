@@ -29,6 +29,8 @@ import "core:strings"
 	actions: [dynamic]^GtkWidget, // the top page's action buttons, packed at the end of the header
 	leading: ^GtkWidget, // after back / menu: holds the top page's bar_leading
 	leading_view: ^GtkWidget, // that view, nil for none
+	trailing: ^GtkWidget, // before the actions: holds the top page's bar_trailing (owned: re-packed with them)
+	trailing_view: ^GtkWidget, // that view, nil for none
 	overlay: ^GtkWidget, // the stack below, dialogs on top
 	stack:  ^GtkWidget, // one child per page
 	dying:  [dynamic]Linux_Dying, // popped pages waiting for the slide animation to end
@@ -122,6 +124,11 @@ on_activate :: proc "c" (app: ^GtkApplication, _: gpointer) {
 	gtk_widget_set_valign(leading, .Center)
 	gtk_header_bar_pack_start(header, leading)
 	g_linux.leading = leading
+	trailing := gx_box_new(.Horizontal, 0)
+	gtk_widget_set_valign(trailing, .Center)
+	g_object_ref_sink(trailing) // nav_rebuild_actions takes it out and packs it again after the actions
+	gtk_header_bar_pack_end(header, trailing)
+	g_linux.trailing = trailing
 	g_linux.header = header
 	g_linux.back = back
 

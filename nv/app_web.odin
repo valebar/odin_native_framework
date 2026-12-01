@@ -24,6 +24,8 @@ _run :: proc() {
 	leading := js_create("div", "nv-bar-leading")
 	title := js_create("div", "nv-bar-title")
 	actions := js_create("div", "nv-bar-actions")
+	trailing := js_create("div", "nv-bar-trailing") // first in the actions: the buttons append after it
+	js_append(actions, trailing)
 	js_append(start, back)
 	js_append(start, menu)
 	js_append(start, leading)
@@ -31,6 +33,7 @@ _run :: proc() {
 	js_append(bar, title)
 	js_append(bar, actions)
 	g_web.leading = leading
+	g_web.trailing = trailing
 	pages := js_create("main", "nv-pages")
 	js_append(g_web.app, bar)
 	js_append(g_web.app, pages)

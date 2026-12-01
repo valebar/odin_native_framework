@@ -62,6 +62,17 @@ nav_set_leading :: proc(e: ^Page_Handle) {
 }
 
 @(private)
+_nav_trailing_changed :: proc(e: ^Page_Handle) {
+	if e == g_nav[len(g_nav) - 1] do nav_set_trailing(e)
+}
+
+@(private)
+nav_set_trailing :: proc(e: ^Page_Handle) {
+	js_clear(g_web.trailing)
+	if e.bar_trailing != nil do js_append(g_web.trailing, web_id(e.bar_trailing))
+}
+
+@(private)
 _nav_menu_changed :: proc(e: ^Page_Handle) {
 	if e == g_nav[len(g_nav) - 1] do js_hidden(g_web.menu, !nav_shows_menu(e))
 }
@@ -72,6 +83,7 @@ nav_update_chrome :: proc(e: ^Page_Handle) {
 	js_hidden(g_web.back, len(g_nav) <= 1)
 	js_hidden(g_web.menu, !nav_shows_menu(e))
 	nav_set_leading(e)
+	nav_set_trailing(e)
 	nav_rebuild_actions(e)
 	js_history(i32(len(g_nav) - 1))
 }

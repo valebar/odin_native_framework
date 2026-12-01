@@ -112,6 +112,7 @@ foreign nv_js {
 	menu:    Web_Id, // the bar's menu button, shown when nav_shows_menu
 	title:   Web_Id,
 	leading: Web_Id, // holds the top page's bar_leading
+	trailing: Web_Id, // holds the top page's bar_trailing, before the action buttons
 	actions: Web_Id, // holds the top page's action buttons
 	buttons: [dynamic]Web_Id, // those buttons
 	pages:   Web_Id, // one .nv-page per page on the stack

@@ -288,6 +288,12 @@ nv_bar_view_get_title :: proc "contextless" (env: JNI_Env, self: jobject) -> job
 	return jni_call_object(env, self, &jm_nv_bar_view_get_title)
 }
 
+// nv.NvBarView.getTrailing()
+jm_nv_bar_view_get_trailing := Jni_Method{cls = &jc_nv_bar_view, name = "getTrailing", sig = "()Landroid/widget/FrameLayout;"}
+nv_bar_view_get_trailing :: proc "contextless" (env: JNI_Env, self: jobject) -> jobject {
+	return jni_call_object(env, self, &jm_nv_bar_view_get_trailing)
+}
+
 // android.view.ViewGroup.removeAllViews()
 jm_view_group_remove_all_views := Jni_Method{cls = &jc_view_group, name = "removeAllViews", sig = "()V"}
 view_group_remove_all_views :: proc "contextless" (env: JNI_Env, self: jobject) {

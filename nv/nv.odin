@@ -15,7 +15,7 @@ package nv
 // Images are decoded into a Bitmap from bytes, a file or a URL (`bitmap_from_bytes`,
 // `bitmap_from_file`, `bitmap_fetch`), which the canvas can draw too (`draw_image`). Pages stack
 // with `push` / `pop`; `run` shows the root page. A page's bar carries its title, a back button,
-// its `actions` and a leading view (`page_set_title`, `page_set_actions`, `page_set_bar_leading`). A dialog (`dialog_show`,
+// its `actions`, a leading and a trailing view (`page_set_title`, `page_set_actions`, `page_set_bar_leading`, `page_set_bar_trailing`). A dialog (`dialog_show`,
 // `dialog_close`) is a card drawn over the page inside the window, modal or not. A page's body can
 // be a Flutter-style Scaffold (`scaffold_create`, scaffold.odin): bottom tabs, a floating action
 // button, SnackBars (`scaffold_show_snackbar`) and a drawer opened from the bar. A Font loaded
@@ -160,6 +160,7 @@ Page_Handle :: struct {
 	scope:   ^Scope,                  // the page's widgets; handed to the backend by _nav_release
 	scaffold: ^Scaffold_Handle,       // set by scaffold_create during `build`, nil without one
 	bar_leading: View,                // page_set_bar_leading's view, nil for none
+	bar_trailing: View,               // page_set_bar_trailing's view, nil for none
 	covered: bool,                    // a page was pushed over it (on_covered(true) was the last)
 }
 
@@ -294,6 +295,15 @@ page_set_actions :: proc(h: ^Page_Handle, actions: []Action) {
 page_set_bar_leading :: proc(h: ^Page_Handle, view: View) {
 	h.bar_leading = view
 	if h.root != nil do g_backend.nav_leading_changed(h) // nil while `build` runs: the _nav_push that follows shows it
+}
+
+// Puts `view` at the bar's right end, before the actions, nil removes it: what a Flutter AppBar's
+// actions hold besides icon buttons (status markers, say). The same rules as page_set_bar_leading:
+// settable any time, the bar shows the top page's, built in this page's scope and embedded nowhere
+// else, its natural size, centred vertically, at most the bar's height.
+page_set_bar_trailing :: proc(h: ^Page_Handle, view: View) {
+	h.bar_trailing = view
+	if h.root != nil do g_backend.nav_trailing_changed(h)
 }
 
 @(private)

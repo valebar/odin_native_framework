@@ -56,6 +56,11 @@ _nav_leading_changed :: proc(e: ^Page_Handle) {
 }
 
 @(private)
+_nav_trailing_changed :: proc(e: ^Page_Handle) {
+	if e == g_nav[len(g_nav) - 1] do nav_rebuild_actions(e) // the trailing view shares the actions' accessory
+}
+
+@(private)
 _nav_menu_changed :: proc(e: ^Page_Handle) {
 	if e == g_nav[len(g_nav) - 1] do nav_update_chrome(e)
 }
@@ -133,10 +138,23 @@ nav_rebuild_actions :: proc(e: ^Page_Handle) {
 		window_remove_titlebar_accessory(g_macos.window, g_macos.actions)
 		g_macos.actions = nil
 	}
-	if len(e.actions) == 0 do return
+	if len(e.actions) == 0 && e.bar_trailing == nil do return
 
 	container := AK.View.alloc()->initWithFrame({})
 	x, height: NS.Float = 6, 0
+	// The page's bar_trailing first, at its natural size and centred vertically (nav_rebuild_leading's
+	// rules); the view belongs to the page's scope and only moves between containers.
+	if e.bar_trailing != nil {
+		view := (^AK.View)(e.bar_trailing)
+		view_set_translates_autoresizing_mask(view, false)
+		size := send(NS.Size, view, "fittingSize")
+		container->addSubview(view)
+		layout_anchor_equal_offset(anchor_leading(view), anchor_leading(container), x)
+		layout_anchor_equal(anchor_center_y(view), anchor_center_y(container))
+		layout_anchor_at_most(anchor_height(view), anchor_height(container), 0)
+		x += size.width + 6
+		height = max(height, size.height)
+	}
 	for h in e.actions {
 		action := intrinsics.objc_find_selector("nvAction:")
 		title := ns_string(h.action.title)

@@ -67,6 +67,7 @@ mock_backend := Backend{
 	nav_title_changed   = mock_nav_title_changed,
 	nav_actions_changed = mock_nav_actions_changed,
 	nav_leading_changed = mock_nav_leading_changed,
+	nav_trailing_changed = mock_nav_trailing_changed,
 	nav_menu_changed    = mock_nav_menu_changed,
 	list_init           = mock_list_init,
 	list_reload         = mock_list_reload,
@@ -344,6 +345,11 @@ mock_nav_menu_changed :: proc(e: ^Page_Handle) {
 mock_nav_leading_changed :: proc(e: ^Page_Handle) {
 	mock_require(e.root != nil, "_nav_leading_changed gets a shown page")
 	mock_log("nav_leading_changed %s %s", e.page.title, e.bar_leading == nil ? "none" : mock_view_name(e.bar_leading))
+}
+
+mock_nav_trailing_changed :: proc(e: ^Page_Handle) {
+	mock_require(e.root != nil, "_nav_trailing_changed gets a shown page")
+	mock_log("nav_trailing_changed %s %s", e.page.title, e.bar_trailing == nil ? "none" : mock_view_name(e.bar_trailing))
 }
 
 mock_folder_open :: proc(r: ^File_Request) {

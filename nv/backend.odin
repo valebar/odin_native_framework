@@ -27,6 +27,7 @@ package nv
 	nav_title_changed:   proc(e: ^Page_Handle),
 	nav_actions_changed: proc(e: ^Page_Handle),
 	nav_leading_changed: proc(e: ^Page_Handle),
+	nav_trailing_changed: proc(e: ^Page_Handle),
 	nav_menu_changed:    proc(e: ^Page_Handle), // nav_shows_menu changed (scaffold_set_drawer_hidden)
 
 	// Widgets: *_init makes h.root (and whatever else the handle holds) in the current scope
@@ -101,6 +102,7 @@ package nv
 	nav_title_changed   = _nav_title_changed,
 	nav_actions_changed = _nav_actions_changed,
 	nav_leading_changed = _nav_leading_changed,
+	nav_trailing_changed = _nav_trailing_changed,
 	nav_menu_changed    = _nav_menu_changed,
 	list_init           = _list_init,
 	list_reload         = _list_reload,
