@@ -13,6 +13,8 @@ import "core:strings"
 
 @(private)
 _canvas_init :: proc(h: ^Canvas_Handle) {
+	// GTK 3's Wayland GL canvas can't show what lies under it: an overlay (no input) draws with cairo.
+	if h.canvas.gpu && h.canvas.on_pointer == nil && h.canvas.on_scroll == nil && wl_gl_active() do h.canvas.gpu = false
 	if h.canvas.gpu {
 		gl_canvas_init(h)
 		return
@@ -38,6 +40,7 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 	hover:   [2]f64, // the pointer over the canvas (motion), while `hovering`
 	hovering: bool,
 	gestures: [3]^GtkEventController, // GTK 3's drag, zoom and rotate: the widget doesn't own them
+	direct:  bool,  // draws itself on the frame clock, outside GTK's paint (GTK 3's Wayland GL canvas)
 }
 
 @(private)
@@ -64,7 +67,7 @@ canvas_release_gestures :: proc(c: ^Linux_Canvas) {
 _canvas_redraw :: proc(h: ^Canvas_Handle) {
 	c := (^Linux_Canvas)(h.extra)
 	area := (^GtkWidget)(h.view)
-	if !c.drawing {
+	if !c.drawing && !c.direct {
 		gtk_widget_queue_draw(area)
 	} else if c.tick == 0 {
 		c.tick = gtk_widget_add_tick_callback(area, rawptr(canvas_tick), h, nil)
@@ -73,8 +76,15 @@ _canvas_redraw :: proc(h: ^Canvas_Handle) {
 
 @(private)
 canvas_tick :: proc "c" (area: ^GtkWidget, _: rawptr, user: gpointer) -> gboolean {
-	(^Linux_Canvas)((^Canvas_Handle)(user).extra).tick = 0
-	gtk_widget_queue_draw(area)
+	h := (^Canvas_Handle)(user)
+	c := (^Linux_Canvas)(h.extra)
+	c.tick = 0
+	if c.direct {
+		context = h.ctx
+		wl_gl_render(h)
+	} else {
+		gtk_widget_queue_draw(area)
+	}
 	return G_SOURCE_REMOVE
 }
 

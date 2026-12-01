@@ -100,6 +100,7 @@ Gl_Canvas :: struct {
 	ratio:      f32,
 	fb_h:       i32,
 	trace:      Gl_Trace,
+	wl:         ^Wl_Gl, // GTK 3 on Wayland: the subsurface it draws into (canvas_wl_gtk3_linux.odin), else nil
 }
 
 // stroke_trace's quads: a program of its own (a position and the distance from the line in pixels),
@@ -133,6 +134,7 @@ g_gl_font_list: [dynamic]^Font
 
 gl_canvas_init :: proc(h: ^Canvas_Handle) {
 	h.extra = scope_new_in(Gl_Canvas)
+	if wl_gl_init(h) do return
 	area := gtk_gl_area_new()
 	gx_show(area)
 	gtk_widget_set_hexpand(area, true)
@@ -168,6 +170,7 @@ gl_canvas_dispose :: proc(data: rawptr) {
 	c := (^Gl_Canvas)(h.extra)
 	if c.tick != 0 do gtk_widget_remove_tick_callback((^GtkWidget)(h.view), c.tick)
 	canvas_release_gestures(c)
+	wl_gl_dispose(h)
 	g_object_unref(h.view) // an area still realized unrealizes as it goes (gl_release)
 }
 
@@ -188,10 +191,7 @@ on_gl_realize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 	// Before the checks: GTK still emits render for an area realize gave up on without setting its
 	// error, and on_gl_render clears through these. The same entry points on both APIs; the ones
 	// GLES lacks stay nil and nanovg_gl calls none.
-	if !g_gl_loaded {
-		gl.load_up_to(3, 3, gl_proc_address_loader())
-		g_gl_loaded = true
-	}
+	gl_load()
 	// No STENCIL_STROKES: three passes per stroke (only a translucent stroke over itself differs);
 	// without them the AM62's PowerVR drew a recorder at 21 fps instead of 14.
 	flags := nvgl.CreateFlags{.ANTI_ALIAS}
@@ -214,6 +214,17 @@ on_gl_realize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 		gl_warn_once("nv: a GPU canvas needs an OpenGL 3.2 core context (the driver gave a legacy one); it stays empty")
 		return
 	}
+	gl_vg_make(c, flags)
+}
+
+gl_load :: proc() {
+	if g_gl_loaded do return
+	gl.load_up_to(3, 3, gl_proc_address_loader())
+	g_gl_loaded = true
+}
+
+// The canvas's nanovg context, in the current GL context.
+gl_vg_make :: proc(c: ^Gl_Canvas, flags: nvgl.CreateFlags) {
 	c.vg = nvgl.Create(flags)
 	if c.vg == nil {
 		gl_warn_once("nv: nanovg's shaders didn't build for a GPU canvas (the log is above); it stays empty")
@@ -250,7 +261,6 @@ gl_proc_address_loader :: proc() -> gl.Set_Proc_Address_Type {
 	return egl.gl_set_proc_address
 }
 
-@(private = "file")
 gl_warn_once :: proc(msg: string) {
 	if g_gl_warned do return
 	g_gl_warned = true
@@ -277,7 +287,6 @@ on_gl_unrealize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 	gl_release((^Gl_Canvas)(h.extra))
 }
 
-@(private = "file")
 gl_release :: proc(c: ^Gl_Canvas) {
 	if c.vg != nil {
 		for _, im in c.images do nvg.DeleteImage(c.vg, im.id)
@@ -303,16 +312,21 @@ gl_release :: proc(c: ^Gl_Canvas) {
 on_gl_render :: proc "c" (area: ^GtkWidget, _: rawptr, user: gpointer) -> gboolean {
 	h := (^Canvas_Handle)(user)
 	context = h.ctx
-	c := (^Gl_Canvas)(h.extra)
-	gl.ClearColor(0, 0, 0, 0)
-	gl.Clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
-	if c.vg == nil do return true
 	vp: [4]i32
 	gl.GetIntegerv(gl.VIEWPORT, &vp[0])
-	w, ht := gx_widget_width(area), gx_widget_height(area)
-	if w <= 0 || ht <= 0 do return true
-	nvg.BeginFrame(c.vg, f32(w), f32(ht), f32(vp[2]) / f32(w))
-	c.view, c.ratio, c.fb_h = {f32(w), f32(ht)}, f32(vp[2]) / f32(w), vp[3]
+	gl_frame(h, (^Gl_Canvas)(h.extra), gx_widget_width(area), gx_widget_height(area), vp[2], vp[3], {})
+	return true
+}
+
+// One frame of the canvas into the current framebuffer (fb_w × fb_h pixels for w × ht points),
+// cleared to `clear` first.
+gl_frame :: proc(h: ^Canvas_Handle, c: ^Gl_Canvas, w, ht, fb_w, fb_h: i32, clear: Color) {
+	gl.ClearColor(clear.r, clear.g, clear.b, clear.a)
+	gl.Clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
+	if c.vg == nil || w <= 0 || ht <= 0 do return
+	ratio := f32(fb_w) / f32(w)
+	nvg.BeginFrame(c.vg, f32(w), f32(ht), ratio)
+	c.view, c.ratio, c.fb_h = {f32(w), f32(ht)}, ratio, fb_h
 	c.trace.used = 0
 	c.drawing = true
 	c.gen += 1
@@ -324,7 +338,6 @@ on_gl_render :: proc "c" (area: ^GtkWidget, _: rawptr, user: gpointer) -> gboole
 		nvg.DeleteImage(c.vg, im.id)
 		delete_key(&c.images, key)
 	}
-	return true
 }
 
 // ---- the Painter on nanovg (canvas_linux.odin's _ops come here for a gpu canvas) ----
