@@ -133,6 +133,9 @@ foreign gtk3 {
 	gtk_icon_theme_append_search_path :: proc(theme: rawptr, path: cstring) ---
 	gtk_button_new_from_icon_name     :: proc(icon_name: cstring, size: i32) -> ^GtkWidget ---
 	gtk_image_new_from_icon_name      :: proc(icon_name: cstring, size: i32) -> ^GtkWidget ---
+	gtk_icon_theme_load_icon          :: proc(theme: rawptr, icon_name: cstring, size: i32, flags: u32, error: ^^GError) -> rawptr ---
+	gtk_style_context_get_state       :: proc(ctx: rawptr) -> u32 ---
+	gtk_style_context_get_color       :: proc(ctx: rawptr, state: u32, color: ^GdkRGBA3) ---
 	gtk_radio_button_new              :: proc(group: rawptr) -> ^GtkWidget ---
 	gtk_radio_button_new_from_widget  :: proc(group_member: ^GtkWidget) -> ^GtkWidget ---
 	gtk_toggle_button_set_mode        :: proc(button: ^GtkWidget, draw_indicator: gboolean) ---
@@ -226,6 +229,7 @@ foreign cairo3 {
 	cairo_destroy      :: proc(cr: ^cairo_t) ---
 	cairo_paint        :: proc(cr: ^cairo_t) ---
 	cairo_new_sub_path :: proc(cr: ^cairo_t) ---
+	cairo_curve_to     :: proc(cr: ^cairo_t, x1, y1, x2, y2, x3, y3: f64) ---
 }
 
 @(default_calling_convention="c")
@@ -249,8 +253,82 @@ gx_box_new :: proc "contextless" (o: GtkOrientation, spacing: i32) -> ^GtkWidget
 gx_label_new :: proc "contextless" (text: cstring) -> ^GtkWidget { return shown(gtk_label_new(text)) }
 gx_button_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_button_new()) }
 gx_button_new_with_label :: proc "contextless" (text: cstring) -> ^GtkWidget { return shown(gtk_button_new_with_label(text)) }
-gx_button_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget { return shown(gtk_button_new_from_icon_name(name, GTK_ICON_SIZE_BUTTON)) }
-gx_image_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget { return shown(gtk_image_new_from_icon_name(name, GTK_ICON_SIZE_BUTTON)) }
+gx_button_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget {
+	if d := icon_fallback_path(name); d != nil {
+		b := shown(gtk_button_new())
+		gx_add_css_class(b, "image-button")
+		gtk_container_add(b, icon_area_new(d))
+		return b
+	}
+	return shown(gtk_button_new_from_icon_name(name, GTK_ICON_SIZE_BUTTON))
+}
+gx_image_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget {
+	if d := icon_fallback_path(name); d != nil do return icon_area_new(d)
+	return shown(gtk_image_new_from_icon_name(name, GTK_ICON_SIZE_BUTTON))
+}
+gx_image_set_pixel_size :: proc "contextless" (img: ^GtkWidget, size: i32) {
+	if g_object_get_data(img, "nv-icon-path") != nil do gtk_widget_set_size_request(img, size, size)
+	else do gtk_image_set_pixel_size(img, size)
+}
+
+GdkRGBA3 :: struct { r, g, b, a: f64 }
+
+// Icons the theme can't load (a board without gdk-pixbuf's SVG loader: no symbolic icon loads)
+// are drawn from Material's path (svg_path.odin) in the widget's colour.
+@(private = "file") icon_back_path := MATERIAL_BACK_PATH
+
+@(private = "file")
+icon_fallback_path :: proc "contextless" (name: cstring) -> ^string {
+	d: ^string
+	if name == "go-previous-symbolic" {
+		d = &icon_back_path
+	} else {
+		for n, i in gtk_icon_names do if n != "" && n == name { d = &material_icon_paths[i]; break }
+	}
+	if d == nil || d^ == "" do return nil
+	err: ^GError
+	pb := gtk_icon_theme_load_icon(gtk_icon_theme_get_default(), name, 16, 0, &err)
+	if err != nil do g_error_free(err)
+	if pb == nil do return d
+	g_object_unref(pb)
+	return nil
+}
+
+@(private = "file")
+icon_area_new :: proc "contextless" (d: ^string) -> ^GtkWidget {
+	area := shown(gtk_drawing_area_new())
+	gtk_widget_set_size_request(area, 16, 16)
+	gtk_widget_set_halign(area, .Center)
+	gtk_widget_set_valign(area, .Center)
+	g_object_set_data(area, "nv-icon-path", d)
+	g_signal_connect(area, "draw", rawptr(on_icon_draw), d)
+	return area
+}
+
+@(private = "file")
+on_icon_draw :: proc "c" (area: ^GtkWidget, cr: ^cairo_t, user: gpointer) -> gboolean {
+	context = g_linux.ctx
+	style := gtk_widget_get_style_context(area)
+	c: GdkRGBA3
+	gtk_style_context_get_color(style, gtk_style_context_get_state(style), &c)
+	w, h := f64(gtk_widget_get_allocated_width(area)), f64(gtk_widget_get_allocated_height(area))
+	k := min(w, h) / 24
+	cairo_save(cr)
+	cairo_translate(cr, (w - 24 * k) / 2, (h - 24 * k) / 2)
+	cairo_scale(cr, k, k)
+	cairo_new_path(cr)
+	svg_path_replay((^string)(user)^, {
+		user = cr,
+		move_to = proc(u: rawptr, x, y: f32) { cairo_move_to((^cairo_t)(u), f64(x), f64(y)) },
+		line_to = proc(u: rawptr, x, y: f32) { cairo_line_to((^cairo_t)(u), f64(x), f64(y)) },
+		cubic_to = proc(u: rawptr, c1x, c1y, c2x, c2y, x, y: f32) { cairo_curve_to((^cairo_t)(u), f64(c1x), f64(c1y), f64(c2x), f64(c2y), f64(x), f64(y)) },
+		close = proc(u: rawptr) { cairo_close_path((^cairo_t)(u)) },
+	})
+	cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a)
+	cairo_fill(cr)
+	cairo_restore(cr)
+	return false
+}
 gx_entry_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_entry_new()) }
 gx_stack_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_stack_new()) }
 gx_overlay_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_overlay_new()) }

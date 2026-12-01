@@ -140,7 +140,7 @@ _fab_init :: proc(h: ^Fab_Handle) {
 @(private)
 fab_icon :: proc(name: cstring) -> ^GtkWidget {
 	img := gx_image_new_from_icon_name(name)
-	gtk_image_set_pixel_size(img, 24)
+	gx_image_set_pixel_size(img, 24)
 	return img
 }
 
@@ -164,7 +164,7 @@ _tabbar_init :: proc(h: ^Tabbar_Handle) {
 		box := gx_box_new(.Vertical, 2)
 		if icon := gtk_icon_names[t.icon]; icon != "" {
 			img := gx_image_new_from_icon_name(icon)
-			gtk_image_set_pixel_size(img, 20)
+			gx_image_set_pixel_size(img, 20)
 			gx_box_append(box, img)
 		}
 		gx_box_append(box, gx_label_new(strings.clone_to_cstring(t.title, context.temp_allocator)))
