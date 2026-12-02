@@ -8,6 +8,7 @@ package nv
 // rotateWithEvent:, one pinch through canvas_pinch_part), each passed on up the responder chain
 // without its callback.
 
+import "base:intrinsics"
 import NS "core:sys/darwin/Foundation"
 import AK "vendor:darwin/AppKit"
 
@@ -28,6 +29,11 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 	})
 	obj := objc_alloc_with_handle(cls, h)
 	view := objc_own(send(^AK.View, (^AK.View)(obj), "initWithFrame:", NS.Rect{{0, 0}, {400, 300}}))
+
+	// From the macOS 14 SDK a view no longer clips its drawing to its bounds by default.
+	if send(NS.BOOL, view, "respondsToSelector:", intrinsics.objc_find_selector("setClipsToBounds:")) {
+		send(nil, view, "setClipsToBounds:", NS.BOOL(true))
+	}
 
 	h.root = View(view)
 	h.view = view
