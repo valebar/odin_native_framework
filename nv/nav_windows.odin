@@ -212,7 +212,9 @@ _nav_release :: proc(e: ^Page_Handle) {
 // The bar shows the top page only; a lower page's changes are picked up when it is shown again.
 @(private)
 _nav_title_changed :: proc(e: ^Page_Handle) {
-	if e == g_nav[len(g_nav) - 1] do nav_set_title(e)
+	if e != g_nav[len(g_nav) - 1] do return
+	nav_set_title(e)
+	nav_layout(g_windows.root) // the label is as wide as its text
 }
 
 @(private)
@@ -290,11 +292,11 @@ nav_update_chrome :: proc(e: ^Page_Handle) {
 	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE)
 }
 
-// The window caption and the bar title.
+// The window caption (unless set_window_title fixed it) and the bar title.
 @(private)
 nav_set_title :: proc(e: ^Page_Handle) {
 	title := wstr(e.page.title)
-	win.SetWindowTextW(g_windows.parking, title)
+	if g_window_title == "" do win.SetWindowTextW(g_windows.parking, title)
 	win.SendMessageW(g_windows.nav_title, win.WM_SETFONT, win.WPARAM(uintptr(nav_title_font())), 0)
 	win.SetWindowTextW(g_windows.nav_title, title)
 }
@@ -377,6 +379,8 @@ nav_layout :: proc(host: win.HWND) {
 		win.ReleaseDC(g_windows.nav_title, dc)
 		start := clamp((rc.right - tw) / 2, x, max(right - tw, x))
 		win.MoveWindow(g_windows.nav_title, start, 0, max(min(tw + px(2), right - start), 0), bar, true)
+		// A Static repaints only what a resize exposed: an ellipsized narrower text stayed under it.
+		win.InvalidateRect(g_windows.nav_title, nil, true)
 	}
 	win.MoveWindow(win.HWND(g_nav[len(g_nav) - 1].root), 0, bar, rc.right, max(rc.bottom - bar, 0), true)
 	dialog_layout(rc)

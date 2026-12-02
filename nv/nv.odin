@@ -279,9 +279,21 @@ page_set_title :: proc(h: ^Page_Handle, title: string) {
 	if h.root != nil do g_backend.nav_title_changed(h) // nil while `build` runs: the _nav_push that follows shows it
 }
 
+// The main window's caption on Windows, kept whatever page shows (by default it follows the top
+// page's title). The other backends' title bars show the page's bar title and ignore it. Copied;
+// callable before `run`.
+set_window_title :: proc(title: string) {
+	delete(g_window_title)
+	g_window_title = strings.clone(title)
+	when ODIN_OS == .Windows do _set_window_title(title)
+}
+
+@(private) g_window_title: string
+
 // Replaces the page's actions. Frees the old ones, including the one whose `on_click` may be
-// making this call.
+// making this call. The same actions again change nothing: a rebuilt bar loses a click in progress.
 page_set_actions :: proc(h: ^Page_Handle, actions: []Action) {
+	if nav_actions_same(h, actions) do return
 	nav_actions_assign(h, actions)
 	if h.root != nil do g_backend.nav_actions_changed(h)
 }
@@ -430,6 +442,16 @@ nav_actions_assign :: proc(h: ^Page_Handle, actions: []Action) {
 		ah.ctx = context
 		append(&h.actions, ah)
 	}
+}
+
+@(private)
+nav_actions_same :: proc(h: ^Page_Handle, actions: []Action) -> bool {
+	if len(h.actions) != len(actions) do return false
+	for a, i in actions {
+		b := h.actions[i].action
+		if a.title != b.title || a.icon != b.icon || a.on_click != b.on_click || a.user != b.user do return false
+	}
+	return true
 }
 
 @(private)
@@ -798,6 +820,7 @@ Input :: struct {
 	style:       Text_Style, // over the theme's body style
 	keyboard:    Keyboard,
 	secure:      bool,       // a password field: the text is masked
+	plain:       bool,       // no frame, border, background or focus ring: the app draws the field around it
 }
 
 // The soft keyboard an Input asks for (iOS, Android, the web's inputmode); the desktops ignore it.
@@ -812,6 +835,8 @@ Input_Handle :: struct {
 	field:    rawptr, // NSTextField* / UITextField* / EditText / GtkEntry* / Edit HWND
 	delegate: rawptr, // delegate / target / listener object, where the platform needs one
 	silent:   bool,   // set during input_set_text, which never reports a change
+	fill:     Color,  // input_set_fill's
+	brush:    rawptr, // Windows: the fill's HBRUSH
 }
 
 input_create :: proc(i: Input) -> ^Input_Handle {
@@ -845,6 +870,14 @@ input_set_text :: proc(h: ^Input_Handle, text: string) {
 	h.silent = true
 	g_backend.input_set_text(h, text)
 	h.silent = false
+}
+
+// What a plain input lies on. Windows paints it behind the text, as an edit can't show the canvas
+// under it; the other backends' plain fields are transparent and ignore it. Alpha 0: the parent's.
+input_set_fill :: proc(h: ^Input_Handle, color: Color) {
+	if !scope_live(h.scope) || h.fill == color do return
+	h.fill = color
+	when ODIN_OS == .Windows do input_fill_changed(h)
 }
 
 // Gives the field the keyboard focus (and shows the soft keyboard on iOS / Android), selecting all

@@ -24,7 +24,7 @@ _run :: proc() {
 	timers_start()
 
 	style := win.WS_OVERLAPPEDWINDOW | win.WS_CLIPCHILDREN
-	wnd := win.CreateWindowExW(0, wstr(CLASS_WINDOW), wstr(g_nav[0].page.title), style,
+	wnd := win.CreateWindowExW(0, wstr(CLASS_WINDOW), wstr(g_window_title != "" ? g_window_title : g_nav[0].page.title), style,
 		win.CW_USEDEFAULT, win.CW_USEDEFAULT, win.CW_USEDEFAULT, win.CW_USEDEFAULT,
 		nil, nil, g_windows.hinstance, nil)
 	g_windows.parking = wnd
@@ -132,4 +132,11 @@ window_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 @(private)
 _quit :: proc() {
 	win.PostMessageW(g_windows.parking, win.WM_CLOSE, 0, 0)
+}
+
+@(private)
+_set_window_title :: proc(title: string) {
+	if g_windows.parking == nil do return
+	// An empty title gives the caption back to the top page's title.
+	win.SetWindowTextW(g_windows.parking, wstr(title != "" ? title : g_nav[len(g_nav) - 1].page.title))
 }

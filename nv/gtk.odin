@@ -240,6 +240,7 @@ foreign gtk {
 
 	gtk_entry_new                  :: proc() -> ^GtkWidget ---
 	gtk_entry_set_placeholder_text :: proc(entry: ^GtkWidget, text: cstring) ---
+	gtk_entry_set_has_frame        :: proc(entry: ^GtkWidget, setting: gboolean) ---
 	gtk_editable_select_region     :: proc(editable: ^GtkWidget, start_pos, end_pos: i32) ---
 	gtk_editable_set_position      :: proc(editable: ^GtkWidget, position: i32) ---
 	gtk_entry_grab_focus_without_selecting :: proc(entry: ^GtkWidget) --- // a gboolean in GTK 4: never read
