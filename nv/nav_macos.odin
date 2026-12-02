@@ -170,9 +170,12 @@ nav_rebuild_actions :: proc(e: ^Page_Handle) {
 		object_set_tag(button, NS.Integer(uintptr(h)))
 		send(nil, button, "sizeToFit")
 		size := send(NS.Rect, button, "frame").size
-		view_set_frame(button, {{x, 2}, size})
-		view_set_autoresizing(button, RESIZE_MIN_Y_MARGIN | RESIZE_MAX_Y_MARGIN)
+		// Centred by a constraint: the container starts at a zero frame, so autoresizing would
+		// give a taller title bar's extra height to the bottom margin alone.
+		view_set_translates_autoresizing_mask(button, false)
 		container->addSubview(button)
+		layout_anchor_equal_offset(anchor_leading(button), anchor_leading(container), x)
+		layout_anchor_equal(anchor_center_y(button), anchor_center_y(container))
 		x += size.width + 6
 		height = max(height, size.height)
 	}
