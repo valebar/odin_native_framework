@@ -51,7 +51,14 @@ _run :: proc() {
 		false,
 	)
 	g_macos.window = wnd
-	content := content_view_new({{0, 0}, {NS.Float(w), NS.Float(h)}})
+	// An empty toolbar: full screen hides a toolbar-less window's title bar, and its accessories
+	// with it, until the pointer reaches the top. Unified compact keeps the bar low.
+	toolbar := send(^NS.Object, send(^NS.Object, objc_class_object("NSToolbar"), "alloc"), "initWithIdentifier:", ns_string("nv"))
+	send(nil, wnd, "setToolbarStyle:", NS.Integer(4)) // NSWindowToolbarStyleUnifiedCompact
+	send(nil, wnd, "setToolbar:", toolbar)
+	toolbar->release()
+	send(nil, wnd, "setContentSize:", NS.Size{NS.Float(w), NS.Float(h)})
+	content :=content_view_new({{0, 0}, {NS.Float(w), NS.Float(h)}})
 	wnd->setContentView(content)
 	// NSWindowDidResizeNotification: zooms and full screen too.
 	center := send(^NS.Object, objc_class_object("NSNotificationCenter"), "defaultCenter")

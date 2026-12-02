@@ -6,7 +6,8 @@ package nv
 // (g_macos.content), the pages below the top hidden, and the page title is the window title. The
 // back button is a chevron NSButton in an NSTitlebarAccessoryViewController on the leading edge
 // of the title bar, next to the window buttons, hidden on the root page. The page's actions are
-// NSButtons in a second accessory on the trailing edge, rebuilt on every chrome update.
+// NSButtons in a second accessory on the trailing edge, rebuilt on every chrome update. The window
+// has an empty unified-compact toolbar so the title bar stays visible in full screen.
 
 import "base:intrinsics"
 import NS "core:sys/darwin/Foundation"
