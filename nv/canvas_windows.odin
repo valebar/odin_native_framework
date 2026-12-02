@@ -668,6 +668,54 @@ canvas_background :: proc(hwnd: win.HWND) -> D2D1_COLOR_F {
 	return {f32(c & 0xff) / 255, f32(c >> 8 & 0xff) / 255, f32(c >> 16 & 0xff) / 255, 1}
 }
 
+// Child windows aren't clipped to a rounded container: the canvas paints the corners of the
+// nearest coloured container around it that fall on it in the colour outside that container.
+@(private)
+canvas_round_corners :: proc(hwnd: win.HWND, h: ^Canvas_Handle) {
+	box: win.HWND
+	ch: ^Container_Handle
+	for q := win.GetParent(hwnd); q != nil; q = win.GetParent(q) {
+		if !class_is(q, CLASS_CONTAINER) do continue
+		ch = container_handle_of(q)
+		if ch != nil && ch.container.color.a > 0 {
+			box = q
+			break
+		}
+	}
+	if box == nil || ch.container.radius <= 0 do return
+	brc: win.RECT
+	win.GetClientRect(box, &brc)
+	m := container_px(ch).margin
+	pts := [2]win.POINT{{brc.left + m[0], brc.top + m[1]}, {brc.right - m[2], brc.bottom - m[3]}}
+	for &q in pts {
+		win.ClientToScreen(box, &q)
+		win.ScreenToClient(hwnd, &q)
+	}
+	x0, y0, x1, y1 := dp(pts[0].x), dp(pts[0].y), dp(pts[1].x), dp(pts[1].y)
+	r := min(ch.container.radius, (x1 - x0) / 2, (y1 - y0) / 2)
+	if r <= 0 do return
+	lb: win.LOGBRUSH
+	win.GetObjectW(win.HANDLE(background_brush_of(win.GetParent(box))), size_of(lb), &lb)
+	cr := u32(lb.lbColor)
+	outside := Color{f32(cr & 0xff) / 255, f32(cr >> 8 & 0xff) / 255, f32(cr >> 16 & 0xff) / 255, 1}
+	p := Painter{h = h, native = g_d2d.target}
+	N :: 12
+	// Each corner: the square's outer point, then the quarter circle inside it.
+	corners := [4][3]f64{{x0, y0, 180}, {x1, y0, 270}, {x1, y1, 0}, {x0, y1, 90}}
+	for k in corners {
+		sx: f64 = k[0] == x0 ? 1 : -1
+		sy: f64 = k[1] == y0 ? 1 : -1
+		cx, cy := k[0] + sx * r, k[1] + sy * r
+		poly: [N + 2][2]f64
+		poly[0] = {k[0], k[1]}
+		for i in 0 ..= N {
+			a := (k[2] + 90 * f64(i) / N) * math.PI / 180
+			poly[i + 1] = {cx + r * math.cos(a), cy + r * math.sin(a)}
+		}
+		_fill_polygon(&p, poly[:], outside)
+	}
+}
+
 @(private)
 canvas_paint :: proc(hwnd: win.HWND, h: ^Canvas_Handle) {
 	ps: win.PAINTSTRUCT
@@ -703,6 +751,7 @@ canvas_paint :: proc(hwnd: win.HWND, h: ^Canvas_Handle) {
 	g_d2d.paints += 1
 	c.painting = true
 	canvas_draw_notify(h, g_d2d.target, dp(rc.right), dp(rc.bottom))
+	canvas_round_corners(hwnd, h)
 	c.painting = false
 	hr := rt->EndDraw(nil, nil) // the pixels are in the back buffer once it returns
 	g_d2d.drawing = false

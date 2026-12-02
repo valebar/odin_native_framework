@@ -40,6 +40,7 @@ import "core:strings"
 // from the theme's named colors.
 @(private) NV_CSS :: `
 .nv-scrim  { background-color: rgba(0, 0, 0, 0.4); }
+entry.nv-plain { outline: none; border: none; box-shadow: none; background: none; }
 .nv-dialog { background-color: @theme_base_color; color: @theme_fg_color; border: 1px solid @borders;
              border-radius: 12px; padding: 16px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3); }
 .nv-dialog.nv-light { background-color: #ffffff; color: #000000; border-color: rgba(0, 0, 0, 0.15); }

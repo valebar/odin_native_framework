@@ -55,6 +55,8 @@ foreign user32 {
 @(default_calling_convention="system")
 foreign user32 {
 	MsgWaitForMultipleObjectsEx :: proc(count: win.DWORD, handles: ^win.HANDLE, ms: win.DWORD, wake_mask: win.DWORD, flags: win.DWORD) -> win.DWORD ---
+	HideCaret :: proc(hWnd: win.HWND) -> win.BOOL ---
+	ShowCaret :: proc(hWnd: win.HWND) -> win.BOOL ---
 }
 
 MWMO_INPUTAVAILABLE :: 0x0004

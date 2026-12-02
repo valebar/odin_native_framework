@@ -18,6 +18,11 @@ _input_init :: proc(h: ^Input_Handle) {
 	if h.input.placeholder != "" do js_attr(field, "placeholder", h.input.placeholder)
 	js_set_value(field, h.input.text)
 	web_style_text(field, h.input.style)
+	if h.input.plain {
+		js_style(field, "border", "none")
+		js_style(field, "background", "transparent")
+		js_style(field, "outline", "none")
+	}
 	js_listen(field, .Input_Change, h, 0)
 	js_listen(field, .Input_Submit, h, 0)
 	h.root = web_view(field)

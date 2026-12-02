@@ -24,7 +24,7 @@ import NS "core:sys/darwin/Foundation"
 @(private)
 _input_init :: proc(h: ^Input_Handle) {
 	field := objc_own(ui_text_field_new())
-	ui_text_field_set_border_style(field, UI_TEXT_BORDER_STYLE_ROUNDED_RECT)
+	ui_text_field_set_border_style(field, h.input.plain ? UI_TEXT_BORDER_STYLE_NONE : UI_TEXT_BORDER_STYLE_ROUNDED_RECT)
 	ui_text_field_set_return_key_type(field, UI_RETURN_KEY_DONE)
 	ui_text_field_set_text(field, ns_string(h.input.text))
 	if h.input.placeholder != "" do ui_text_field_set_placeholder(field, ns_string(h.input.placeholder))

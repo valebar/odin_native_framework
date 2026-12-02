@@ -47,6 +47,7 @@ _input_init :: proc(h: ^Input_Handle) {
 	if h.input.placeholder != "" do text_view_set_hint(env, et, h.input.placeholder)
 	android_style_text(env, et, h.input.style)
 	android_tint_accent(env, et)
+	if h.input.plain do view_set_background(env, et, nil) // no underline (nor its padding)
 
 	listener := nv_input_listener_new(env, i64(uintptr(h)))
 	text_view_add_text_changed_listener(env, et, listener)

@@ -9,7 +9,9 @@ package nv
 when NV_GTK == 4 {
 
 // What GTK 4 needs on top of NV_CSS (app_linux.odin): nothing.
-NV_CSS_GTK :: ""
+NV_CSS_GTK :: `
+entry.nv-plain:focus-within { outline: none; border: none; box-shadow: none; background: none; }
+`
 
 linux_watch_window_size :: proc(wnd: ^GtkWidget) {
 	g_signal_connect(wnd, "notify::default-width", rawptr(on_window_default_size), nil)

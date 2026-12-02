@@ -16,6 +16,7 @@ NV_CSS_GTK :: `
 .nv-tabbar button:checked, .nv-tabbar button:hover { background-image: none; box-shadow: none; border-color: transparent; }
 button.nv-fab, button.nv-fab:hover, button.nv-fab:active { border: none; -gtk-outline-radius: 28px; }
 .nv-dialog { margin-top: 24px; margin-bottom: 24px; }
+entry.nv-plain:focus { outline: none; border: none; box-shadow: none; background: none; }
 `
 
 linux_watch_window_size :: proc(wnd: ^GtkWidget) {
