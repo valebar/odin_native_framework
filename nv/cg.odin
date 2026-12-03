@@ -13,6 +13,7 @@ import "base:runtime"
 import "core:hash"
 import "core:math"
 import "core:mem"
+import "core:strings"
 import NS "core:sys/darwin/Foundation"
 
 IS_IOS :: ODIN_PLATFORM_SUBTARGET_IOS
@@ -25,6 +26,7 @@ CG_LINE_CAP_BUTT  :: i32(0)
 CG_LINE_CAP_ROUND :: i32(1)
 CG_LINE_JOIN_MITER :: i32(0)
 CG_LINE_JOIN_ROUND :: i32(1)
+CG_LINE_JOIN_BEVEL :: i32(2)
 
 @(default_calling_convention="c")
 foreign cg {
@@ -65,13 +67,18 @@ foreign cg {
 	CGDataProviderRelease          :: proc(provider: CGDataProviderRef) ---
 	CGFontCreateWithDataProvider   :: proc(provider: CGDataProviderRef) -> CGFontRef ---
 	CGFontRelease                  :: proc(font: CGFontRef) ---
+	CGContextSetTextMatrix         :: proc(c: CGContextRef, t: CGAffineTransform) ---
+	CGContextSetTextPosition       :: proc(c: CGContextRef, x, y: NS.Float) ---
 }
+
+CGAffineTransform :: struct { a, b, c, d, tx, ty: NS.Float }
 
 CGImageRef        :: distinct rawptr
 CGImageSourceRef  :: distinct rawptr
 CGDataProviderRef :: distinct rawptr
 CGFontRef         :: distinct rawptr
 CTFontRef         :: distinct rawptr
+CTLineRef         :: distinct rawptr
 CGColorSpaceRef   :: distinct rawptr
 
 #assert(size_of(NS.Point) == size_of([2]f64) && NS.Float == f64)
@@ -95,6 +102,9 @@ foreign imageio {
 @(default_calling_convention="c")
 foreign coretext {
 	CTFontCreateWithGraphicsFont :: proc(font: CGFontRef, size: NS.Float, mtx: rawptr, attributes: rawptr) -> CTFontRef ---
+	CTLineCreateWithAttributedString :: proc(s: rawptr) -> CTLineRef --- // CFAttributedStringRef: toll-free bridged
+	CTLineGetTypographicBounds :: proc(line: CTLineRef, ascent, descent, leading: ^NS.Float) -> f64 ---
+	CTLineDraw :: proc(line: CTLineRef, c: CGContextRef) ---
 }
 
 @(default_calling_convention="c")
@@ -386,6 +396,41 @@ _stroke_arc :: proc(p: ^Painter, cx, cy, radius, start, sweep: f64, color: Color
 	touch:         ^NS.Object,           // iOS: the touch on_pointer follows (a pinch's second is the recognizer's)
 	hidden_held:   bool,                 // iOS: a redraw held while the canvas is in a hidden subtree (canvas_wake_hidden)
 	sizes:         [MEASURE_SLOTS]Apple_Measure, // _measure_text's answers, by the text's hash
+	lines:         [LINE_SLOTS]Apple_Line,       // _draw_text's laid-out lines, by the same hash
+	heights:       [16]Apple_Height,             // apple_line_height's, by font
+	n_heights, next_height: int,
+}
+
+@(private) Apple_Height :: struct {
+	key: Apple_Text_Key,
+	h:   f64,
+}
+
+// A drawn text's CTLine, kept across frames: laying the text out was most of a draw's cost.
+@(private) LINE_SLOTS :: 256
+@(private) Apple_Line :: struct {
+	key:    Apple_Text_Key,
+	line:   CTLineRef, // retained; nil = empty slot
+	ascent: f64,
+	width:  f64,
+}
+
+@(private) Apple_Text_Key :: struct {
+	hash:   u64, // of the text and the style's font fields
+	len:    int,
+	size:   f64,
+	font:   u64, // Font.id, 0 = none
+	weight: Weight,
+	italic: bool,
+}
+
+@(private)
+apple_text_key :: proc(text: string, style: Text_Style) -> Apple_Text_Key {
+	sz := style.size
+	fid := style.font.id if style.font != nil else 0
+	k := hash.fnv64a(transmute([]u8)text)
+	k = hash.fnv64a(mem.ptr_to_bytes(&sz), k) ~ fid ~ (u64(style.weight) << 56) ~ (u64(style.italic) << 63)
+	return {max(k, 1), len(text), style.size, fid, style.weight, style.italic}
 }
 
 // sizeWithAttributes: lays the text out each call; a canvas re-measures the same labels every frame.
@@ -394,7 +439,7 @@ _stroke_arc :: proc(p: ^Painter, cx, cy, radius, start, sweep: f64, color: Color
 	hash:   u64, // of the text, its length and the style's font fields (0 = empty slot)
 	len:    int,
 	size:   f64,
-	font:   ^Font,
+	font:   u64, // Font.id, 0 = none
 	weight: Weight,
 	italic: bool,
 	w, h:   f64,
@@ -420,6 +465,7 @@ apple_canvas_dispose :: proc(data: rawptr) {
 	c := (^Apple_Canvas)(data)
 	if c.attrs != nil do send(nil, c.attrs, "autorelease")
 	if c.pending != nil do c.pending.h = nil // the hop lands on nothing
+	for &l in c.lines do if l.line != nil do CFRelease(rawptr(l.line))
 	if c.link != nil do send(nil, c.link, "invalidate") // leaves the run loop and lets go of the view
 }
 
@@ -474,12 +520,45 @@ apple_canvas_redraw_main :: proc "c" (data: rawptr) {
 	_canvas_redraw(h) // not drawing now, so setNeedsDisplay sticks
 }
 
-// NSString drawAtPoint:withAttributes: draws into the current context, which is the canvas's
-// during drawRect:. "NSFont" / "NSColor" are the values of NSFontAttributeName /
-// NSForegroundColorAttributeName in both AppKit and UIKit.
+// A cached CTLine drawn at (x, y) as the line box's top left, as drawAtPoint:withAttributes: would.
 @(private)
 _draw_text :: proc(p: ^Painter, text: string, x, y: f64, style: Text_Style) {
-	send(nil, ns_string(text), "drawAtPoint:withAttributes:", NS.Point{NS.Float(x), NS.Float(y)}, apple_text_attrs(p, style))
+	if strings.contains_rune(text, '\n') { // a CTLine is one line
+		send(nil, ns_string(text), "drawAtPoint:withAttributes:", NS.Point{NS.Float(x), NS.Float(y)}, apple_text_attrs(p, style))
+		return
+	}
+	l := apple_line(p, text, style)
+	if l == nil do return
+	ctx := CGContextRef(p.native)
+	col := style.color
+	CGContextSetRGBFillColor(ctx, NS.Float(col.r), NS.Float(col.g), NS.Float(col.b), NS.Float(col.a))
+	CGContextSetTextMatrix(ctx, {1, 0, 0, -1, 0, 0}) // the view is flipped; not gstate, so set per draw
+	CGContextSetTextPosition(ctx, NS.Float(x), NS.Float(y + l.ascent))
+	CTLineDraw(l.line, ctx)
+}
+
+// The canvas's cached line for `text` in `style`'s font; its colour comes from the context.
+@(private)
+apple_line :: proc(p: ^Painter, text: string, style: Text_Style) -> ^Apple_Line {
+	c := (^Apple_Canvas)(p.h.extra)
+	k := apple_text_key(text, style)
+	e := &c.lines[k.hash % LINE_SLOTS]
+	if e.line != nil && e.key == k do return e
+	keys := [2]^NS.Object{NS.AT("NSFont"), NS.AT("CTForegroundColorFromContext")}
+	values := [2]^NS.Object{apple_font(style, style.size, false), send(^NS.Object, objc_class_object("NSNumber"), "numberWithBool:", NS.BOOL(true))}
+	attrs := NS.Dictionary.dictionaryWithObjects((^NS.id)(&values[0]), (^^NS.Copying)(&keys[0]), 2)
+	ns := ns_string(text)
+	if ns == nil do return nil // not UTF-8: initWithString: would throw
+	str := send(^NS.Object, objc_class_object("NSAttributedString"), "alloc")
+	str = send(^NS.Object, str, "initWithString:attributes:", ns, attrs)
+	line := CTLineCreateWithAttributedString(str)
+	send(nil, str, "release")
+	if line == nil do return nil
+	if e.line != nil do CFRelease(rawptr(e.line))
+	asc: NS.Float
+	w := CTLineGetTypographicBounds(line, &asc, nil, nil)
+	e^ = {k, line, f64(asc), w}
+	return e
 }
 
 // The same, in a turned CTM (gstate, like the clips).
@@ -497,17 +576,42 @@ _draw_text_rotated :: proc(p: ^Painter, text: string, x, y, angle: f64, style: T
 @(private)
 _measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width, height: f64) {
 	c := (^Apple_Canvas)(p.h.extra)
-	k := hash.fnv64a(transmute([]u8)text)
-	sz := style.size
-	k = hash.fnv64a(mem.ptr_to_bytes(&sz), k) ~ u64(uintptr(style.font)) ~ (u64(style.weight) << 56) ~ (u64(style.italic) << 63)
-	k = max(k, 1)
+	tk := apple_text_key(text, style)
+	k := tk.hash
 	e := &c.sizes[k % MEASURE_SLOTS]
-	if e.hash == k && e.len == len(text) && e.size == style.size && e.font == style.font && e.weight == style.weight && e.italic == style.italic {
+	if e.hash == k && e.len == tk.len && e.size == tk.size && e.font == tk.font && e.weight == tk.weight && e.italic == tk.italic {
 		return e.w, e.h
 	}
-	size := send(NS.Size, ns_string(text), "sizeWithAttributes:", apple_text_attrs(p, style))
-	e^ = {k, len(text), style.size, style.font, style.weight, style.italic, f64(size.width), f64(size.height)}
+	// The width from the line _draw_text then reuses; the height is the font's line height.
+	w, h: f64
+	l: ^Apple_Line
+	if text != "" && !strings.contains_rune(text, '\n') do l = apple_line(p, text, style)
+	if l != nil {
+		w, h = l.width, apple_line_height(p, style)
+	} else {
+		size := send(NS.Size, ns_string(text), "sizeWithAttributes:", apple_text_attrs(p, style))
+		w, h = f64(size.width), f64(size.height)
+	}
+	e^ = {k, tk.len, tk.size, tk.font, tk.weight, tk.italic, w, h}
 	return e.w, e.h
+}
+
+// sizeWithAttributes:'s height for the style's font (the same for any one-line text), per canvas.
+@(private)
+apple_line_height :: proc(p: ^Painter, style: Text_Style) -> f64 {
+	c := (^Apple_Canvas)(p.h.extra)
+	k := apple_text_key("", style)
+	for e in c.heights[:c.n_heights] do if e.key == k do return e.h
+	h := f64(send(NS.Size, ns_string("A"), "sizeWithAttributes:", apple_text_attrs(p, style)).height)
+	e := Apple_Height{k, h}
+	if c.n_heights < len(c.heights) {
+		c.heights[c.n_heights] = e
+		c.n_heights += 1
+	} else {
+		c.heights[c.next_height] = e
+		c.next_height = (c.next_height + 1) % len(c.heights)
+	}
+	return h
 }
 
 // The canvas's attribute dictionary for `style`, kept while the style repeats.
@@ -587,9 +691,20 @@ font_line_height :: proc "contextless" (f: ^NS.Object) -> NS.Float {
 // One path: butt ends, round joins; the join goes back to miter (the default) for stroke_rect.
 @(private)
 _stroke_polyline :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64) {
+	cg_stroke_path(p, points, color, width, CG_LINE_JOIN_ROUND)
+}
+
+// stroke_trace's: bevel joins, which CoreAnimation strokes far cheaper than round ones on dense data.
+@(private)
+_stroke_trace_cg :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64) {
+	cg_stroke_path(p, points, color, width, CG_LINE_JOIN_BEVEL)
+}
+
+@(private)
+cg_stroke_path :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64, join: i32) {
 	ctx := cg_stroke(p, color, width)
 	CGContextSetLineCap(ctx, CG_LINE_CAP_BUTT)
-	CGContextSetLineJoin(ctx, CG_LINE_JOIN_ROUND)
+	CGContextSetLineJoin(ctx, join)
 	CGContextBeginPath(ctx)
 	CGContextAddLines(ctx, raw_data(points), uint(len(points)))
 	CGContextStrokePath(ctx)

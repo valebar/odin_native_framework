@@ -268,6 +268,36 @@ post_main :: proc(fn: proc(user: rawptr), user: rawptr) {
 	g_backend.post_timer(t)
 }
 
+// post_main after `ms`, on the backend's main-thread timer (no thread of the caller's). Callable
+// from any thread after `run`.
+post_after :: proc(ms: int, fn: proc(user: rawptr), user: rawptr) {
+	assert(g_main_ctx.allocator.procedure != nil, "nv.post_after before nv.run")
+	t := new(Timer, nv_heap())
+	t^ = {fn = fn, user = user, ctx = g_main_ctx}
+	when ODIN_OS == .Windows || ODIN_PLATFORM_SUBTARGET == .Android {
+		// SetTimer and the JNI timer want the main thread: started from there.
+		d := new(Post_After, nv_heap())
+		d^ = {ms, t}
+		hop := new(Timer, nv_heap())
+		hop^ = {fn = post_after_start, user = d, ctx = g_main_ctx}
+		g_backend.post_timer(hop)
+	} else {
+		g_backend.post_delayed(ms, t)
+	}
+}
+
+@(private) Post_After :: struct {
+	ms: int,
+	t:  ^Timer,
+}
+
+@(private)
+post_after_start :: proc(user: rawptr) {
+	d := (^Post_After)(user)
+	g_backend.post_delayed(d.ms, d.t)
+	free(d, nv_heap())
+}
+
 // The context `run` was called with, on the main thread; post_main's callbacks run with it.
 @(private) g_main_ctx: runtime.Context
 
@@ -1230,10 +1260,17 @@ draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
 }
 
 // A data trace (a recorder's line): stroke_polyline, except on the Linux GPU canvas, which draws
-// its segments as antialiased quads with square ends and no joins: far cheaper there for dense data.
+// its segments as antialiased quads with square ends and no joins, and on Apple, whose joins are
+// bevelled: both far cheaper for dense data.
 stroke_trace :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64 = 1) {
 	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		if len(points) >= 2 && g_draw_mock == nil && _stroke_trace_gpu(p, points, color, width) do return
+	}
+	when ODIN_OS == .Darwin {
+		if len(points) >= 2 && g_draw_mock == nil {
+			_stroke_trace_cg(p, points, color, width)
+			return
+		}
 	}
 	stroke_polyline(p, points, color, width)
 }
@@ -1568,7 +1605,10 @@ Font :: struct {
 	weight: int,    // the face's weight, 100..900 (400 regular, 700 bold), from its OS/2 table
 	italic: bool,
 	refs:   int,
+	id:     u64, // never reused, unlike the address: caches key on it
 }
+
+@(private) g_font_id: u64
 
 // Loads a TrueType / OpenType font from its bytes; nil if they are not one. `data` is not kept.
 font_from_bytes :: proc(data: []u8) -> ^Font {
@@ -1579,6 +1619,8 @@ font_from_bytes :: proc(data: []u8) -> ^Font {
 	f.weight = weight
 	f.italic = italic
 	f.refs = 1
+	g_font_id += 1
+	f.id = g_font_id
 	if !g_backend.font_load(f, data) {
 		delete(f.family)
 		free(f)
