@@ -139,6 +139,9 @@ keyboard_frame_changed :: proc "c" (self: NS.id, _: NS.SEL, note: ^NS.Object) {
 	insets := send(UI_Edge_Insets, g_app.nav, "additionalSafeAreaInsets")
 	system := send(UI_Edge_Insets, view, "safeAreaInsets").bottom - insets.bottom
 	insets.bottom = max(0, bounds.origin.y + bounds.size.height - frame.origin.y - system)
+	// A floating or split iPad keyboard ends above the bottom: it covers no strip there.
+	if frame.origin.y + frame.size.height < bounds.origin.y + bounds.size.height - 1 do insets.bottom = 0
+	keyboard_notify(f64(insets.bottom))
 	send(nil, g_app.nav, "setAdditionalSafeAreaInsets:", insets)
 }
 

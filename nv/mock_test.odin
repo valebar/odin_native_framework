@@ -140,6 +140,7 @@ mock_begin :: proc(t: ^testing.T) {
 	g_progress, g_scaffolds = nil, nil
 	g_file_request = nil
 	g_theme, g_dark, g_theme_live = {}, false, false
+	g_keyboard_inset = 0
 	g_backend = mock_backend
 	g_draw_mock = mock_log
 	mock = {t = t, nav_pop_ok = true, decode_ok = true, font_ok = true}

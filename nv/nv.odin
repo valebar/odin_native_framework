@@ -1550,6 +1550,20 @@ window_size_notify :: proc(width, height: f64) {
 	g_window.handler(g_window.user, width, height)
 }
 
+// Points the soft keyboard covers at the pages' bottom (0 while hidden); the pages end above it,
+// so their layout runs again on a change. iOS; 0 elsewhere.
+keyboard_inset :: proc() -> f64 {
+	return g_keyboard_inset
+}
+
+@(private) g_keyboard_inset: f64
+
+// The backends' keyboard point; call it before the layout the change starts.
+@(private)
+keyboard_notify :: proc "contextless" (inset: f64) {
+	g_keyboard_inset = inset
+}
+
 // Where the app stands with the system, after Flutter's AppLifecycleState (its `hidden` is the step
 // into Paused or out of it, so it has no state of its own).
 App_State :: enum {
