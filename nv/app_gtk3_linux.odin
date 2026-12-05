@@ -5,8 +5,8 @@ package nv
 // GTK 3's window. A titlebar can't be replaced once the window is realized, and GTK 3 has no
 // fullscreened property, so the titlebar is a holder box installed once with the header bar
 // inside; window-state-event moves the header into the content while the window is fullscreen
-// (GTK hides a fullscreen window's titlebar) and back after. GTK 3 doesn't keep the default size
-// at the window's size, so the size comes from the window's size-allocate.
+// (GTK hides a fullscreen window's titlebar) and back after; a kiosk keeps it there. GTK 3 doesn't
+// keep the default size at the window's size, so the size comes from the window's size-allocate.
 
 when NV_GTK == 3 {
 
@@ -42,21 +42,20 @@ linux_titlebar_install :: proc(wnd: ^GtkWidget) {
 on_window_state :: proc "c" (wnd: ^GtkWidget, ev: ^GdkEventWindowState, _: gpointer) -> gboolean {
 	context = g_linux.ctx
 	if ev.changed_mask & GDK_WINDOW_STATE_FULLSCREEN == 0 do return false
-	full := ev.new_window_state & GDK_WINDOW_STATE_FULLSCREEN != 0
-	if full == g_linux.header_in_content do return false
-	header := g_linux.header
-	g_object_ref(header) // across the move: each parent drops its reference as it lets go
-	if full {
+	linux_header_update(ev.new_window_state & GDK_WINDOW_STATE_FULLSCREEN != 0)
+	return false
+}
+
+// The header into the content or back into the titlebar's holder (linux_header_update).
+gx_header_move :: proc(header: ^GtkWidget, in_content: bool) {
+	if in_content {
 		gtk_container_remove(g_linux.titlebar, header)
 		gx_box_prepend(g_linux.content, header)
 	} else {
 		gtk_container_remove(g_linux.content, header)
 		gtk_container_add(g_linux.titlebar, header)
 	}
-	gtk_header_bar_set_show_close_button(header, gboolean(!full)) // a kiosk can't be closed from the bar
-	g_object_unref(header)
-	g_linux.header_in_content = full
-	return false
+	gtk_header_bar_set_show_close_button(header, gboolean(!in_content))
 }
 
 } // when NV_GTK == 3

@@ -142,6 +142,9 @@ foreign gtk3 {
 	gtk_event_box_new                 :: proc() -> ^GtkWidget ---
 
 	gtk_gesture_multi_press_new :: proc(widget: ^GtkWidget) -> ^GtkEventController ---
+	gtk_gesture_single_get_current_sequence :: proc(gesture: ^GtkEventController) -> rawptr ---
+	gtk_gesture_get_last_event  :: proc(gesture: ^GtkEventController, sequence: rawptr) -> rawptr ---
+	gtk_get_event_widget        :: proc(event: rawptr) -> ^GtkWidget ---
 	gtk_gesture_drag_new        :: proc(widget: ^GtkWidget) -> ^GtkEventController ---
 	gtk_gesture_zoom_new        :: proc(widget: ^GtkWidget) -> ^GtkEventController ---
 	gtk_gesture_rotate_new      :: proc(widget: ^GtkWidget) -> ^GtkEventController ---
@@ -431,11 +434,19 @@ gx_measure :: proc "contextless" (w: ^GtkWidget, o: GtkOrientation, for_size: i3
 	return
 }
 
-// The gesture is the widget's object data, released with it.
-gx_on_press :: proc "contextless" (w: ^GtkWidget, handler: rawptr, data: gpointer) {
+// The gesture is the widget's object data, released with it. A capture one sees a press on any
+// descendant before its target does; the press goes on.
+gx_on_press :: proc "contextless" (w: ^GtkWidget, handler: rawptr, data: gpointer, capture := false) {
 	press := gtk_gesture_multi_press_new(w)
+	if capture do gtk_event_controller_set_propagation_phase(press, .Capture)
 	g_signal_connect(press, "pressed", handler, data)
-	g_object_set_data_full(w, "nv-press", press, rawptr(g_object_unref))
+	g_object_set_data_full(w, capture ? "nv-press-capture" : "nv-press", press, rawptr(g_object_unref))
+}
+
+// The widget a capture press went to: its GdkWindow's (an entry has its own).
+gx_press_target :: proc "contextless" (gesture: ^GtkEventController, _, _: f64) -> ^GtkWidget {
+	ev := gtk_gesture_get_last_event(gesture, gtk_gesture_single_get_current_sequence(gesture))
+	return ev != nil ? gtk_get_event_widget(ev) : nil
 }
 
 // GTK 3 has no can-target: the widget is marked, and an overlay that gets it as a child lets the

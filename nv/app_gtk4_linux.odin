@@ -3,7 +3,7 @@
 package nv
 
 // GTK 4's window: the header bar is the titlebar, moved into the content while the window is
-// fullscreen (notify::fullscreened), and GTK 4 keeps the default size at the window's size as it
+// fullscreen (notify::fullscreened) or a kiosk, and GTK 4 keeps the default size at the window's size as it
 // is resized, which is what window_size_notify reports.
 
 when NV_GTK == 4 {
@@ -30,25 +30,23 @@ linux_titlebar_install :: proc(wnd: ^GtkWidget) {
 	g_signal_connect(wnd, "notify::fullscreened", rawptr(on_fullscreened), nil)
 }
 
-// The header bar moves into the content while the window is fullscreen and back after. The
-// titlebar is never unset: gtk_window_set_titlebar(NULL) unmaps and maps the window again, so an
-// empty box stands in (hidden like any fullscreen titlebar). A kiosk can't be closed from the bar.
 on_fullscreened :: proc "c" (wnd: ^GtkWidget, _: rawptr, _: gpointer) {
 	context = g_linux.ctx
-	full := bool(gtk_window_is_fullscreen(wnd))
-	if full == g_linux.header_in_content do return
-	header := g_linux.header
-	g_object_ref(header) // across the move: each parent drops its reference as it lets go
-	if full {
-		gtk_window_set_titlebar(wnd, gtk_box_new(.Horizontal, 0))
+	linux_header_update(bool(gtk_window_is_fullscreen(wnd)))
+}
+
+// The header into the content or back into the titlebar (linux_header_update). The titlebar is
+// never unset: gtk_window_set_titlebar(NULL) unmaps and maps the window again, so an empty box
+// stands in (hidden like any fullscreen titlebar).
+gx_header_move :: proc(header: ^GtkWidget, in_content: bool) {
+	if in_content {
+		gtk_window_set_titlebar(g_linux.window, gtk_box_new(.Horizontal, 0))
 		gtk_box_prepend(g_linux.content, header)
 	} else {
 		gtk_box_remove(g_linux.content, header)
-		gtk_window_set_titlebar(wnd, header)
+		gtk_window_set_titlebar(g_linux.window, header)
 	}
-	gtk_header_bar_set_show_title_buttons(header, gboolean(!full))
-	g_object_unref(header)
-	g_linux.header_in_content = full
+	gtk_header_bar_set_show_title_buttons(header, gboolean(!in_content))
 }
 
 } // when NV_GTK == 4

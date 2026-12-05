@@ -141,6 +141,7 @@ mock_begin :: proc(t: ^testing.T) {
 	g_file_request = nil
 	g_theme, g_dark, g_theme_live = {}, false, false
 	g_keyboard_inset = 0
+	g_window = {}
 	g_backend = mock_backend
 	g_draw_mock = mock_log
 	mock = {t = t, nav_pop_ok = true, decode_ok = true, font_ok = true}
@@ -190,7 +191,8 @@ mock_end :: proc(t: ^testing.T, loc := #caller_location) {
 	delete(g_dialogs)
 	delete(g_dialogs_pending)
 	delete(g_scopes_retired)
-	g_nav, g_nav_pending, g_dialogs, g_dialogs_pending, g_scopes_retired = {}, {}, {}, {}, {}
+	delete(g_app_id)
+	g_nav, g_nav_pending, g_dialogs, g_dialogs_pending, g_scopes_retired, g_app_id = {}, {}, {}, {}, {}, ""
 	testing.expectf(t, g_progress == nil, "a progress outlived its scope", loc = loc)
 	testing.expectf(t, g_scaffolds == nil, "a scaffold outlived its scope", loc = loc)
 	testing.expectf(t, mock.views == 0, "%d views outlived their page or dialog", mock.views, loc = loc)

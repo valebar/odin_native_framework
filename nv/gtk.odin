@@ -120,10 +120,12 @@ GtkStackTransitionType :: enum i32 {
 	Slide_Left_Right = 6, Slide_Up_Down = 7,
 }
 GtkAlign       :: enum i32 { Fill = 0, Start = 1, End = 2, Center = 3 }
+GtkPropagationPhase :: enum i32 { None = 0, Capture = 1, Bubble = 2, Target = 3 }
 GtkOverflow    :: enum i32 { Visible = 0, Hidden = 1 }
 PangoEllipsizeMode :: enum i32 { None = 0, Start = 1, Middle = 2, End = 3 }
 
 G_APPLICATION_DEFAULT_FLAGS :: i32(0)
+G_APPLICATION_NON_UNIQUE    :: i32(1 << 5)
 G_SOURCE_REMOVE             :: gboolean(false)
 GTK_INVALID_LIST_POSITION   :: guint(0xffffffff)
 GTK_STYLE_PROVIDER_PRIORITY_APPLICATION :: guint(600)
@@ -152,6 +154,7 @@ foreign glib {
 	g_bytes_unref  :: proc(bytes: ^GBytes) ---
 	g_error_free   :: proc(error: ^GError) ---
 	g_free         :: proc(mem: rawptr) ---
+	g_set_prgname  :: proc(prgname: cstring) ---
 }
 
 @(default_calling_convention="c")
@@ -160,6 +163,7 @@ foreign gio {
 	g_list_model_items_changed :: proc(list: gpointer, position, removed, added: guint) ---
 	g_application_run          :: proc(application: gpointer, argc: i32, argv: [^]cstring) -> i32 ---
 	g_application_quit         :: proc(application: gpointer) ---
+	g_application_id_is_valid  :: proc(application_id: cstring) -> gboolean ---
 	g_settings_schema_source_get_default :: proc() -> gpointer ---
 	g_settings_schema_source_lookup      :: proc(source: gpointer, schema_id: cstring, recursive: gboolean) -> gpointer ---
 	g_settings_schema_has_key            :: proc(schema: gpointer, name: cstring) -> gboolean ---
@@ -179,6 +183,8 @@ foreign gtk {
 	gtk_window_get_default_size :: proc(window: ^GtkWidget, width, height: ^i32) ---
 	gtk_window_set_titlebar     :: proc(window: ^GtkWidget, titlebar: ^GtkWidget) ---
 	gtk_window_fullscreen       :: proc(window: ^GtkWidget) ---
+	gtk_window_maximize         :: proc(window: ^GtkWidget) ---
+	gtk_window_set_decorated    :: proc(window: ^GtkWidget, setting: gboolean) ---
 	gtk_window_present          :: proc(window: ^GtkWidget) ---
 
 	gtk_header_bar_new        :: proc() -> ^GtkWidget ---
@@ -204,6 +210,10 @@ foreign gtk {
 	gtk_widget_set_sensitive     :: proc(widget: ^GtkWidget, sensitive: gboolean) ---
 	gtk_widget_grab_focus        :: proc(widget: ^GtkWidget) --- // a gboolean in GTK 4, void in 3: never read
 	gtk_widget_is_ancestor       :: proc(widget, ancestor: ^GtkWidget) -> gboolean ---
+	gtk_widget_get_ancestor      :: proc(widget: ^GtkWidget, widget_type: GType) -> ^GtkWidget ---
+	gtk_entry_get_type           :: proc() -> GType ---
+	gtk_event_controller_set_propagation_phase :: proc(controller: ^GtkEventController, phase: GtkPropagationPhase) ---
+	gtk_event_controller_get_widget            :: proc(controller: ^GtkEventController) -> ^GtkWidget ---
 	gtk_widget_set_tooltip_text  :: proc(widget: ^GtkWidget, text: cstring) ---
 	gtk_widget_queue_draw        :: proc(widget: ^GtkWidget) ---
 	gtk_widget_add_tick_callback :: proc(widget: ^GtkWidget, callback: rawptr, user: gpointer, notify: rawptr) -> guint ---

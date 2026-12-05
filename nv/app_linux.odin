@@ -8,9 +8,10 @@ package nv
 // GtkOverlay whose main child is a GtkStack holding the pages (nav_linux.odin); dialogs are
 // overlay children (dialog_linux.odin), styled by the CSS below. GTK hides a fullscreen window's
 // titlebar, and the header bar is the app's bar (back, menu, actions), so while the window is
-// fullscreen (a kiosk compositor: Weston's kiosk-shell, cage) the bar sits atop the content
-// instead, without the window's close button (app_gtk4_linux.odin / app_gtk3_linux.odin, which also
-// hold what each version's CSS needs on top of NV_CSS and how the window's size is watched).
+// fullscreen (a kiosk compositor: Weston's kiosk-shell, cage), and always in Window_Mode.Kiosk
+// (maximized and undecorated), the bar sits atop the content instead, without the window's buttons
+// (app_gtk4_linux.odin / app_gtk3_linux.odin, which also hold what each version's CSS needs on top
+// of NV_CSS and how the window's size is watched).
 
 import "base:runtime"
 import "core:os"
@@ -63,7 +64,13 @@ button.nv-fab.nv-extended { padding: 0 20px; }
 _run :: proc() {
 	g_linux.ctx = context
 	curl_global_init(CURL_GLOBAL_DEFAULT) // before any download thread (image_linux.odin)
-	app := gtk_application_new(nil, G_APPLICATION_DEFAULT_FLAGS)
+	id: cstring = g_app_id != "" ? strings.clone_to_cstring(g_app_id, context.temp_allocator) : nil
+	if id != nil && !bool(g_application_id_is_valid(id)) { // gtk_application_new would return nil
+		_, _ = os.write_string(os.stderr, "nv: invalid app id, ignored\n")
+		id = nil
+	}
+	if id != nil do g_set_prgname(id) // GTK 3 names the Wayland app id after it, GTK 4 after the application's
+	app := gtk_application_new(id, G_APPLICATION_NON_UNIQUE)
 	g_linux.app = app
 	g_signal_connect(app, "activate", rawptr(on_activate), nil)
 	g_application_run(app, 0, nil)
@@ -110,6 +117,7 @@ on_activate :: proc "c" (app: ^GtkApplication, _: gpointer) {
 	gtk_window_set_default_size(wnd, i32(w), i32(h))
 	g_linux.window = wnd
 	linux_watch_window_size(wnd)
+	gx_on_press(wnd, rawptr(on_window_pressed), nil, capture = true)
 
 	header := gx_header_bar_new() // shows the window title
 	back := gx_button_new_from_icon_name("go-previous-symbolic")
@@ -155,8 +163,43 @@ on_activate :: proc "c" (app: ^GtkApplication, _: gpointer) {
 	theme_start()
 
 	nav_show_root()
-	if os.get_env("NV_FULLSCREEN", context.temp_allocator) == "1" do gtk_window_fullscreen(wnd) // experiment: kiosk boards
+	mode := g_window.mode
+	if mode == .Normal && os.get_env("NV_FULLSCREEN", context.temp_allocator) == "1" do mode = .Fullscreen
+	#partial switch mode {
+	case .Fullscreen:
+		gtk_window_fullscreen(wnd)
+	case .Kiosk:
+		linux_header_update(false)
+		gtk_window_set_decorated(wnd, false)
+		gtk_window_maximize(wnd)
+	}
 	gtk_window_present(wnd)
+}
+
+// The header atop the content while the window is fullscreen (GTK hides its titlebar) and always in
+// a kiosk, else in the titlebar (gx_header_move per GTK version). A kiosk can't be closed from it.
+linux_header_update :: proc(fullscreen: bool) {
+	in_content := fullscreen || g_window.mode == .Kiosk
+	if in_content == g_linux.header_in_content do return
+	header := g_linux.header
+	g_object_ref(header) // across the move: each parent drops its reference as it lets go
+	gx_header_move(header, in_content)
+	g_object_unref(header)
+	g_linux.header_in_content = in_content
+}
+
+// A press outside the focused entry unfocuses it (Flutter's onTapOutside), which hides an on-screen keyboard.
+@(private)
+on_window_pressed :: proc "c" (gesture: ^GtkEventController, _: i32, x, y: f64, _: gpointer) {
+	wnd := g_linux.window
+	focus := gx_window_get_focus(wnd)
+	if focus == nil do return
+	entry := gtk_widget_get_ancestor(focus, gtk_entry_get_type()) // GTK 4: the focus is the entry's GtkText
+	if entry == nil do return
+	target := gx_press_target(gesture, x, y)
+	if target != nil && gtk_widget_get_ancestor(target, gtk_entry_get_type()) == entry do return
+	gdk_display_sync(gdk_display_get_default()) // binds the input method first, as _dialog_close does
+	gx_window_set_focus(wnd, nil)
 }
 
 @(private)

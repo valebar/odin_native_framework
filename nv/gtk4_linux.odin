@@ -94,6 +94,7 @@ foreign gtk4 {
 	gtk_gesture_zoom_new                 :: proc() -> ^GtkEventController ---
 	gtk_gesture_rotate_new               :: proc() -> ^GtkEventController ---
 	gtk_gesture_click_new                :: proc() -> ^GtkEventController ---
+	gtk_widget_pick                      :: proc(widget: ^GtkWidget, x, y: f64, flags: i32) -> ^GtkWidget ---
 	gtk_event_controller_scroll_new      :: proc(flags: u32) -> ^GtkEventController ---
 	gtk_event_controller_scroll_get_unit :: proc(controller: ^GtkEventController) -> i32 --- // GTK 4.8
 	gtk_event_controller_motion_new      :: proc() -> ^GtkEventController ---
@@ -178,11 +179,18 @@ gx_measure :: proc "contextless" (w: ^GtkWidget, o: GtkOrientation, for_size: i3
 	return
 }
 
-// A press on `w` calls handler(gesture, n_press, x, y, data).
-gx_on_press :: proc "contextless" (w: ^GtkWidget, handler: rawptr, data: gpointer) {
+// A press on `w` calls handler(gesture, n_press, x, y, data). A capture one sees a press on any
+// descendant before its target does; the press goes on.
+gx_on_press :: proc "contextless" (w: ^GtkWidget, handler: rawptr, data: gpointer, capture := false) {
 	click := gtk_gesture_click_new()
+	if capture do gtk_event_controller_set_propagation_phase(click, .Capture)
 	g_signal_connect(click, "pressed", handler, data)
 	gtk_widget_add_controller(w, click) // takes it
+}
+
+// The widget under a capture press at (x, y) of its gesture's widget.
+gx_press_target :: proc "contextless" (gesture: ^GtkEventController, x, y: f64) -> ^GtkWidget {
+	return gtk_widget_pick(gtk_event_controller_get_widget(gesture), x, y, 0)
 }
 
 // A widget the pointer passes through (a chart over a page).

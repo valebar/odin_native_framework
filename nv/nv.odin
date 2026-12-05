@@ -1525,7 +1525,30 @@ set_window_size_handler :: proc(handler: proc(user: rawptr, width, height: f64),
 	g_window.handler, g_window.user = handler, user
 }
 
+// How the desktop window covers the screen. Kiosk: maximized and undecorated, the bar atop the
+// content (unlike fullscreen, it leaves labwc's on-screen keyboard above it).
+Window_Mode :: enum {
+	Normal,
+	Fullscreen,
+	Kiosk,
+}
+
+// Before run; Linux only (the others ignore it). NV_FULLSCREEN=1 makes a Normal one Fullscreen.
+window_set_mode :: proc(mode: Window_Mode) {
+	g_window.mode = mode
+}
+
+// The app's id (reverse DNS), before run; Linux only: the GtkApplication's id (not unique: a second
+// instance runs too) and the Wayland app id that compositors' window rules match. Copied.
+set_app_id :: proc(id: string) {
+	delete(g_app_id)
+	g_app_id = strings.clone(id)
+}
+
+@(private) g_app_id: string
+
 @(private) g_window: struct {
+	mode:          Window_Mode,
 	width, height: f64, // the size to open at
 	handler:       proc(user: rawptr, width, height: f64),
 	user:          rawptr,

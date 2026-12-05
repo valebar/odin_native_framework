@@ -330,6 +330,20 @@ test_opentype_info :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_app_id_and_window_mode :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	buf := [5]u8{'a', '.', 'b', '.', 'c'}
+	set_app_id(string(buf[:]))
+	buf[0] = 'x'
+	testing.expect_value(t, g_app_id, "a.b.c")
+	set_app_id("com.example.app") // the first one freed
+	testing.expect_value(t, g_app_id, "com.example.app")
+	window_set_mode(.Kiosk)
+	testing.expect_value(t, g_window.mode, Window_Mode.Kiosk)
+}
+
+@(test)
 test_input_keyboard_and_focus :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
