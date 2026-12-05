@@ -11,6 +11,8 @@ _ :: strings
 
 when NV_GTK == 4 {
 
+foreign import cairo4 "system:cairo"
+
 foreign import gtk4 "system:gtk-4"
 
 @(default_calling_convention="c")
@@ -82,6 +84,7 @@ foreign gtk4 {
 	gtk_single_selection_set_can_unselect :: proc(self: ^GtkSingleSelection, can_unselect: gboolean) ---
 
 	gtk_drawing_area_set_draw_func      :: proc(area: ^GtkWidget, draw_func: rawptr, user_data: gpointer, destroy: rawptr) ---
+	gtk_widget_get_color                :: proc(widget: ^GtkWidget, color: ^GdkRGBA4) --- // GTK 4.10
 	gtk_drawing_area_set_content_width  :: proc(area: ^GtkWidget, width: i32) ---
 	gtk_drawing_area_set_content_height :: proc(area: ^GtkWidget, height: i32) ---
 	gdk_texture_new_from_bytes :: proc(bytes: ^GBytes, error: ^^GError) -> ^GdkTexture ---
@@ -109,9 +112,78 @@ gx_box_new :: proc "contextless" (o: GtkOrientation, spacing: i32) -> ^GtkWidget
 gx_label_new :: proc "contextless" (text: cstring) -> ^GtkWidget { return gtk_label_new(text) }
 gx_button_new :: proc "contextless" () -> ^GtkWidget { return gtk_button_new() }
 gx_button_new_with_label :: proc "contextless" (text: cstring) -> ^GtkWidget { return gtk_button_new_with_label(text) }
-gx_button_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget { return gtk_button_new_from_icon_name(name) }
-gx_image_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget { return gtk_image_new_from_icon_name(name) }
-gx_image_set_pixel_size :: proc "contextless" (img: ^GtkWidget, size: i32) { gtk_image_set_pixel_size(img, size) }
+gx_button_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget {
+	if d := bundled_icon_path(name); d != nil {
+		b := gtk_button_new()
+		gtk_widget_add_css_class(b, "image-button")
+		gtk_button_set_child(b, icon_area_new(d))
+		return b
+	}
+	return gtk_button_new_from_icon_name(name)
+}
+gx_image_new_from_icon_name :: proc "contextless" (name: cstring) -> ^GtkWidget {
+	if d := bundled_icon_path(name); d != nil do return icon_area_new(d)
+	return gtk_image_new_from_icon_name(name)
+}
+gx_image_set_pixel_size :: proc "contextless" (img: ^GtkWidget, size: i32) {
+	if g_object_get_data(img, "nv-icon-path") != nil {
+		gtk_drawing_area_set_content_width(img, size)
+		gtk_drawing_area_set_content_height(img, size)
+	} else {
+		gtk_image_set_pixel_size(img, size)
+	}
+}
+
+GdkRGBA4 :: struct { r, g, b, a: f32 }
+
+@(default_calling_convention="c")
+foreign cairo4 {
+	cairo_curve_to :: proc(cr: ^cairo_t, x1, y1, x2, y2, x3, y3: f64) ---
+}
+
+// nv's bundled icons (LINUX_BUNDLED_ICONS) are drawn from their Material paths in the widget's
+// colour: GTK doesn't recolour an unthemed symbolic SVG everywhere (Raspberry Pi OS's GTK 4.18
+// draws its fill as it is, dark on the dark bar).
+@(private = "file")
+bundled_icon_path :: proc "contextless" (name: cstring) -> ^string {
+	for &icon in LINUX_BUNDLED_ICONS do if string(name) == icon.name do return &icon.path
+	return nil
+}
+
+@(private = "file")
+icon_area_new :: proc "contextless" (d: ^string) -> ^GtkWidget {
+	area := gtk_drawing_area_new()
+	gtk_drawing_area_set_content_width(area, 16)
+	gtk_drawing_area_set_content_height(area, 16)
+	gtk_widget_set_halign(area, .Center)
+	gtk_widget_set_valign(area, .Center)
+	g_object_set_data(area, "nv-icon-path", d)
+	gtk_drawing_area_set_draw_func(area, rawptr(on_icon_draw), d, nil)
+	return area
+}
+
+@(private = "file")
+on_icon_draw :: proc "c" (area: ^GtkWidget, cr: ^cairo_t, width, height: i32, user: gpointer) {
+	context = g_linux.ctx
+	c: GdkRGBA4
+	gtk_widget_get_color(area, &c)
+	w, h := f64(width), f64(height)
+	k := min(w, h) / 24
+	cairo_save(cr)
+	cairo_translate(cr, (w - 24 * k) / 2, (h - 24 * k) / 2)
+	cairo_scale(cr, k, k)
+	cairo_new_path(cr)
+	svg_path_replay((^string)(user)^, {
+		user = cr,
+		move_to = proc(u: rawptr, x, y: f32) { cairo_move_to((^cairo_t)(u), f64(x), f64(y)) },
+		line_to = proc(u: rawptr, x, y: f32) { cairo_line_to((^cairo_t)(u), f64(x), f64(y)) },
+		cubic_to = proc(u: rawptr, c1x, c1y, c2x, c2y, x, y: f32) { cairo_curve_to((^cairo_t)(u), f64(c1x), f64(c1y), f64(c2x), f64(c2y), f64(x), f64(y)) },
+		close = proc(u: rawptr) { cairo_close_path((^cairo_t)(u)) },
+	})
+	cairo_set_source_rgba(cr, f64(c.r), f64(c.g), f64(c.b), f64(c.a))
+	cairo_fill(cr)
+	cairo_restore(cr)
+}
 gx_entry_new :: proc "contextless" () -> ^GtkWidget { return gtk_entry_new() }
 gx_stack_new :: proc "contextless" () -> ^GtkWidget { return gtk_stack_new() }
 gx_overlay_new :: proc "contextless" () -> ^GtkWidget { return gtk_overlay_new() }

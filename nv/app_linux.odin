@@ -80,8 +80,9 @@ _run :: proc() {
 
 // Icons the GTK theme lacks (Adwaita has no hub; the others are bundled so they look alike everywhere), as Material's paths: symbolic SVGs in
 // <user cache>/nv-icons (rewritten at every start, so a killed app leaves nothing behind) on the
-// icon theme's search path, so gtk_icon_names can name them like any theme icon; GTK recolours a
-// *-symbolic.svg with the widget's foreground.
+// icon theme's search path, so gtk_icon_names can name them like any theme icon; GTK 3 recolours a
+// *-symbolic.svg with the widget's foreground. GTK 4 draws them itself (gtk4_linux.odin's
+// bundled_icon_path): not every GTK 4 recolours them.
 @(private) LINUX_BUNDLED_ICONS := [?]struct{name, path: string}{
 	{"nv-hub-symbolic", MATERIAL_HUB_PATH},
 	{"nv-person-add-symbolic", MATERIAL_PERSON_ADD_PATH},
