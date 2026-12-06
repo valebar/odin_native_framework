@@ -7,7 +7,7 @@ package nv
 // scroll wheel / trackpad (scrollWheel:) and the trackpad's pinch (magnifyWithEvent: and
 // rotateWithEvent:, one pinch through canvas_pinch_part), each passed on up the responder chain
 // without its callback. With on_key it accepts the first responder (on a click, canvas_focus) and
-// reports keyDown: / keyUp:; what on_key leaves goes on up the chain.
+// reports keyDown: / keyUp:; what on_key leaves goes on up the chain. The mouse cursor: cursor_macos.odin.
 
 import "base:intrinsics"
 import NS "core:sys/darwin/Foundation"
@@ -33,6 +33,10 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 		{"keyUp:", auto_cast canvas_key_up, "v@:@"},
 		{"viewDidMoveToWindow", auto_cast canvas_moved_to_window, "v@:"},
 		{"view:stringForToolTip:point:userData:", auto_cast canvas_tooltip_string, "@@:@q{CGPoint=dd}^v"},
+		{"mouseMoved:", auto_cast canvas_mouse_moved, "v@:@"},
+		{"mouseEntered:", auto_cast canvas_mouse_moved, "v@:@"},
+		{"mouseExited:", auto_cast canvas_mouse_exited, "v@:@"},
+		{"cursorUpdate:", auto_cast canvas_cursor_update, "v@:@"},
 	})
 	obj := objc_alloc_with_handle(cls, h)
 	view := objc_own(send(^AK.View, (^AK.View)(obj), "initWithFrame:", NS.Rect{{0, 0}, {400, 300}}))
@@ -41,6 +45,8 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 	if send(NS.BOOL, view, "respondsToSelector:", intrinsics.objc_find_selector("setClipsToBounds:")) {
 		send(nil, view, "setClipsToBounds:", NS.BOOL(true))
 	}
+
+	canvas_cursor_track(view)
 
 	h.root = View(view)
 	h.view = view
@@ -98,12 +104,23 @@ canvas_mouse :: proc "c" (self: NS.id, event: NS.id, kind: Pointer) {
 	canvas_pointer_notify(h, kind, f64(p.x), f64(p.y), canvas_mods(event))
 }
 
-@(private) canvas_mouse_dragged :: proc "c" (self: NS.id, _: NS.SEL, e: NS.id) { canvas_mouse(self, e, .Move) }
-@(private) canvas_mouse_up      :: proc "c" (self: NS.id, _: NS.SEL, e: NS.id) { canvas_mouse(self, e, .Up) }
+@(private)
+canvas_mouse_dragged :: proc "c" (self: NS.id, _: NS.SEL, e: NS.id) {
+	canvas_cursor_event(self, e, held = true)
+	canvas_mouse(self, e, .Move)
+}
+
+// Released off the canvas: its exit comes only now, if at all. Before on_pointer, which may pop the page.
+@(private)
+canvas_mouse_up :: proc "c" (self: NS.id, _: NS.SEL, e: NS.id) {
+	canvas_cursor_event(self, e)
+	canvas_mouse(self, e, .Up)
+}
 
 @(private)
 canvas_mouse_down :: proc "c" (self: NS.id, _: NS.SEL, e: NS.id) {
 	canvas_take_focus(self)
+	canvas_cursor_event(self, e)
 	canvas_mouse(self, e, .Down)
 }
 

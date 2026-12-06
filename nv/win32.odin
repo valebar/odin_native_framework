@@ -60,6 +60,7 @@ foreign user32 {
 	PrintWindow :: proc(hwnd: win.HWND, hdc: win.HDC, flags: win.UINT) -> win.BOOL ---
 	MapWindowPoints :: proc(from, to: win.HWND, points: [^]win.POINT, count: win.UINT) -> i32 ---
 	GetAncestor :: proc(hwnd: win.HWND, flags: win.UINT) -> win.HWND ---
+	WindowFromPoint :: proc(pt: win.POINT) -> win.HWND ---
 }
 
 MWMO_INPUTAVAILABLE :: 0x0004

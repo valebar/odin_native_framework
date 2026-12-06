@@ -306,6 +306,8 @@ _view_set_hidden :: proc(v: View, hidden: bool) {
 	send(nil, (^NS.Object)(v), "setHidden:", NS.BOOL(hidden))
 	when IS_IOS {
 		if !hidden do canvas_wake_hidden((^NS.Object)(v))
+	} else {
+		if hidden do cursor_view_hidden(v)
 	}
 }
 

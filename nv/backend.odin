@@ -51,6 +51,7 @@ package nv
 	canvas_redraw:       proc(h: ^Canvas_Handle),
 	canvas_focus:        proc(h: ^Canvas_Handle), // keyboard focus to a canvas with on_key
 	canvas_tooltip:      proc(h: ^Canvas_Handle, text: string, rect: [4]f64), // hover: the native tooltip for rect (canvas points) shows text after the platform's delay; "" takes it away (see tooltip.odin)
+	canvas_cursor:       proc(h: ^Canvas_Handle, c: Cursor, over: bool), // the mouse cursor over h is now c (over); over false: the mouse left, the platform's own again (see cursor.odin)
 	tip_bubble_show:     proc(h: ^Canvas_Handle, text: string, rect: [4]f64), // the long press's bubble for h's area (tip_bubble_box), over everything; replaces a shown one
 	tip_bubble_hide:     proc(),
 	view_set_tooltip:    proc(v: View, text: string), // a native view's own tooltip (view_set_auto)
@@ -132,6 +133,7 @@ package nv
 	canvas_redraw       = _canvas_redraw,
 	canvas_focus        = _canvas_focus,
 	canvas_tooltip      = _canvas_tooltip,
+	canvas_cursor       = _canvas_cursor,
 	tip_bubble_show     = _tip_bubble_show,
 	tip_bubble_hide     = _tip_bubble_hide,
 	view_set_tooltip    = _view_set_tooltip,

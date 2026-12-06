@@ -246,6 +246,7 @@ on_canvas_drag_begin :: proc "c" (g: ^GtkEventController, x, y: f64, user: gpoin
 	h := (^Canvas_Handle)(user)
 	context = h.ctx
 	if h.canvas.on_key != nil do gtk_widget_grab_focus((^GtkWidget)(h.view))
+	canvas_cursor_notify(h, x, y)
 	canvas_pointer_notify(h, .Down, x, y, canvas_mods(g))
 }
 
@@ -295,6 +296,7 @@ canvas_drag :: proc "c" (g: ^GtkEventController, dx, dy: f64, h: ^Canvas_Handle,
 	context = h.ctx
 	x, y: f64
 	gtk_gesture_drag_get_start_point(g, &x, &y)
+	canvas_cursor_notify(h, x + dx, y + dy) // a held button's, inside or not
 	canvas_pointer_notify(h, kind, x + dx, y + dy, canvas_mods(g))
 }
 

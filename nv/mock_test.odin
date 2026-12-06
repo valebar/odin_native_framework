@@ -89,6 +89,7 @@ mock_backend := Backend{
 	canvas_redraw       = mock_canvas_redraw,
 	canvas_focus        = mock_canvas_focus,
 	canvas_tooltip      = mock_canvas_tooltip,
+	canvas_cursor       = mock_canvas_cursor,
 	tip_bubble_show     = mock_tip_bubble_show,
 	tip_bubble_hide     = mock_tip_bubble_hide,
 	view_set_tooltip    = mock_view_set_tooltip,
@@ -152,7 +153,7 @@ mock_begin :: proc(t: ^testing.T) {
 	g_window = {}
 	g_back, g_immersive = {}, false
 	g_auto = {}
-	g_tip, g_frames = {}, {}
+	g_tip, g_frames, g_cursor = {}, {}, {}
 	g_open_files = {}
 	g_backend = mock_backend
 	g_draw_mock = mock_log
@@ -210,6 +211,7 @@ mock_end :: proc(t: ^testing.T, loc := #caller_location) {
 	delete(g_tip.text)
 	g_tip = {}
 	g_frames = {}
+	g_cursor = {}
 	g_nav, g_nav_pending, g_dialogs, g_dialogs_pending, g_scopes_retired, g_app_id = {}, {}, {}, {}, {}, ""
 	testing.expectf(t, g_progress == nil, "a progress outlived its scope", loc = loc)
 	testing.expectf(t, g_scaffolds == nil, "a scaffold outlived its scope", loc = loc)
@@ -504,6 +506,10 @@ mock_canvas_focus :: proc(h: ^Canvas_Handle) {
 mock_canvas_tooltip :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {
 	if text == "" do mock_log("canvas_tooltip off")
 	else do mock_log("canvas_tooltip %s %v", text, rect)
+}
+
+mock_canvas_cursor :: proc(h: ^Canvas_Handle, c: Cursor, over: bool) {
+	mock_log("canvas_cursor %v%s", c, over ? "" : " left")
 }
 
 mock_tip_bubble_show :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {

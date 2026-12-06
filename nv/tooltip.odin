@@ -24,7 +24,7 @@ TIP_MARGIN        :: 10 // from the window's edges
 // A press is a touch's (long-press tooltips) on the phones; mice hover instead.
 TOUCH_POINTER :: ODIN_PLATFORM_SUBTARGET_IOS || ODIN_PLATFORM_SUBTARGET == .Android
 
-// What a canvas's last draw recorded: the tooltip areas in draw order, a barrier as an empty text.
+// What a canvas's last draw recorded: the tooltip and cursor areas and the barriers, in draw order.
 Tip_Canvas :: struct {
 	items:  [dynamic]Tip_Item,
 	text:   [dynamic]u8,
@@ -33,8 +33,11 @@ Tip_Canvas :: struct {
 }
 
 Tip_Item :: struct {
-	rect: [4]f64,  // canvas points, after the transforms, inside the clip
-	text: [2]i32,  // offset and length in Tip_Canvas.text; 0 long: a barrier
+	rect:    [4]f64, // canvas points, after the transforms, inside the clip
+	text:    [2]i32, // offset and length in Tip_Canvas.text; 0 long: no tooltip
+	cursor:  Cursor,
+	barrier: bool,
+	_:       [6]u8,  // no padding: tip_draw_end hashes the bytes
 }
 
 // The transform and clip of each pushed level while a canvas draws (canvas_draw_notify), for the
@@ -78,13 +81,20 @@ tip_draw_begin :: proc(h: ^Canvas_Handle, width, height: f64) -> (tracking: bool
 tip_draw_end :: proc(h: ^Canvas_Handle, tracking: bool) {
 	if tracking do g_frames.h = nil
 	if t := h.tips; t != nil {
+		// The tooltip areas and barriers with their indices (macOS's user data): a cursor-only area's move changes nothing.
 		x := u64(14695981039346656037)
-		items := transmute([]u8)runtime.Raw_Slice{raw_data(t.items), len(t.items) * size_of(Tip_Item)}
-		for b in items do x = (x ~ u64(b)) * 1099511628211
+		for it, i in t.items {
+			if it.text[1] == 0 && !it.barrier do continue
+			k := struct{ i: int, it: Tip_Item }{i, it}
+			k.it.cursor = .Default
+			bytes := transmute([]u8)runtime.Raw_Slice{&k, size_of(k)}
+			for b in bytes do x = (x ~ u64(b)) * 1099511628211
+		}
 		for b in t.text do x = (x ~ u64(b)) * 1099511628211
 		t.hash = x
 	}
 	if g_tip.hover == h do tip_hover_update()
+	if g_cursor.h == h do cursor_update()
 }
 
 // For a backend that installs every area as a native tooltip (macOS): whether the areas changed
@@ -104,8 +114,8 @@ tip_item_text :: proc(h: ^Canvas_Handle, i: int) -> string {
 	return string(t.text[s[0]:s[0] + s[1]])
 }
 
-// auto_region's record: an area with a tooltip, or a barrier over the ones before it.
-tip_record :: proc(p: ^Painter, r: [4]f64, text: string, barrier: bool) {
+// auto_region's record: an area with a tooltip and / or a cursor, or a barrier over the ones before it.
+tip_record :: proc(p: ^Painter, r: [4]f64, text: string, cursor: Cursor, barrier: bool) {
 	h := p.h
 	if h == nil || h != g_frames.h do return // an offscreen draw records nothing
 	if barrier && (h.tips == nil || len(h.tips.items) == 0) do return
@@ -118,7 +128,7 @@ tip_record :: proc(p: ^Painter, r: [4]f64, text: string, barrier: bool) {
 		h.tips.text.allocator = nv_heap()
 	}
 	t := h.tips
-	it := Tip_Item{rect = box}
+	it := Tip_Item{rect = box, cursor = cursor, barrier = barrier}
 	if !barrier {
 		it.text = {i32(len(t.text)), i32(len(text))}
 		append(&t.text, text)
@@ -132,7 +142,8 @@ tip_at :: proc(h: ^Canvas_Handle, x, y: f64) -> (text: string, rect: [4]f64, ok:
 	if t == nil do return
 	#reverse for it in t.items {
 		if !auto_inside(x, y, it.rect) do continue
-		if it.text[1] == 0 do return
+		if it.barrier do return
+		if it.text[1] == 0 do continue // a cursor's only
 		return string(t.text[it.text[0]:it.text[0] + it.text[1]]), it.rect, true
 	}
 	return
@@ -142,6 +153,7 @@ tip_at :: proc(h: ^Canvas_Handle, x, y: f64) -> (text: string, rect: [4]f64, ok:
 tip_canvas_dispose :: proc(data: rawptr) {
 	h := (^Canvas_Handle)(data)
 	if g_tip.hover == h do g_tip.hover, g_tip.shown, g_tip.blocked = nil, false, false
+	if g_cursor.h == h do g_cursor.h, g_cursor.now = nil, .Default
 	if g_tip.press == h do g_tip.press = nil
 	if g_tip.bubble == h do tip_bubble_hide()
 	if t := h.tips; t != nil {
@@ -222,6 +234,7 @@ tip_hover_reset :: proc() {
 // A page or dialog came or went: no tooltip outlives what it was over.
 tip_hide_all :: proc() {
 	tip_hover_reset()
+	cursor_leave()
 	g_tip.press = nil
 	tip_bubble_hide()
 }

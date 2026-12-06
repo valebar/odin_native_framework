@@ -1110,8 +1110,21 @@ Canvas_Handle :: struct {
 	extra:  rawptr, // per-backend draw state (Android_Canvas / Apple_Canvas / Linux_Canvas / Windows_Canvas)
 	auto:   ^Auto_Canvas, // automation: what the last draw recorded, nil while it is off
 	keys:   bit_set[Key], // on_key's downs still waiting for their ups
-	tips:   ^Tip_Canvas,  // the tooltip areas the last draw recorded, nil until one did
+	tips:   ^Tip_Canvas,  // the tooltip and cursor areas the last draw recorded, nil until one did
 	cancelled: bool,      // the press got Cancel: its Moves and Up are dropped
+	cursor: Cursor,       // canvas_set_cursor's override, .Default when none
+}
+
+// Flutter's SystemMouseCursors: basic, click, text, grab, grabbing, resizeColumn, resizeRow, forbidden.
+Cursor :: enum u8 {
+	Default,
+	Click,
+	Text,
+	Grab,
+	Grabbing,
+	Resize_Column,
+	Resize_Row,
+	Forbidden,
 }
 
 // Drawing target, valid only during `on_draw`.
@@ -1150,6 +1163,14 @@ canvas_view :: proc(h: ^Canvas_Handle) -> View {
 // Schedules a repaint; `on_draw` runs later from the event loop.
 canvas_redraw :: proc(h: ^Canvas_Handle) {
 	g_backend.canvas_redraw(h)
+}
+
+// The mouse cursor over the whole canvas, winning over auto_region's (a drag in progress: Flutter's
+// full-size MouseRegion); .Default clears it. No mouse cursor on iOS and Android.
+canvas_set_cursor :: proc(h: ^Canvas_Handle, c: Cursor) {
+	if h.cursor == c do return
+	h.cursor = c
+	if g_cursor.h == h do cursor_update()
 }
 
 // Gives the canvas the keyboard focus, as Flutter's autofocus; only a canvas with on_key takes it.
@@ -2895,11 +2916,12 @@ automation_enabled :: proc "contextless" () -> bool {
 // and clip apply): `.Region` gives it a type, key or tooltip (a card, a page drawn on the canvas),
 // `.Control` makes an icon or a tappable area without text findable, `.Scrollable` reports a
 // scrolling area, `.Barrier` hides what was drawn under it before from hit tests. Only inside
-// on_draw. Without automation_enable only the tooltips are kept: a `tooltip` shows on hover (the
+// on_draw. Without automation_enable only the tooltip and cursor areas are kept: a `tooltip` shows on hover (the
 // desktops' native tooltip) or after a long press (a bubble), as Flutter's Tooltip, for the topmost
-// such area at the pointer that no later `.Barrier` covers.
-auto_region :: proc(p: ^Painter, kind: Auto_Kind, x, y, w, h: f64, type := "", key := "", tooltip := "", text := "", value := Auto_Value.None, scroll := Auto_Scroll{}) {
-	if tooltip != "" || kind == .Barrier do tip_record(p, {x, y, w, h}, tooltip, kind == .Barrier)
+// such area at the pointer that no later `.Barrier` covers. A `cursor` likewise sets the mouse
+// cursor over the area (Flutter's MouseRegion), the topmost such area's (cursor.odin).
+auto_region :: proc(p: ^Painter, kind: Auto_Kind, x, y, w, h: f64, type := "", key := "", tooltip := "", text := "", value := Auto_Value.None, scroll := Auto_Scroll{}, cursor := Cursor.Default) {
+	if tooltip != "" || cursor != .Default || kind == .Barrier do tip_record(p, {x, y, w, h}, tooltip, cursor, kind == .Barrier)
 	if !g_auto.on do return
 	assert(kind == .Region || kind == .Control || kind == .Scrollable || kind == .Barrier, "auto_region: a region kind")
 	auto_record(p, kind, {x, y, w, h}, type, key, tooltip, text, value, scroll)

@@ -873,7 +873,13 @@ canvas_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		if key, ok := canvas_vk(wparam); ok && canvas_key_notify(h, key, msg == win.WM_KEYDOWN, canvas_mods()) do return 0
 	case win.WM_KILLFOCUS:
 		canvas_key_blur(h)
+	case win.WM_SETCURSOR:
+		if win.LOWORD(lparam) == win.HTCLIENT {
+			canvas_set_cursor_msg(hwnd, h)
+			return 1
+		}
 	case win.WM_MOUSEMOVE:
+		canvas_cursor_notify(h, x, y) // with the capture, outside the canvas too
 		if win.GetCapture() == hwnd {
 			canvas_pointer_notify(h, .Move, x, y, canvas_mods())
 		} else {
@@ -890,11 +896,16 @@ canvas_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 	case win.WM_MOUSELEAVE:
 		(^Windows_Canvas)(h.extra).leave = false
 		canvas_hover_notify(h, x, y, inside = false)
+		canvas_cursor_notify(h, x, y, inside = false)
 		return 0
 	case win.WM_LBUTTONUP:
 		win_tip_relay(hwnd, msg, wparam, lparam)
 		if win.GetCapture() == hwnd {
 			win.ReleaseCapture()
+			rc: win.RECT
+			win.GetClientRect(hwnd, &rc)
+			mx, my := win.GET_X_LPARAM(lparam), win.GET_Y_LPARAM(lparam)
+			if mx < rc.left || my < rc.top || mx >= rc.right || my >= rc.bottom do canvas_cursor_notify(h, x, y, inside = false) // released off it
 			canvas_pointer_notify(h, .Up, x, y, canvas_mods())
 		}
 		return 0

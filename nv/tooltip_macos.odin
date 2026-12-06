@@ -16,8 +16,8 @@ canvas_tooltips_install :: proc(h: ^Canvas_Handle) {
 	send(nil, view, "removeAllToolTips")
 	t := h.tips
 	items: for it, i in t.items {
-		if it.text[1] == 0 do continue // a barrier
-		for b in t.items[i + 1:] do if b.text[1] == 0 && auto_covers(b.rect, it.rect) do continue items
+		if it.text[1] == 0 do continue // a barrier or a cursor's only
+		for b in t.items[i + 1:] do if b.barrier && auto_covers(b.rect, it.rect) do continue items
 		r := NS.Rect{{NS.Float(it.rect[0]), NS.Float(it.rect[1])}, {NS.Float(it.rect[2]), NS.Float(it.rect[3])}}
 		send(NS.Integer, view, "addToolTipRect:owner:userData:", r, view, rawptr(uintptr(i + 1)))
 	}

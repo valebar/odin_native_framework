@@ -25,7 +25,7 @@ canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
 	g_signal_connect(scroll, "scroll", rawptr(on_canvas_scroll), h)
 	gtk_widget_add_controller(area, scroll)
 
-	// Where the pointer hovers, for on_scroll's source.
+	// Where the pointer hovers, for on_scroll's source and the cursor.
 	motion := gtk_event_controller_motion_new()
 	g_signal_connect(motion, "motion", rawptr(on_canvas_motion), h)
 	g_signal_connect(motion, "leave", rawptr(on_canvas_leave), h)
@@ -105,12 +105,18 @@ canvas_mod_bits :: proc "contextless" (f: u32) -> Modifiers {
 }
 
 on_canvas_motion :: proc "c" (_: ^GtkEventController, x, y: f64, user: gpointer) {
-	c := (^Linux_Canvas)((^Canvas_Handle)(user).extra)
+	h := (^Canvas_Handle)(user)
+	context = h.ctx
+	c := (^Linux_Canvas)(h.extra)
 	c.hover, c.hovering = {x, y}, true
+	canvas_cursor_notify(h, x, y)
 }
 
 on_canvas_leave :: proc "c" (_: ^GtkEventController, user: gpointer) {
-	(^Linux_Canvas)((^Canvas_Handle)(user).extra).hovering = false
+	h := (^Canvas_Handle)(user)
+	context = h.ctx
+	(^Linux_Canvas)(h.extra).hovering = false
+	canvas_cursor_notify(h, 0, 0, inside = false)
 }
 
 // Wheel deltas come in notches, a touchpad's (GDK_SCROLL_UNIT_SURFACE) in pixels; both are

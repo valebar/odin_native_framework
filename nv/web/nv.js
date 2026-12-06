@@ -319,10 +319,15 @@ function canvasCreate(h, keys) {
 			s.touches.set(e.pointerId, pos(e));
 			if (s.pinch && s.touches.size === 2) pinchSend(1, e);
 		}
+		if (e.pointerType === "mouse") ex.nv_web_cursor(s.h, ...pos(e), 1); // the cursor, a held button's too
 		if (s.down && e.pointerId === s.pid) ex.nv_web_pointer(s.h, 1, ...pos(e), mods(e), s.ptouch);
 		else if (!s.down && e.pointerType === "mouse") ex.nv_web_hover(s.h, ...pos(e), 1); // the tooltips
 	});
-	c.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") ex.nv_web_hover(s.h, 0, 0, 0); });
+	c.addEventListener("pointerleave", (e) => {
+		if (e.pointerType !== "mouse") return;
+		ex.nv_web_hover(s.h, 0, 0, 0);
+		ex.nv_web_cursor(s.h, 0, 0, 0);
+	});
 	// pointerup is Up (2), pointercancel Cancel (3).
 	const up = (e) => {
 		const touch = s.touches.has(e.pointerId);

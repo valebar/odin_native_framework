@@ -49,7 +49,9 @@ GTK_ICON_SIZE_BUTTON        :: i32(4)
 GDK_SELECTION_CLIPBOARD     :: rawptr(uintptr(69))
 
 // GdkEventMask bits the canvas asks for (gdktypes.h).
+GDK_POINTER_MOTION_MASK   :: i32(1 << 2)
 GDK_BUTTON_MOTION_MASK    :: i32(1 << 4)
+GDK_LEAVE_NOTIFY_MASK     :: i32(1 << 13)
 GDK_BUTTON_PRESS_MASK     :: i32(1 << 8)
 GDK_BUTTON_RELEASE_MASK   :: i32(1 << 9)
 GDK_SCROLL_MASK           :: i32(1 << 21)
@@ -89,6 +91,7 @@ GTK_SIZE_REQUEST_CONSTANT_SIZE :: i32(2)
 @(default_calling_convention="c")
 foreign gtk3 {
 	gtk_container_add            :: proc(container, widget: ^GtkWidget) ---
+	gtk_widget_get_window        :: proc(widget: ^GtkWidget) -> rawptr --- // GdkWindow*, nil until realized
 	gtk_container_remove         :: proc(container, widget: ^GtkWidget) ---
 	gtk_container_foreach        :: proc(container: ^GtkWidget, callback: proc "c" (w: ^GtkWidget, data: rawptr), data: rawptr) ---
 	gtk_container_propagate_draw :: proc(container, child: ^GtkWidget, cr: ^cairo_t) ---
@@ -212,6 +215,8 @@ foreign gdk3 {
 	gdk_event_get_state            :: proc(event: ^GdkEvent, state: ^u32) -> gboolean ---
 	gdk_event_get_source_device    :: proc(event: ^GdkEvent) -> rawptr ---
 	gdk_device_get_source          :: proc(device: rawptr) -> i32 ---
+	gdk_cursor_new_from_name       :: proc(display: ^GdkDisplay, name: cstring) -> rawptr ---
+	gdk_window_set_cursor          :: proc(window: rawptr, cursor: rawptr) --- // nil: the parent's
 	gdk_cairo_set_source_pixbuf    :: proc(cr: ^cairo_t, pixbuf: rawptr, x, y: f64) ---
 }
 

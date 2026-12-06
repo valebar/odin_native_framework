@@ -293,6 +293,13 @@ nv_web_hover :: proc "c" (h: ^Canvas_Handle, x, y: f64, inside: b32) {
 	canvas_hover_notify(h, x, y, bool(inside))
 }
 
+// A mouse over the canvas, a button held or not, or (inside 0) gone from it: the cursor.
+@(private, export)
+nv_web_cursor :: proc "c" (h: ^Canvas_Handle, x, y: f64, inside: b32) {
+	context = h.ctx
+	canvas_cursor_notify(h, x, y, bool(inside))
+}
+
 // A wheel event in points at (x, y); false without on_scroll, so the page scrolls instead.
 @(private, export)
 nv_web_scroll :: proc "c" (h: ^Canvas_Handle, dx, dy, x, y: f64, pixels, mods: i32) -> b32 {

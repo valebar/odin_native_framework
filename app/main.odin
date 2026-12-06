@@ -198,6 +198,7 @@ build :: proc(user: rawptr, page: ^nv.Page_Handle) -> nv.View {
 		on_draw = draw_canvas,
 		on_pointer = proc(user: rawptr, kind: nv.Pointer, x, y: f64) {
 			s := (^State)(user)
+			nv.canvas_set_cursor(s.canvas, kind == .Down || kind == .Move ? .Grabbing : .Default) // while a stroke is drawn
 			if kind == .Cancel do return // a tooltip's long press took it: the stroke ends here
 			if kind == .Down {
 				append(&s.strokes, [dynamic][2]f64{})
@@ -351,7 +352,7 @@ draw_canvas :: proc(user: rawptr, p: ^nv.Painter, w, h: f64) {
 	nv.stroke_rect(p, 0.5, 0.5, w - 1, h - 1, pal.separator)
 	nv.fill_ellipse(p, w - 60, 12, 44, 44, {1, 0.6, 0.2, 1})
 	nv.stroke_ellipse(p, w - 60, 12, 44, 44, {0.6, 0.3, 0, 1}, 2)
-	nv.auto_region(p, .Control, w - 60, 12, 44, 44, tooltip = "An orange circle") // hover, or a long press
+	nv.auto_region(p, .Control, w - 60, 12, 44, 44, tooltip = "An orange circle", cursor = .Click) // hover, or a long press
 	nv.draw_image(p, s.logo, w - 76, h - 57, 64, 48)
 	nv.draw_text(p, fmt.tprintf("Draw here (%d strokes)", len(s.strokes)), 12, 12, {color = pal.secondary_text, font = s.font})
 	// The swatch and a zigzag, both cut to a strip.

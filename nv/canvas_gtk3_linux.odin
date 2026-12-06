@@ -19,7 +19,7 @@ canvas_area_new :: proc(h: ^Canvas_Handle) -> ^GtkWidget {
 // The drag (pointer), the wheel and a pinch, for the cairo and the GL canvas.
 canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
 	c := (^Linux_Canvas)(h.extra)
-	events := GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_BUTTON_MOTION_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK | GDK_TOUCH_MASK
+	events := GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_BUTTON_MOTION_MASK | GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK | GDK_TOUCH_MASK
 	if h.canvas.on_scale != nil do events |= GDK_TOUCHPAD_GESTURE_MASK
 	if h.canvas.on_key != nil do events |= GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK | GDK_FOCUS_CHANGE_MASK
 	gtk_widget_add_events(area, events)
@@ -31,6 +31,10 @@ canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
 	c.gestures[0] = drag
 
 	g_signal_connect(area, "scroll-event", rawptr(on_canvas_scroll), h)
+
+	// The mouse, for the cursor.
+	g_signal_connect(area, "motion-notify-event", rawptr(on_canvas_motion), h)
+	g_signal_connect(area, "leave-notify-event", rawptr(on_canvas_leave), h)
 
 	// Two fingers' or a touchpad's pinch: the zoom and the rotation, grouped so both run, as one
 	// pinch (canvas_pinch_part).
@@ -101,6 +105,22 @@ canvas_mod_bits :: proc "contextless" (f: u32) -> Modifiers {
 	if f & (1 << 3) != 0 do m += {.Alt}
 	if f & (1 << 26 | 1 << 28) != 0 do m += {.Cmd}
 	return m
+}
+
+on_canvas_motion :: proc "c" (_: ^GtkWidget, ev: ^GdkEvent, user: gpointer) -> gboolean {
+	h := (^Canvas_Handle)(user)
+	context = h.ctx
+	x, y: f64
+	gdk_event_get_coords(ev, &x, &y)
+	canvas_cursor_notify(h, x, y)
+	return false
+}
+
+on_canvas_leave :: proc "c" (_: ^GtkWidget, _: ^GdkEvent, user: gpointer) -> gboolean {
+	h := (^Canvas_Handle)(user)
+	context = h.ctx
+	canvas_cursor_notify(h, 0, 0, inside = false)
+	return false
 }
 
 // Smooth deltas, else one notch per discrete event; positive towards the bottom / right, like

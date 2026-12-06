@@ -104,6 +104,7 @@ foreign gtk4 {
 	gtk_event_controller_key_new         :: proc() -> ^GtkEventController ---
 	gtk_event_controller_focus_new       :: proc() -> ^GtkEventController ---
 	gtk_widget_set_focusable             :: proc(widget: ^GtkWidget, focusable: gboolean) ---
+	gtk_widget_set_cursor_from_name      :: proc(widget: ^GtkWidget, name: cstring) --- // nil: the parent's
 	gtk_event_controller_get_current_event_state :: proc(controller: ^GtkEventController) -> u32 --- // GdkModifierType
 }
 
