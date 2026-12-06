@@ -216,3 +216,15 @@ canvas_simultaneous :: proc "c" (self: NS.id, _: NS.SEL, a, b: NS.id) -> NS.BOOL
 @(private) canvas_touches_began :: proc "c" (self: NS.id, _: NS.SEL, t: NS.id, _: NS.id) { canvas_touch(self, t, .Down) }
 @(private) canvas_touches_moved :: proc "c" (self: NS.id, _: NS.SEL, t: NS.id, _: NS.id) { canvas_touch(self, t, .Move) }
 @(private) canvas_touches_ended :: proc "c" (self: NS.id, _: NS.SEL, t: NS.id, _: NS.id) { canvas_touch(self, t, .Up) }
+
+// The offscreen context as UIKit's current one, for drawAtPoint:withAttributes:.
+@(private)
+apple_offscreen_enter :: proc(ctx: CGContextRef) -> rawptr {
+	UIGraphicsPushContext(ctx)
+	return nil
+}
+
+@(private)
+apple_offscreen_leave :: proc(_: rawptr) {
+	UIGraphicsPopContext()
+}

@@ -1099,6 +1099,42 @@ canvas_redraw :: proc(h: ^Canvas_Handle) {
 	g_backend.canvas_redraw(h)
 }
 
+// Draws `draw` into a `width` × `height` image (a unit a pixel, origin top left) and returns RGBA
+// bytes (straight alpha, rows top down) in `allocator`; nil on the web or on failure. The background
+// is transparent, but opaque black on Windows. UI thread only, outside any on_draw.
+render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, allocator := context.allocator) -> []u8 {
+	if width <= 0 || height <= 0 || draw == nil do return nil
+	out, err := make([]u8, width * height * 4, allocator)
+	if err != nil do return nil
+	if !g_backend.render_offscreen(width, height, draw, user, out) {
+		delete(out, allocator)
+		return nil
+	}
+	return out
+}
+
+// The backends' offscreen draw: `draw` with what it left pushed popped after it.
+@(private)
+offscreen_draw :: proc(p: ^Painter, draw: proc(user: rawptr, p: ^Painter), user: rawptr) {
+	draw(user, p)
+	for p.clips > 0 {
+		if painter_top_turn(p) do transform_pop(p)
+		else do clip_pop(p)
+	}
+}
+
+// Premultiplied pixels to straight alpha, in place.
+@(private)
+offscreen_unpremultiply :: proc "contextless" (px: []u8) {
+	for i := 0; i + 3 < len(px); i += 4 {
+		a := u32(px[i + 3])
+		if a == 255 || a == 0 do continue
+		px[i]     = u8(min(255, (u32(px[i]) * 255 + a / 2) / a))
+		px[i + 1] = u8(min(255, (u32(px[i + 1]) * 255 + a / 2) / a))
+		px[i + 2] = u8(min(255, (u32(px[i + 2]) * 255 + a / 2) / a))
+	}
+}
+
 fill_rect :: proc(p: ^Painter, x, y, w, h: f64, color: Color) {
 	_fill_rect(p, x, y, w, h, color)
 }
@@ -1632,6 +1668,46 @@ lifecycle_notify :: proc(state: App_State) {
 	callback_enter()
 	defer callback_exit()
 	g_lifecycle.handler(g_lifecycle.user, state)
+}
+
+// Called on the UI thread with each file to open (macOS open events, Windows send_open_file).
+// Paths that arrive before a handler is set wait for it; command-line paths are in os.args.
+set_open_files_handler :: proc(handler: proc(user: rawptr, path: string), user: rawptr) {
+	g_open_files.handler, g_open_files.user = handler, user
+	if handler != nil && len(g_open_files.waiting) > 0 && g_main_ctx.allocator.procedure != nil do post_main(open_files_flush, nil)
+}
+
+// Hands `path` to a running instance of this executable: Windows only, false elsewhere.
+send_open_file :: proc(path: string) -> bool {
+	return _send_open_file(path)
+}
+
+@(private) g_open_files: struct {
+	handler: proc(user: rawptr, path: string),
+	user:    rawptr,
+	waiting: [dynamic]string, // nv_heap, waiting for a handler
+}
+
+// The backends' open point (see set_open_files_handler): `path` is copied.
+@(private)
+open_files_notify :: proc(path: string) {
+	if path == "" do return
+	if g_open_files.waiting == nil do g_open_files.waiting = make([dynamic]string, nv_heap())
+	append(&g_open_files.waiting, strings.clone(path, nv_heap()))
+	if g_open_files.handler != nil && g_main_ctx.allocator.procedure != nil do post_main(open_files_flush, nil)
+}
+
+@(private)
+open_files_flush :: proc(_: rawptr) {
+	if g_open_files.handler == nil do return
+	callback_enter()
+	defer callback_exit()
+	for len(g_open_files.waiting) > 0 {
+		path := g_open_files.waiting[0]
+		ordered_remove(&g_open_files.waiting, 0)
+		g_open_files.handler(g_open_files.user, path)
+		delete(path, nv_heap())
+	}
 }
 
 bitmap_free :: proc(b: ^Bitmap) {

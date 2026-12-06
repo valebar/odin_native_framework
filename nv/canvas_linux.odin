@@ -371,3 +371,34 @@ _transform_pop :: proc(p: ^Painter) {
 	if vg := gl_of(p); vg != nil { gl_clip_pop(vg); return }
 	cairo_restore((^cairo_t)(p.native))
 }
+
+// A cairo image surface: the cairo drawing of a canvas without its GPU (gl_of answers nil for the
+// stand-in canvas), ARGB32 premultiplied in native order (B, G, R, A on little-endian) turned to RGBA.
+@(private)
+_render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool {
+	surface := cairo_image_surface_create(CAIRO_FORMAT_ARGB32, i32(width), i32(height))
+	if cairo_image_surface_get_data(surface) == nil { // an error surface (too large, out of memory)
+		cairo_surface_destroy(surface)
+		return false
+	}
+	defer cairo_surface_destroy(surface)
+	cr := cairo_create(surface)
+	c: Linux_Canvas
+	h := Canvas_Handle{extra = &c, ctx = context}
+	p := Painter{h = &h, native = cr}
+	offscreen_draw(&p, draw, user)
+	cairo_destroy(cr)
+	cairo_surface_flush(surface)
+	data := cairo_image_surface_get_data(surface)
+	stride := int(cairo_image_surface_get_stride(surface))
+	for y in 0 ..< height {
+		row := data[y * stride:]
+		dst := out[y * width * 4:]
+		for x in 0 ..< width {
+			px := (^u32)(&row[x * 4])^
+			dst[x * 4], dst[x * 4 + 1], dst[x * 4 + 2], dst[x * 4 + 3] = u8(px >> 16), u8(px >> 8), u8(px), u8(px >> 24)
+		}
+	}
+	offscreen_unpremultiply(out)
+	return true
+}

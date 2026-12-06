@@ -48,6 +48,7 @@ package nv
 	button_set_title:    proc(h: ^Button_Handle, title: string),
 	canvas_init:         proc(h: ^Canvas_Handle),
 	canvas_redraw:       proc(h: ^Canvas_Handle),
+	render_offscreen:    proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool, // see render_offscreen
 	image_init:          proc(h: ^Image_Handle),
 	image_set_bitmap:    proc(h: ^Image_Handle),
 
@@ -121,6 +122,7 @@ package nv
 	button_set_title    = _button_set_title,
 	canvas_init         = _canvas_init,
 	canvas_redraw       = _canvas_redraw,
+	render_offscreen    = _render_offscreen,
 	image_init          = _image_init,
 	image_set_bitmap    = _image_set_bitmap,
 	bitmap_decode       = _bitmap_decode,

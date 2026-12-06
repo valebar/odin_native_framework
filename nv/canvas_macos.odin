@@ -159,3 +159,17 @@ canvas_gesture :: proc "c" (self: NS.id, event: NS.id, part: u8) {
 	}
 	if phase & (8 | 16) != 0 do canvas_pinch_part(h, part, .Up, f64(p.x), f64(p.y), mods)
 }
+
+// The offscreen context as the current NSGraphicsContext (flipped), for drawAtPoint:withAttributes:.
+@(private)
+apple_offscreen_enter :: proc(ctx: CGContextRef) -> rawptr {
+	send(nil, Graphics_Context, "saveGraphicsState")
+	gc := send(^Graphics_Context, Graphics_Context, "graphicsContextWithCGContext:flipped:", rawptr(ctx), NS.BOOL(true))
+	send(nil, Graphics_Context, "setCurrentContext:", gc)
+	return nil
+}
+
+@(private)
+apple_offscreen_leave :: proc(_: rawptr) {
+	send(nil, Graphics_Context, "restoreGraphicsState")
+}

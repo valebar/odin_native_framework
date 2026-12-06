@@ -872,6 +872,12 @@ canvas_clip_rect :: proc "contextless" (env: JNI_Env, self: jobject, left: f32, 
 	return jni_call_bool(env, self, &jm_canvas_clip_rect, jv_float(left), jv_float(top), jv_float(right), jv_float(bottom))
 }
 
+// android.graphics.Canvas.<init>(android.graphics.Bitmap)
+jm_canvas_new := Jni_Method{cls = &jc_canvas, name = "<init>", sig = "(Landroid/graphics/Bitmap;)V"}
+canvas_new :: proc "contextless" (env: JNI_Env, bitmap: jobject) -> jobject {
+	return jni_new_object(env, &jm_canvas_new, jv_obj(bitmap))
+}
+
 // android.graphics.RectF.<init>(float, float, float, float)
 jm_rect_f_new := Jni_Method{cls = &jc_rect_f, name = "<init>", sig = "(FFFF)V"}
 rect_f_new :: proc "contextless" (env: JNI_Env, left: f32, top: f32, right: f32, bottom: f32) -> jobject {
@@ -936,6 +942,12 @@ bitmap_get_height :: proc "contextless" (env: JNI_Env, self: jobject) -> jint {
 jm_bitmap_create_bitmap := Jni_Method{cls = &jc_bitmap, name = "createBitmap", sig = "(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;", static = true}
 bitmap_create_bitmap :: proc "contextless" (env: JNI_Env, width: int, height: int, config: jobject) -> jobject {
 	return jni_call_object(env, nil, &jm_bitmap_create_bitmap, jv_int(width), jv_int(height), jv_obj(config))
+}
+
+// android.graphics.Bitmap.recycle()
+jm_bitmap_recycle := Jni_Method{cls = &jc_bitmap, name = "recycle", sig = "()V"}
+bitmap_recycle :: proc "contextless" (env: JNI_Env, self: jobject) {
+	jni_call_void(env, self, &jm_bitmap_recycle)
 }
 
 // static android.graphics.Bitmap$Config.valueOf(java.lang.String)

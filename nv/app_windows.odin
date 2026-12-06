@@ -124,6 +124,8 @@ window_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 	case win.WM_DESTROY:
 		win.PostQuitMessage(0)
 		return 0
+	case win.WM_COPYDATA: // a path send_open_file handed over (open_files_windows.odin)
+		if open_files_copydata(hwnd, (^win.COPYDATASTRUCT)(uintptr(lparam))) do return 1
 	}
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 }

@@ -228,8 +228,6 @@ foreign gobj3 {
 
 @(default_calling_convention="c")
 foreign cairo3 {
-	cairo_create       :: proc(target: ^cairo_surface_t) -> ^cairo_t ---
-	cairo_destroy      :: proc(cr: ^cairo_t) ---
 	cairo_paint        :: proc(cr: ^cairo_t) ---
 	cairo_new_sub_path :: proc(cr: ^cairo_t) ---
 	cairo_curve_to     :: proc(cr: ^cairo_t, x1, y1, x2, y2, x3, y3: f64) ---

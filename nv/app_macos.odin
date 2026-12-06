@@ -34,6 +34,7 @@ _run :: proc() {
 	delegate := AK.application_delegate_register_and_alloc({
 		applicationShouldTerminateAfterLastWindowClosed = proc(_: ^AK.Application) -> bool { return true },
 		applicationWillTerminate = proc(_: ^NS.Notification) { quit_notify() },
+		applicationOpenURLs = macos_open_urls,
 	}, "NVAppDelegate", context)
 	app->setDelegate(delegate)
 	theme_start()
@@ -80,4 +81,16 @@ _run :: proc() {
 @(private)
 _quit :: proc() {
 	AK.Application.sharedApplication()->terminate(nil)
+}
+
+// application:openURLs: (which AppKit prefers over openFile:): each file URL's path to the open handler.
+@(private)
+macos_open_urls :: proc(_: ^AK.Application, urls: ^NS.Array) {
+	n := send(NS.UInteger, urls, "count")
+	for i in 0 ..< n {
+		url := send(^NS.Object, urls, "objectAtIndex:", i)
+		if url == nil || !send(NS.BOOL, url, "isFileURL") do continue
+		path := send(cstring, send(^NS.Object, url, "path"), "UTF8String")
+		if path != nil do open_files_notify(string(path))
+	}
 }

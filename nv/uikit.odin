@@ -15,6 +15,8 @@ import NS "core:sys/darwin/Foundation"
 foreign uikit {
 	UIApplicationMain :: proc "c" (argc: i32, argv: [^]cstring, principal: ^NS.String, delegate: ^NS.String) -> i32 ---
 	UIGraphicsGetCurrentContext :: proc "c" () -> CGContextRef ---
+	UIGraphicsPushContext :: proc "c" (ctx: CGContextRef) ---
+	UIGraphicsPopContext :: proc "c" () ---
 }
 
 @(objc_class="UIView")

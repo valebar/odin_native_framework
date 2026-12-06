@@ -309,6 +309,8 @@ foreign cairo {
 	cairo_surface_mark_dirty     :: proc(surface: ^cairo_surface_t) ---
 	cairo_surface_flush          :: proc(surface: ^cairo_surface_t) ---
 	cairo_surface_destroy        :: proc(surface: ^cairo_surface_t) ---
+	cairo_create                 :: proc(target: ^cairo_surface_t) -> ^cairo_t ---
+	cairo_destroy                :: proc(cr: ^cairo_t) ---
 }
 
 // Pango text attributes (font_linux.odin) and the fontconfig registration of loaded fonts.

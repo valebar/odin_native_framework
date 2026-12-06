@@ -122,3 +122,9 @@ _transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 
 _transform_pop :: proc(p: ^Painter) {
 	js_clip_pop()
 }
+
+// No offscreen image on the web (see render_offscreen).
+@(private)
+_render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool {
+	return false
+}

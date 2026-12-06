@@ -69,6 +69,7 @@ foreign cg {
 	CGFontRelease                  :: proc(font: CGFontRef) ---
 	CGContextSetTextMatrix         :: proc(c: CGContextRef, t: CGAffineTransform) ---
 	CGContextSetTextPosition       :: proc(c: CGContextRef, x, y: NS.Float) ---
+	CGContextFlush                 :: proc(c: CGContextRef) ---
 }
 
 CGAffineTransform :: struct { a, b, c, d, tx, ty: NS.Float }
@@ -748,4 +749,32 @@ _transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 
 @(private)
 _transform_pop :: proc(p: ^Painter) {
 	CGContextRestoreGState(CGContextRef(p.native))
+}
+
+// An RGBA bitmap context over `out`, flipped to a top-left origin as the canvases' are, with a
+// stand-in canvas for the text caches and, for the multi-line text drawn through the string
+// drawing API, the context made current (apple_offscreen_enter).
+@(private)
+_render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool {
+	NS.scoped_autoreleasepool() // the draw's strings and attributes, as drawRect:'s
+	space := CGColorSpaceCreateDeviceRGB()
+	defer CGColorSpaceRelease(space)
+	ctx := CGBitmapContextCreate(raw_data(out), uint(width), uint(height), 8, uint(width * 4), space, CG_IMAGE_ALPHA_PREMULTIPLIED_LAST)
+	if ctx == nil do return false
+	defer CGContextRelease(ctx)
+	CGContextTranslateCTM(ctx, 0, NS.Float(height))
+	CGContextScaleCTM(ctx, 1, -1)
+	c := new(Apple_Canvas, nv_heap())
+	defer {
+		apple_canvas_dispose(c)
+		free(c, nv_heap())
+	}
+	h := Canvas_Handle{extra = c, ctx = context}
+	p := Painter{h = &h, native = rawptr(ctx)}
+	saved := apple_offscreen_enter(ctx)
+	offscreen_draw(&p, draw, user)
+	apple_offscreen_leave(saved)
+	CGContextFlush(ctx)
+	offscreen_unpremultiply(out)
+	return true
 }

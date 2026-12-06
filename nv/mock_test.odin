@@ -86,6 +86,7 @@ mock_backend := Backend{
 	button_set_title    = mock_button_set_title,
 	canvas_init         = mock_canvas_init,
 	canvas_redraw       = mock_canvas_redraw,
+	render_offscreen    = mock_render_offscreen,
 	image_init          = mock_image_init,
 	image_set_bitmap    = mock_image_set_bitmap,
 	bitmap_decode       = mock_bitmap_decode,
@@ -143,6 +144,7 @@ mock_begin :: proc(t: ^testing.T) {
 	g_keyboard_inset = 0
 	g_window = {}
 	g_auto = {}
+	g_open_files = {}
 	g_backend = mock_backend
 	g_draw_mock = mock_log
 	mock = {t = t, nav_pop_ok = true, decode_ok = true, font_ok = true}
@@ -460,6 +462,13 @@ mock_button_set_title :: proc(h: ^Button_Handle, title: string) {
 mock_canvas_init :: proc(h: ^Canvas_Handle) {
 	h.root = mock_view("canvas")
 	mock_log("canvas_init")
+}
+
+mock_render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool {
+	h := Canvas_Handle{}
+	p := Painter{h = &h}
+	offscreen_draw(&p, draw, user)
+	return true
 }
 
 mock_canvas_redraw :: proc(h: ^Canvas_Handle) {

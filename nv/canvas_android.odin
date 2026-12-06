@@ -309,3 +309,48 @@ _transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 
 _transform_pop :: proc(p: ^Painter) {
 	canvas_restore(g_android.env, jobject(p.native))
 }
+
+// A Canvas over a mutable ARGB_8888 Bitmap, with the stand-in canvas's own fill and stroke Paints,
+// unscaled (a unit a pixel); the pixels read back through AndroidBitmap_lockPixels (R, G, B, A in
+// memory, premultiplied).
+@(private)
+_render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool {
+	env := g_android.env
+	config := bitmap_config_value_of(env, "ARGB_8888")
+	bmp := bitmap_create_bitmap(env, width, height, config)
+	jni_delete_local_ref(env, config)
+	if bmp == nil do return false
+	defer {
+		bitmap_recycle(env, bmp)
+		jni_delete_local_ref(env, bmp)
+	}
+	cv := canvas_new(env, bmp)
+	if cv == nil do return false
+	defer jni_delete_local_ref(env, cv)
+	fill := paint_new(env, ANDROID_ANTI_ALIAS_FLAG)
+	stroke := paint_new(env, ANDROID_ANTI_ALIAS_FLAG)
+	style := paint_style_value_of(env, "STROKE")
+	paint_set_style(env, stroke, style)
+	jni_delete_local_ref(env, style)
+	rect := rect_f_new(env, 0, 0, 0, 0)
+	defer {
+		jni_delete_local_ref(env, rect)
+		jni_delete_local_ref(env, stroke)
+		jni_delete_local_ref(env, fill)
+	}
+	c := Android_Canvas{rect = rect}
+	h := Canvas_Handle{fill = rawptr(fill), stroke = rawptr(stroke), extra = &c, ctx = context}
+	p := Painter{h = &h, native = rawptr(cv)}
+	offscreen_draw(&p, draw, user)
+	info: Android_Bitmap_Info
+	if AndroidBitmap_getInfo(env, bmp, &info) != 0 do return false
+	src: rawptr
+	if AndroidBitmap_lockPixels(env, bmp, &src) != 0 do return false
+	defer AndroidBitmap_unlockPixels(env, bmp)
+	if src == nil do return false
+	for y in 0 ..< height {
+		copy(out[y * width * 4:][:width * 4], ([^]u8)(src)[y * int(info.stride):][:width * 4])
+	}
+	offscreen_unpremultiply(out)
+	return true
+}

@@ -409,7 +409,7 @@ rect_f :: #force_inline proc "contextless" (x, y, w, h: f64) -> D2D1_RECT_F {
 @(private)
 _fill_rect :: proc(p: ^Painter, x, y, w, h: f64, color: Color) {
 	snap :: proc(v, size: f64) -> (start, length: f64) {
-		s := f64(g_windows.dpi) / 96
+		s := f64(g_d2d.dpi) / 96 // the target's, 96 offscreen
 		a, b := math.round(v * s) / s, math.round((v + size) * s) / s
 		return b > a ? a : v, b > a ? b - a : size
 	}
@@ -854,4 +854,51 @@ canvas_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		return 0
 	}
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+// The shared target bound to a memory DC over a top-down DIB section at 96 DPI (a unit a pixel),
+// with a stand-in canvas for the transforms; the next paint sets the window's DPI again. The
+// target ignores alpha (ClearType), so the image is opaque: black where nothing was drawn.
+@(private)
+_render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool {
+	if g_d2d.drawing do return false
+	rt := (^ID2D1RenderTarget)(d2d_target())
+	if rt == nil do return false
+	bits: rawptr
+	bmp := dib_section(i32(width), i32(height), &bits)
+	if bmp == nil || bits == nil do return false
+	defer win.DeleteObject(win.HGDIOBJ(bmp))
+	mem := win.CreateCompatibleDC(nil)
+	if mem == nil do return false
+	defer win.DeleteDC(mem)
+	old := win.SelectObject(mem, win.HGDIOBJ(bmp))
+	defer win.SelectObject(mem, old)
+	rt->SetDpi(96, 96)
+	g_d2d.dpi = 96
+	rc := win.RECT{0, 0, i32(width), i32(height)}
+	if g_d2d.target->BindDC(mem, &rc) < 0 do return false
+	g_d2d.drawing = true
+	rt->BeginDraw()
+	identity := D2D1_MATRIX_3X2_F{1, 0, 0, 1, 0, 0}
+	rt->SetTransform(&identity)
+	black := D2D1_COLOR_F{0, 0, 0, 1}
+	rt->Clear(&black)
+	g_d2d.paints += 1
+	c: Windows_Canvas
+	h := Canvas_Handle{extra = &c, ctx = context}
+	p := Painter{h = &h, native = g_d2d.target}
+	offscreen_draw(&p, draw, user)
+	hr := rt->EndDraw(nil, nil)
+	g_d2d.drawing = false
+	if hr == D2DERR_RECREATE_TARGET {
+		d2d_target_free()
+		return false
+	}
+	if hr < 0 do return false
+	GdiFlush() // the DIB's bits are read directly
+	src := ([^]u8)(bits)
+	for i := 0; i < width * height * 4; i += 4 { // B, G, R, x
+		out[i], out[i + 1], out[i + 2], out[i + 3] = src[i + 2], src[i + 1], src[i], 255
+	}
+	return true
 }
