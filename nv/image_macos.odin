@@ -41,7 +41,7 @@ image_draw_rect :: proc "c" (self: NS.id, _: NS.SEL, _: NS.Rect) {
 	bounds := send(NS.Rect, (^NS.Object)(self), "bounds")
 	r := image_fit_rect(h.image.fit, h.bitmap, f64(bounds.size.width), f64(bounds.size.height))
 	p := Painter{native = send(rawptr, gc, "CGContext")}
-	_draw_image(&p, h.bitmap, r[0], r[1], r[2], r[3])
+	_draw_image(&p, h.bitmap, r[0], r[1], r[2], r[3], true, 1)
 }
 
 @(private)

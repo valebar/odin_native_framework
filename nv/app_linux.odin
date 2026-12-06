@@ -187,7 +187,11 @@ linux_header_update :: proc(fullscreen: bool) {
 	gx_header_move(header, in_content)
 	g_object_unref(header)
 	g_linux.header_in_content = in_content
+	linux_header_visibility()
 }
+
+@(private)
+_immersive_changed :: proc() {}
 
 // A press outside the focused entry unfocuses it (Flutter's onTapOutside), which hides an on-screen keyboard.
 @(private)

@@ -172,6 +172,36 @@ test_transforms_nest_with_clips :: proc(t: ^testing.T) {
 		"clip_pop", "transform_pop", "clip_pop")
 }
 
+// Alpha layers nest with the clips and transforms: a pop of the wrong kind does nothing, what
+// on_draw leaves pushed is popped after it, and an image's alpha is logged below 1.
+@(test)
+test_alpha_layers_nest :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	h: ^Canvas_Handle
+	run({title = "C", user = &h, build = proc(user: rawptr, _: ^Page_Handle) -> View {
+		(^^Canvas_Handle)(user)^ = canvas_create({on_draw = proc(_: rawptr, p: ^Painter, w, h: f64) {
+			alpha_pop(p) // none pushed
+			alpha_push(p, 1.5) // clamped
+			clip_push(p, 0, 0, w, h)
+			alpha_pop(p) // the clip is inside
+			clip_pop(p)
+			alpha_pop(p)
+			b := Bitmap{width = 1, height = 1}
+			draw_image(p, &b, 0, 0, 2, 2, true, 0.5)
+			draw_image(p, &b, 0, 0, 2, 2)
+			draw_image(p, &b, 0, 0, 2, 2, true, 0) // nothing
+			transform_push(p, 1, 1, 0)
+			alpha_push(p, 0.25) // both left pushed
+		}})
+		return view((^^Canvas_Handle)(user)^)
+	}})
+	mock_log_clear()
+	canvas_draw_notify(h, nil, 100, 50)
+	expect_log(t, "alpha_push 1", "clip_push 0 0 100 50", "clip_pop", "alpha_pop", "draw_image 0 0 2 2 0.5", "draw_image 0 0 2 2",
+		"transform_push 1 1 0", "alpha_push 0.25", "alpha_pop", "transform_pop")
+}
+
 // A zoom and a rotation reported as two gestures make one pinch: Down with the first, Up with the
 // last, the rotation since the pinch began.
 @(test)
@@ -242,4 +272,59 @@ test_draw_text_rotated :: proc(t: ^testing.T) {
 	mock_log_clear()
 	canvas_draw_notify(h, nil, 100, 50)
 	expect_log(t, "draw_text_rotated Y 3 40 -1.5")
+}
+
+Mock_Key :: struct {
+	key:  Key,
+	down: bool,
+	mods: Modifiers,
+}
+
+Mock_Keys :: struct {
+	canvas: ^Canvas_Handle,
+	plain:  ^Canvas_Handle, // no on_key
+	keys:   [dynamic]Mock_Key,
+}
+
+// on_key: downs (repeats too) and their ups, handled or not as the app says; an up without its
+// down is dropped; a lost focus sends the ups; canvas_focus only for a canvas with on_key.
+@(test)
+test_canvas_keys :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	mk: Mock_Keys
+	defer delete(mk.keys)
+	run({title = "K", user = &mk, build = proc(user: rawptr, _: ^Page_Handle) -> View {
+		mk := (^Mock_Keys)(user)
+		mk.canvas = canvas_create({
+			on_draw = proc(_: rawptr, _: ^Painter, _, _: f64) {},
+			on_key = proc(user: rawptr, key: Key, down: bool) -> bool {
+				append(&(^Mock_Keys)(user).keys, Mock_Key{key, down, modifiers()})
+				return key != .Tab
+			},
+			user = mk,
+		})
+		mk.plain = canvas_create({on_draw = proc(_: rawptr, _: ^Painter, _, _: f64) {}})
+		return view(mk.canvas)
+	}})
+	mock_log_clear()
+	canvas_focus(mk.canvas)
+	canvas_focus(mk.plain)
+	expect_log(t, "canvas_focus")
+
+	testing.expect(t, canvas_key_notify(mk.canvas, .Left, true, {.Shift}))
+	testing.expect(t, canvas_key_notify(mk.canvas, .Left, true)) // a repeat
+	testing.expect(t, canvas_key_notify(mk.canvas, .Left, false))
+	testing.expect(t, !canvas_key_notify(mk.canvas, .Right, false)) // its down went elsewhere
+	testing.expect(t, !canvas_key_notify(mk.canvas, .Tab, true)) // not handled
+	testing.expect(t, canvas_key_notify(mk.canvas, .Up, true))
+	canvas_key_blur(mk.canvas) // in Key order
+	testing.expect(t, !canvas_key_notify(mk.plain, .Left, true))
+	testing.expect_value(t, g_callback_depth, 0)
+	testing.expect_value(t, modifiers(), Modifiers{})
+	want := []Mock_Key{{.Left, true, {.Shift}}, {.Left, true, {}}, {.Left, false, {}}, {.Tab, true, {}},
+		{.Up, true, {}}, {.Up, false, {}}, {.Tab, false, {}}}
+	testing.expect_value(t, len(mk.keys), len(want))
+	for w, i in want do if i < len(mk.keys) do testing.expect_value(t, mk.keys[i], w)
+	testing.expect_value(t, mk.canvas.keys, bit_set[Key]{})
 }

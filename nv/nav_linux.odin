@@ -4,7 +4,9 @@ package nv
 
 // Linux navigation backend: pages are children of a GtkStack that slides between them, the
 // window title is the page title (shown by the header bar), the header bar's back button appears
-// on pushed pages and the top page's actions are buttons packed at the header bar's end.
+// on pushed pages and the top page's actions are buttons packed at the header bar's end. A page with
+// its bar hidden empties the header bar (no title, back, menu, leading, trailing, actions), which
+// keeps the window's buttons while it is the titlebar, and hides it while it sits atop the content.
 
 import "core:strings"
 
@@ -94,17 +96,33 @@ _nav_trailing_changed :: proc(e: ^Page_Handle) {
 
 @(private)
 _nav_menu_changed :: proc(e: ^Page_Handle) {
-	if e == g_nav[len(g_nav) - 1] do gtk_widget_set_visible(g_linux.menu, gboolean(nav_shows_menu(e)))
+	if e == g_nav[len(g_nav) - 1] do gtk_widget_set_visible(g_linux.menu, gboolean(nav_shows_menu(e) && !e.bar_hidden))
+}
+
+@(private)
+_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+	if e == g_nav[len(g_nav) - 1] do nav_update_chrome(e)
 }
 
 @(private)
 nav_update_chrome :: proc(e: ^Page_Handle) {
 	nav_set_title(e)
-	gtk_widget_set_visible(g_linux.back, len(g_nav) > 1)
-	gtk_widget_set_visible(g_linux.menu, gboolean(nav_shows_menu(e)))
+	gtk_widget_set_visible(g_linux.back, len(g_nav) > 1 && !e.bar_hidden)
+	gtk_widget_set_visible(g_linux.menu, gboolean(nav_shows_menu(e) && !e.bar_hidden))
+	gtk_widget_set_visible(g_linux.leading, gboolean(!e.bar_hidden))
+	gtk_widget_set_visible(g_linux.trailing, gboolean(!e.bar_hidden))
 	nav_set_leading(e)
 	nav_set_trailing(e)
 	nav_rebuild_actions(e)
+	linux_header_visibility()
+}
+
+// The header goes with the top page's bar only while it sits atop the content: as the titlebar it
+// carries the window's buttons.
+@(private)
+linux_header_visibility :: proc() {
+	if len(g_nav) == 0 do return
+	gtk_widget_set_visible(g_linux.header, gboolean(!(g_linux.header_in_content && g_nav[len(g_nav) - 1].bar_hidden)))
 }
 
 // The holder after back / menu shows the page's bar_leading. Taking a view out of it drops the
@@ -148,7 +166,7 @@ unref_widget :: proc(data: rawptr) {
 
 @(private)
 nav_set_title :: proc(e: ^Page_Handle) {
-	gx_set_title(strings.clone_to_cstring(e.page.title, context.temp_allocator))
+	gx_set_title(strings.clone_to_cstring(e.bar_hidden ? "" : e.page.title, context.temp_allocator))
 }
 
 @(private)
@@ -177,6 +195,7 @@ nav_rebuild_actions :: proc(e: ^Page_Handle) {
 		g_object_ref_sink(b)
 		g_signal_connect(b, "clicked", rawptr(on_action_clicked), h)
 		gtk_widget_set_sensitive(b, dialog_top_modal() == nil) // a modal dialog keeps the bar disabled
+		if e.bar_hidden do gtk_widget_set_visible(b, false)
 		gtk_header_bar_pack_end(g_linux.header, b)
 		append(&g_linux.actions, b)
 	}

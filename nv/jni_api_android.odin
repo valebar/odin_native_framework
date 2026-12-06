@@ -17,6 +17,8 @@ jc_resources_theme := Jni_Class{name = "android/content/res/Resources$Theme"}
 jc_display_metrics := Jni_Class{name = "android/util/DisplayMetrics"}
 jc_typed_value := Jni_Class{name = "android/util/TypedValue"}
 jc_window := Jni_Class{name = "android/view/Window"}
+jc_window_insets_controller := Jni_Class{name = "android/view/WindowInsetsController"}
+jc_window_insets_type := Jni_Class{name = "android/view/WindowInsets$Type"}
 jc_action_bar := Jni_Class{name = "android/app/ActionBar"}
 jc_action_bar_layout_params := Jni_Class{name = "android/app/ActionBar$LayoutParams"}
 jc_nv_title_view := Jni_Class{name = "nv/NvTitleView"}
@@ -216,6 +218,36 @@ window_get_decor_view :: proc "contextless" (env: JNI_Env, self: jobject) -> job
 	return jni_call_object(env, self, &jm_window_get_decor_view)
 }
 
+// android.view.Window.getInsetsController()
+jm_window_get_insets_controller := Jni_Method{cls = &jc_window, name = "getInsetsController", sig = "()Landroid/view/WindowInsetsController;"}
+window_get_insets_controller :: proc "contextless" (env: JNI_Env, self: jobject) -> jobject {
+	return jni_call_object(env, self, &jm_window_get_insets_controller)
+}
+
+// android.view.WindowInsetsController.hide(int)
+jm_window_insets_controller_hide := Jni_Method{cls = &jc_window_insets_controller, name = "hide", sig = "(I)V"}
+window_insets_controller_hide :: proc "contextless" (env: JNI_Env, self: jobject, types: int) {
+	jni_call_void(env, self, &jm_window_insets_controller_hide, jv_int(types))
+}
+
+// android.view.WindowInsetsController.show(int)
+jm_window_insets_controller_show := Jni_Method{cls = &jc_window_insets_controller, name = "show", sig = "(I)V"}
+window_insets_controller_show :: proc "contextless" (env: JNI_Env, self: jobject, types: int) {
+	jni_call_void(env, self, &jm_window_insets_controller_show, jv_int(types))
+}
+
+// android.view.WindowInsetsController.setSystemBarsBehavior(int)
+jm_window_insets_controller_set_system_bars_behavior := Jni_Method{cls = &jc_window_insets_controller, name = "setSystemBarsBehavior", sig = "(I)V"}
+window_insets_controller_set_system_bars_behavior :: proc "contextless" (env: JNI_Env, self: jobject, behavior: int) {
+	jni_call_void(env, self, &jm_window_insets_controller_set_system_bars_behavior, jv_int(behavior))
+}
+
+// static android.view.WindowInsets$Type.systemBars()
+jm_window_insets_system_bars := Jni_Method{cls = &jc_window_insets_type, name = "systemBars", sig = "()I", static = true}
+window_insets_system_bars :: proc "contextless" (env: JNI_Env) -> jint {
+	return jni_call_int(env, nil, &jm_window_insets_system_bars)
+}
+
 // android.app.ActionBar.setDisplayHomeAsUpEnabled(boolean)
 jm_action_bar_set_display_home_as_up_enabled := Jni_Method{cls = &jc_action_bar, name = "setDisplayHomeAsUpEnabled", sig = "(Z)V"}
 action_bar_set_display_home_as_up_enabled :: proc "contextless" (env: JNI_Env, self: jobject, enabled: bool) {
@@ -256,6 +288,18 @@ action_bar_set_display_show_custom_enabled :: proc "contextless" (env: JNI_Env, 
 jm_action_bar_set_custom_view := Jni_Method{cls = &jc_action_bar, name = "setCustomView", sig = "(Landroid/view/View;Landroid/app/ActionBar$LayoutParams;)V"}
 action_bar_set_custom_view :: proc "contextless" (env: JNI_Env, self: jobject, view: jobject, params: jobject) {
 	jni_call_void(env, self, &jm_action_bar_set_custom_view, jv_obj(view), jv_obj(params))
+}
+
+// android.app.ActionBar.hide()
+jm_action_bar_hide := Jni_Method{cls = &jc_action_bar, name = "hide", sig = "()V"}
+action_bar_hide :: proc "contextless" (env: JNI_Env, self: jobject) {
+	jni_call_void(env, self, &jm_action_bar_hide)
+}
+
+// android.app.ActionBar.show()
+jm_action_bar_show := Jni_Method{cls = &jc_action_bar, name = "show", sig = "()V"}
+action_bar_show :: proc "contextless" (env: JNI_Env, self: jobject) {
+	jni_call_void(env, self, &jm_action_bar_show)
 }
 
 // android.app.ActionBar$LayoutParams.<init>(int, int)
@@ -520,6 +564,50 @@ view_set_on_click_listener :: proc "contextless" (env: JNI_Env, self: jobject, l
 	jni_call_void(env, self, &jm_view_set_on_click_listener, jv_obj(listener))
 }
 
+// android.view.View.setTooltipText(java.lang.CharSequence)
+jm_view_set_tooltip_text := Jni_Method{cls = &jc_view, name = "setTooltipText", sig = "(Ljava/lang/CharSequence;)V"}
+view_set_tooltip_text :: proc (env: JNI_Env, self: jobject, text: string) {
+	text_ := jni_string(env, strings.clone_to_cstring(text, context.temp_allocator))
+	defer jni_delete_local_ref(env, text_)
+	jni_call_void(env, self, &jm_view_set_tooltip_text, jv_obj(text_))
+}
+
+// android.view.View.measure(int, int)
+jm_view_measure := Jni_Method{cls = &jc_view, name = "measure", sig = "(II)V"}
+view_measure :: proc "contextless" (env: JNI_Env, self: jobject, width_spec: int, height_spec: int) {
+	jni_call_void(env, self, &jm_view_measure, jv_int(width_spec), jv_int(height_spec))
+}
+
+// android.view.View.getMeasuredWidth()
+jm_view_get_measured_width := Jni_Method{cls = &jc_view, name = "getMeasuredWidth", sig = "()I"}
+view_get_measured_width :: proc "contextless" (env: JNI_Env, self: jobject) -> jint {
+	return jni_call_int(env, self, &jm_view_get_measured_width)
+}
+
+// android.view.View.getMeasuredHeight()
+jm_view_get_measured_height := Jni_Method{cls = &jc_view, name = "getMeasuredHeight", sig = "()I"}
+view_get_measured_height :: proc "contextless" (env: JNI_Env, self: jobject) -> jint {
+	return jni_call_int(env, self, &jm_view_get_measured_height)
+}
+
+// android.view.View.getWidth()
+jm_view_get_width := Jni_Method{cls = &jc_view, name = "getWidth", sig = "()I"}
+view_get_width :: proc "contextless" (env: JNI_Env, self: jobject) -> jint {
+	return jni_call_int(env, self, &jm_view_get_width)
+}
+
+// android.view.View.getHeight()
+jm_view_get_height := Jni_Method{cls = &jc_view, name = "getHeight", sig = "()I"}
+view_get_height :: proc "contextless" (env: JNI_Env, self: jobject) -> jint {
+	return jni_call_int(env, self, &jm_view_get_height)
+}
+
+// android.view.View.getLocationInWindow(int[])
+jm_view_get_location_in_window := Jni_Method{cls = &jc_view, name = "getLocationInWindow", sig = "([I)V"}
+view_get_location_in_window :: proc "contextless" (env: JNI_Env, self: jobject, location: jobject) {
+	jni_call_void(env, self, &jm_view_get_location_in_window, jv_obj(location))
+}
+
 // android.view.ViewGroup.addView(android.view.View, android.view.ViewGroup$LayoutParams)
 jm_view_group_add_view := Jni_Method{cls = &jc_view_group, name = "addView", sig = "(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V"}
 view_group_add_view :: proc "contextless" (env: JNI_Env, self: jobject, child: jobject, params: jobject) {
@@ -684,6 +772,12 @@ text_view_set_compound_drawables_relative_with_intrinsic_bounds :: proc "context
 jm_text_view_set_compound_drawable_padding := Jni_Method{cls = &jc_text_view, name = "setCompoundDrawablePadding", sig = "(I)V"}
 text_view_set_compound_drawable_padding :: proc "contextless" (env: JNI_Env, self: jobject, pad: int) {
 	jni_call_void(env, self, &jm_text_view_set_compound_drawable_padding, jv_int(pad))
+}
+
+// android.widget.TextView.setGravity(int)
+jm_text_view_set_gravity := Jni_Method{cls = &jc_text_view, name = "setGravity", sig = "(I)V"}
+text_view_set_gravity :: proc "contextless" (env: JNI_Env, self: jobject, gravity: int) {
+	jni_call_void(env, self, &jm_text_view_set_gravity, jv_int(gravity))
 }
 
 // android.widget.Button.<init>(android.content.Context)
@@ -858,6 +952,12 @@ canvas_rotate :: proc "contextless" (env: JNI_Env, self: jobject, degrees: f32) 
 jm_canvas_save := Jni_Method{cls = &jc_canvas, name = "save", sig = "()I"}
 canvas_save :: proc "contextless" (env: JNI_Env, self: jobject) -> jint {
 	return jni_call_int(env, self, &jm_canvas_save)
+}
+
+// android.graphics.Canvas.saveLayerAlpha(float, float, float, float, int)
+jm_canvas_save_layer_alpha := Jni_Method{cls = &jc_canvas, name = "saveLayerAlpha", sig = "(FFFFI)I"}
+canvas_save_layer_alpha :: proc "contextless" (env: JNI_Env, self: jobject, left: f32, top: f32, right: f32, bottom: f32, alpha: int) -> jint {
+	return jni_call_int(env, self, &jm_canvas_save_layer_alpha, jv_float(left), jv_float(top), jv_float(right), jv_float(bottom), jv_int(alpha))
 }
 
 // android.graphics.Canvas.restore()
@@ -1042,10 +1142,16 @@ nv_list_adapter_new :: proc "contextless" (env: JNI_Env, handle: i64) -> jobject
 	return jni_new_object(env, &jm_nv_list_adapter_new, jv_long(handle))
 }
 
-// nv.NvCanvasView.<init>(android.content.Context, long)
-jm_nv_canvas_view_new := Jni_Method{cls = &jc_nv_canvas_view, name = "<init>", sig = "(Landroid/content/Context;J)V"}
-nv_canvas_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject, handle: i64) -> jobject {
-	return jni_new_object(env, &jm_nv_canvas_view_new, jv_obj(ctx), jv_long(handle))
+// nv.NvCanvasView.<init>(android.content.Context, long, boolean)
+jm_nv_canvas_view_new := Jni_Method{cls = &jc_nv_canvas_view, name = "<init>", sig = "(Landroid/content/Context;JZ)V"}
+nv_canvas_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject, handle: i64, keys: bool) -> jobject {
+	return jni_new_object(env, &jm_nv_canvas_view_new, jv_obj(ctx), jv_long(handle), jv_bool(keys))
+}
+
+// nv.NvCanvasView.focus()
+jm_nv_canvas_view_focus := Jni_Method{cls = &jc_nv_canvas_view, name = "focus", sig = "()V"}
+nv_canvas_view_focus :: proc "contextless" (env: JNI_Env, self: jobject) {
+	jni_call_void(env, self, &jm_nv_canvas_view_focus)
 }
 
 // static nv.NvCanvasView.strokePolyline(android.graphics.Canvas, float[], int, android.graphics.Paint)

@@ -46,6 +46,39 @@ canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
 		gtk_widget_add_controller(area, turn)
 		gtk_gesture_group(zoom, turn)
 	}
+
+	canvas_tooltips_connect(h, area)
+
+	// Keys while focused (canvas_focus or a press: on_canvas_drag_begin).
+	if h.canvas.on_key != nil {
+		gtk_widget_set_focusable(area, true)
+		keys := gtk_event_controller_key_new()
+		g_signal_connect(keys, "key-pressed", rawptr(on_canvas_key_pressed), h)
+		g_signal_connect(keys, "key-released", rawptr(on_canvas_key_released), h)
+		gtk_widget_add_controller(area, keys)
+		focus := gtk_event_controller_focus_new()
+		g_signal_connect(focus, "leave", rawptr(on_canvas_focus_leave), h)
+		gtk_widget_add_controller(area, focus)
+	}
+}
+
+on_canvas_key_pressed :: proc "c" (_: ^GtkEventController, keyval, _: u32, state: u32, user: gpointer) -> gboolean {
+	h := (^Canvas_Handle)(user)
+	context = h.ctx
+	k, ok := canvas_keyval(keyval)
+	return gboolean(ok && canvas_key_notify(h, k, true, canvas_mod_bits(state)))
+}
+
+on_canvas_key_released :: proc "c" (_: ^GtkEventController, keyval, _: u32, state: u32, user: gpointer) {
+	h := (^Canvas_Handle)(user)
+	context = h.ctx
+	if k, ok := canvas_keyval(keyval); ok do canvas_key_notify(h, k, false, canvas_mod_bits(state))
+}
+
+on_canvas_focus_leave :: proc "c" (_: ^GtkEventController, user: gpointer) {
+	h := (^Canvas_Handle)(user)
+	context = h.ctx
+	canvas_key_blur(h)
 }
 
 on_canvas_draw :: proc "c" (_: ^GtkWidget, cr: ^cairo_t, width, height: i32, user: gpointer) {
@@ -59,7 +92,10 @@ on_canvas_draw :: proc "c" (_: ^GtkWidget, cr: ^cairo_t, width, height: i32, use
 
 // GdkModifierType: Shift, Control, Alt, Super / Meta.
 canvas_mods :: proc "c" (c: ^GtkEventController) -> Modifiers {
-	f := gtk_event_controller_get_current_event_state(c)
+	return canvas_mod_bits(gtk_event_controller_get_current_event_state(c))
+}
+
+canvas_mod_bits :: proc "contextless" (f: u32) -> Modifiers {
 	m: Modifiers
 	if f & (1 << 0) != 0 do m += {.Shift}
 	if f & (1 << 2) != 0 do m += {.Ctrl}

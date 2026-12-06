@@ -7,7 +7,7 @@ package nv
 // page's actions as its options menu (nativeOnCreateMenu adds the items, item id = index + 1;
 // invalidateOptionsMenu asks for a rebuild). Popped-under pages stay alive as global refs and are
 // set as content again on pop: setContentView removes the previous content first, so a page never
-// has a stale parent.
+// has a stale parent. A page with its bar hidden hides the ActionBar (the content gets its room).
 
 // android.R.drawable names by Icon (after icon_android.odin's drawn ones); "" shows the title as text.
 @(private) android_icon_names := [Icon]cstring{
@@ -68,6 +68,8 @@ android_chrome :: proc(e: ^Page_Handle) {
 	activity := g_android.activity
 	if bar := activity_get_action_bar(env, activity); bar != nil {
 		if g_android.title_view == nil do android_title_install(env, bar)
+		if e.bar_hidden do action_bar_hide(env, bar)
+		else do action_bar_show(env, bar)
 		menu := nav_shows_menu(e) // the up arrow becomes the drawer's menu button (nativeOnMenu)
 		action_bar_set_display_home_as_up_enabled(env, bar, len(g_nav) > 1 || menu)
 		if menu {
@@ -89,6 +91,17 @@ android_chrome :: proc(e: ^Page_Handle) {
 @(private)
 _nav_menu_changed :: proc(e: ^Page_Handle) {
 	if e == g_nav[len(g_nav) - 1] do android_chrome(e)
+}
+
+@(private)
+_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+	if e != g_nav[len(g_nav) - 1] do return
+	env := g_android.env
+	if bar := activity_get_action_bar(env, g_android.activity); bar != nil {
+		if e.bar_hidden do action_bar_hide(env, bar)
+		else do action_bar_show(env, bar)
+		jni_delete_local_ref(env, bar)
+	}
 }
 
 @(private)
@@ -241,7 +254,7 @@ jni_on_lifecycle :: proc "c" (env: JNI_Env, _: jclass, state: jint) {
 }
 
 // Back key or ActionBar up arrow. A modal dialog takes it first and closes, as Android dialogs
-// do, then an open drawer. Returns false on the root page, so the default handling finishes the Activity (or moves the
+// do, then an open drawer, then the back handler. Returns false on the root page, so the default handling finishes the Activity (or moves the
 // task to the back when the launcher started it).
 @(export, link_name="Java_nv_NvActivity_nativeOnBack")
 jni_on_back :: proc "c" (env: JNI_Env, _: jclass) -> jboolean {
@@ -259,6 +272,7 @@ jni_on_back :: proc "c" (env: JNI_Env, _: jclass) -> jboolean {
 		scaffold_close_drawer(s)
 		return 1
 	}
+	if back_handled() do return 1
 	if len(g_nav) <= 1 do return 0
 	callback_enter()
 	defer callback_exit()

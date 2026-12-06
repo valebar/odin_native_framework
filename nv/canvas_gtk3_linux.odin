@@ -21,6 +21,7 @@ canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
 	c := (^Linux_Canvas)(h.extra)
 	events := GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_BUTTON_MOTION_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK | GDK_TOUCH_MASK
 	if h.canvas.on_scale != nil do events |= GDK_TOUCHPAD_GESTURE_MASK
+	if h.canvas.on_key != nil do events |= GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK | GDK_FOCUS_CHANGE_MASK
 	gtk_widget_add_events(area, events)
 
 	drag := gtk_gesture_drag_new(area)
@@ -45,6 +46,35 @@ canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
 		gtk_gesture_group(zoom, turn)
 		c.gestures[1], c.gestures[2] = zoom, turn
 	}
+
+	canvas_tooltips_connect(h, area)
+
+	// Keys while focused (canvas_focus or a press: on_canvas_drag_begin).
+	if h.canvas.on_key != nil {
+		gtk_widget_set_can_focus(area, true)
+		g_signal_connect(area, "key-press-event", rawptr(on_canvas_key_event), h)
+		g_signal_connect(area, "key-release-event", rawptr(on_canvas_key_event), h)
+		g_signal_connect(area, "focus-out-event", rawptr(on_canvas_focus_out), h)
+	}
+}
+
+// GDK_KEY_PRESS 8, GDK_KEY_RELEASE 9.
+on_canvas_key_event :: proc "c" (_: ^GtkWidget, ev: ^GdkEvent, user: gpointer) -> gboolean {
+	h := (^Canvas_Handle)(user)
+	context = h.ctx
+	keyval, state: u32
+	if !gdk_event_get_keyval(ev, &keyval) do return false
+	k, ok := canvas_keyval(keyval)
+	if !ok do return false
+	gdk_event_get_state(ev, &state)
+	return gboolean(canvas_key_notify(h, k, gdk_event_get_event_type(ev) == 8, canvas_mod_bits(state)))
+}
+
+on_canvas_focus_out :: proc "c" (_: ^GtkWidget, _: ^GdkEvent, user: gpointer) -> gboolean {
+	h := (^Canvas_Handle)(user)
+	context = h.ctx
+	canvas_key_blur(h)
+	return false
 }
 
 on_canvas_draw :: proc "c" (area: ^GtkWidget, cr: ^cairo_t, user: gpointer) -> gboolean {

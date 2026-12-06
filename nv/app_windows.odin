@@ -121,6 +121,17 @@ window_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		r := (^win.RECT)(uintptr(lparam))
 		win.SetWindowPos(hwnd, nil, r.left, r.top, r.right - r.left, r.bottom - r.top, win.SWP_NOZORDER | win.SWP_NOACTIVATE)
 		return 0
+	case win.WM_ACTIVATE:
+		// DefWindowProc focuses the window itself: keep the focused child across a deactivation.
+		if hwnd != g_windows.parking do break
+		if win.LOWORD(wparam) == 0 { // WA_INACTIVE
+			f := win.GetFocus()
+			g_windows.focus = f != nil && win.IsChild(hwnd, f) ? f : nil
+		} else if f := g_windows.focus; f != nil && win.HIWORD(wparam) == 0 && win.IsWindow(f) && win.IsChild(hwnd, f) && win.IsWindowVisible(f) {
+			g_windows.focus = nil
+			win.SetFocus(f)
+			return 0
+		}
 	case win.WM_DESTROY:
 		win.PostQuitMessage(0)
 		return 0
@@ -129,6 +140,9 @@ window_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 	}
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 }
+
+@(private)
+_immersive_changed :: proc() {}
 
 // The window closes as at its close button; the loop ends, then the quit handler runs.
 @(private)

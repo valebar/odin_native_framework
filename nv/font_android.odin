@@ -17,7 +17,7 @@ import "core:os"
 _font_load :: proc(f: ^Font, data: []u8) -> bool {
 	env := g_android.env
 	if g_android.cache_dir == "" {
-		dir := context_get_cache_dir(env, g_android.activity)
+		dir := context_get_cache_dir(env, android_context_obj())
 		defer jni_delete_local_ref(env, dir)
 		path := file_get_absolute_path(env, dir)
 		defer jni_delete_local_ref(env, path)

@@ -12,7 +12,7 @@ package nv
 
 @(private)
 _canvas_init :: proc(h: ^Canvas_Handle) {
-	view := js_canvas_create(h)
+	view := js_canvas_create(h, h.canvas.on_key != nil)
 	scope_on_dispose(web_release, rawptr(uintptr(view)))
 	h.root = web_view(view)
 	h.view = rawptr(uintptr(view))
@@ -21,6 +21,12 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 @(private)
 _canvas_redraw :: proc(h: ^Canvas_Handle) {
 	js_canvas_redraw(Web_Id(uintptr(h.view)))
+}
+
+// Focused once it is in the document (nv.js).
+@(private)
+_canvas_focus :: proc(h: ^Canvas_Handle) {
+	js_canvas_focus(Web_Id(uintptr(h.view)))
 }
 
 @(private)
@@ -87,8 +93,8 @@ web_text_font :: proc(style: Text_Style) -> (weight: i32, italic: b32, font: i32
 }
 
 @(private)
-_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
-	js_draw_image(i32(uintptr(b.native)), x, y, w, h, b32(smooth))
+_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alpha: f32) {
+	js_draw_image(i32(uintptr(b.native)), x, y, w, h, b32(smooth), alpha)
 }
 
 // nv.js reads the points through a fresh view of wasm memory.
@@ -120,6 +126,17 @@ _transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 
 
 @(private)
 _transform_pop :: proc(p: ^Painter) {
+	js_clip_pop()
+}
+
+// ctx.save + globalAlpha multiplied: each shape fades on its own (no layer).
+@(private)
+_alpha_push :: proc(p: ^Painter, alpha: f32) {
+	js_alpha_push(alpha)
+}
+
+@(private)
+_alpha_pop :: proc(p: ^Painter, _: f32) {
 	js_clip_pop()
 }
 

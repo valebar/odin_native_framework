@@ -6,7 +6,8 @@ package nv
 // pages below the top stay in the document with `content-visibility: hidden` (nv.css), which keeps
 // their scroll positions. The bar shows the top page's title (also the document title), a back
 // button on pushed pages and the page's actions. nv.js keeps the browser history one entry per
-// depth (js_history), so the browser's Back button pops a page (nv_web_event .Back).
+// depth (js_history), so the browser's Back button pops a page (nv_web_event .Back). A page with its
+// bar hidden hides the whole bar, the pages taking its height.
 
 // The page's .nv-page element (Page_Handle.native).
 @(private)
@@ -78,7 +79,13 @@ _nav_menu_changed :: proc(e: ^Page_Handle) {
 }
 
 @(private)
+_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+	if e == g_nav[len(g_nav) - 1] do js_hidden(g_web.bar, b32(e.bar_hidden))
+}
+
+@(private)
 nav_update_chrome :: proc(e: ^Page_Handle) {
+	js_hidden(g_web.bar, b32(e.bar_hidden))
 	nav_set_title(e)
 	js_hidden(g_web.back, len(g_nav) <= 1)
 	js_hidden(g_web.menu, !nav_shows_menu(e))

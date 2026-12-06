@@ -75,6 +75,7 @@ Jni_Field :: struct {
 @(private) JNI_GET_STATIC_METHOD_ID  :: 113
 @(private) JNI_CALL_STATIC_OBJECT_A  :: 116
 @(private) JNI_CALL_STATIC_BOOLEAN_A :: 119
+@(private) JNI_CALL_STATIC_INT_A     :: 131
 @(private) JNI_CALL_STATIC_VOID_A    :: 143
 @(private) JNI_GET_STATIC_FIELD_ID    :: 144
 @(private) JNI_GET_STATIC_INT_FIELD   :: 150
@@ -84,8 +85,10 @@ Jni_Field :: struct {
 @(private) JNI_RELEASE_STRING_UTF_CHARS :: 170
 @(private) JNI_GET_ARRAY_LENGTH      :: 171
 @(private) JNI_NEW_BYTE_ARRAY        :: 176
+@(private) JNI_NEW_INT_ARRAY         :: 179
 @(private) JNI_NEW_FLOAT_ARRAY       :: 181
 @(private) JNI_GET_BYTE_ARRAY_REGION :: 200
+@(private) JNI_GET_INT_ARRAY_REGION  :: 203
 @(private) JNI_SET_BYTE_ARRAY_REGION :: 208
 @(private) JNI_SET_FLOAT_ARRAY_REGION :: 213
 @(private) JNI_EXCEPTION_CHECK       :: 228
@@ -217,7 +220,8 @@ jni_call_bool :: proc "contextless" (env: JNI_Env, obj: jobject, m: ^Jni_Method,
 jni_call_int :: proc "contextless" (env: JNI_Env, obj: jobject, m: ^Jni_Method, args: ..jvalue) -> jint {
 	id := jni_method_id(env, m)
 	if id == nil do return 0
-	res := jni_fn(env, proc "c" (JNI_Env, jobject, jmethodID, [^]jvalue) -> jint, JNI_CALL_INT_METHOD_A)(env, obj, id, raw_data(args))
+	index := m.static ? JNI_CALL_STATIC_INT_A : JNI_CALL_INT_METHOD_A
+	res := jni_fn(env, proc "c" (JNI_Env, jobject, jmethodID, [^]jvalue) -> jint, index)(env, m.static ? jobject(m.cls.ref) : obj, id, raw_data(args))
 	jni_check(env)
 	return res
 }
@@ -244,6 +248,16 @@ jni_byte_array :: proc "contextless" (env: JNI_Env, data: []u8) -> jobject {
 // A new float[n]; a local ref, nil when out of memory.
 jni_float_array :: proc "contextless" (env: JNI_Env, n: int) -> jobject {
 	return jni_fn(env, proc "c" (JNI_Env, jint) -> jobject, JNI_NEW_FLOAT_ARRAY)(env, jint(n))
+}
+
+// A new int[n]; a local ref, nil when out of memory.
+jni_int_array :: proc "contextless" (env: JNI_Env, n: int) -> jobject {
+	return jni_fn(env, proc "c" (JNI_Env, jint) -> jobject, JNI_NEW_INT_ARRAY)(env, jint(n))
+}
+
+// Copies the start of the int[] `arr` into `out`.
+jni_get_ints :: proc "contextless" (env: JNI_Env, arr: jobject, out: []jint) {
+	jni_fn(env, proc "c" (JNI_Env, jobject, jint, jint, [^]jint), JNI_GET_INT_ARRAY_REGION)(env, arr, 0, jint(len(out)), raw_data(out))
 }
 
 // Copies `data` into the start of the float[] `arr`.

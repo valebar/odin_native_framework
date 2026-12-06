@@ -91,6 +91,7 @@ foreign gdi32 {
 	nav_leading_home: win.HWND, // the root of the page it belongs to, where it is parked when not shown
 	nav_trailing: win.HWND, // the top page's bar_trailing, moved into the bar before the actions; nil for none
 	nav_trailing_home: win.HWND, // the root of the page it belongs to, where it is parked when not shown
+	focus:      win.HWND, // the child to focus on the main window's next activation (WM_ACTIVATE)
 	dpi:        u32,
 	font:       win.HFONT, // message font (Segoe UI 9pt): list subtitles, inputs, buttons, plain labels
 	bold:       win.HFONT, // bold message font: list titles

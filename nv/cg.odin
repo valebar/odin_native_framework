@@ -50,6 +50,9 @@ foreign cg {
 	CGContextClosePath         :: proc(c: CGContextRef) ---
 	CGContextFillPath          :: proc(c: CGContextRef) --- // non-zero winding
 	CGContextSaveGState        :: proc(c: CGContextRef) ---
+	CGContextSetAlpha          :: proc(c: CGContextRef, alpha: NS.Float) ---
+	CGContextBeginTransparencyLayer :: proc(c: CGContextRef, aux: rawptr) ---
+	CGContextEndTransparencyLayer   :: proc(c: CGContextRef) ---
 	CGContextRestoreGState     :: proc(c: CGContextRef) ---
 	CGContextTranslateCTM      :: proc(c: CGContextRef, tx, ty: NS.Float) ---
 	CGContextScaleCTM          :: proc(c: CGContextRef, sx, sy: NS.Float) ---
@@ -227,9 +230,10 @@ cg_image_rgba :: proc "contextless" (w, h: int, pixels: []u8) -> CGImageRef {
 
 // CGContextDrawImage draws bottom-up, so the image is flipped back inside the rect.
 @(private)
-_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
+_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alpha: f32) {
 	ctx := CGContextRef(p.native)
 	CGContextSaveGState(ctx)
+	if alpha < 1 do CGContextSetAlpha(ctx, NS.Float(alpha))
 	CGContextSetInterpolationQuality(ctx, smooth ? CG_INTERPOLATION_HIGH : CG_INTERPOLATION_NONE)
 	CGContextTranslateCTM(ctx, NS.Float(x), NS.Float(y + h))
 	CGContextScaleCTM(ctx, 1, -1)
@@ -396,6 +400,7 @@ _stroke_arc :: proc(p: ^Painter, cx, cy, radius, start, sweep: f64, color: Color
 	link:          ^NS.Object,           // iOS: the CADisplayLink (canvas_link_resume), nil until needed
 	touch:         ^NS.Object,           // iOS: the touch on_pointer follows (a pinch's second is the recognizer's)
 	hidden_held:   bool,                 // iOS: a redraw held while the canvas is in a hidden subtree (canvas_wake_hidden)
+	focus_wanted:  bool,                 // canvas_focus before the view was in a window: on the move into one
 	sizes:         [MEASURE_SLOTS]Apple_Measure, // _measure_text's answers, by the text's hash
 	lines:         [LINE_SLOTS]Apple_Line,       // _draw_text's laid-out lines, by the same hash
 	heights:       [16]Apple_Height,             // apple_line_height's, by font
@@ -480,6 +485,9 @@ apple_canvas_draw :: proc(h: ^Canvas_Handle, ctx: rawptr, width, height: f64) {
 	c.drawing = true
 	canvas_draw_notify(h, ctx, width, height)
 	c.drawing = false
+	when !IS_IOS {
+		if scope_live(h.scope) && tip_items_changed(h) do canvas_tooltips_install(h)
+	}
 	apple_canvas_flush_redraw(h)
 }
 
@@ -749,6 +757,23 @@ _transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 
 @(private)
 _transform_pop :: proc(p: ^Painter) {
 	CGContextRestoreGState(CGContextRef(p.native))
+}
+
+// A transparency layer composited at the gstate's alpha (a layer starts at alpha 1, so nested
+// ones multiply).
+@(private)
+_alpha_push :: proc(p: ^Painter, alpha: f32) {
+	ctx := CGContextRef(p.native)
+	CGContextSaveGState(ctx)
+	CGContextSetAlpha(ctx, NS.Float(alpha))
+	CGContextBeginTransparencyLayer(ctx, nil)
+}
+
+@(private)
+_alpha_pop :: proc(p: ^Painter, _: f32) {
+	ctx := CGContextRef(p.native)
+	CGContextEndTransparencyLayer(ctx)
+	CGContextRestoreGState(ctx)
 }
 
 // An RGBA bitmap context over `out`, flipped to a top-left origin as the canvases' are, with a

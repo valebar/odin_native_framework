@@ -24,6 +24,19 @@ android_jni :: proc "contextless" () -> (env: rawptr, activity: rawptr, ok: bool
 	return rawptr(g_android.env), rawptr(g_android.activity), true
 }
 
+// For an app's own Java that takes a Context: the UI thread's JNIEnv and the Activity, else a
+// headless start's application Context (NvRuntime.startHeadless). False before either.
+android_context :: proc "contextless" () -> (env: rawptr, ctx: rawptr, ok: bool) {
+	c := android_context_obj()
+	if g_android.env == nil || c == nil do return nil, nil, false
+	return rawptr(g_android.env), rawptr(c), true
+}
+
+// Whether the app runs without an Activity yet (a headless start before the first onCreate).
+android_headless :: proc "contextless" () -> bool {
+	return g_android.main_ran && g_android.activity == nil
+}
+
 // An app class by its binary name ("com.example.Foo") through the app's ClassLoader, as a new
 // global ref (keep it); FindClass from a post_main sees only the boot class path. nil when missing.
 android_find_class :: proc "contextless" (name: cstring) -> rawptr {

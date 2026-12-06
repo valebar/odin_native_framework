@@ -47,7 +47,7 @@ on_image_draw :: proc "c" (_: ^GtkWidget, cr: ^cairo_t, width, height: i32, user
 	context = h.ctx
 	r := image_fit_rect(h.image.fit, h.bitmap, f64(width), f64(height))
 	p := Painter{native = cr}
-	_draw_image(&p, h.bitmap, r[0], r[1], r[2], r[3])
+	_draw_image(&p, h.bitmap, r[0], r[1], r[2], r[3], true, 1)
 }
 
 } // when NV_GTK == 4

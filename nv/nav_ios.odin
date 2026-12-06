@@ -6,7 +6,9 @@ package nv
 // UINavigationController from app_ios.odin, which provides the navigation bar, the back button and
 // the swipe gesture. The page's actions are the controller's right bar button items. The
 // controller's didMoveToParentViewController: keeps the Odin stack in sync with pops the user made
-// and says when a popped page's tree is really gone.
+// and says when a popped page's tree is really gone. A pushed page's back button goes through
+// nav_back_notify (its backAction), so the back handler is asked; the swipe asks it as it begins and
+// is cancelled when the app took it. The navigation bar follows the shown page's bar_hidden.
 
 import "base:intrinsics"
 import NS "core:sys/darwin/Foundation"
@@ -148,6 +150,7 @@ _nav_trailing_changed :: proc(e: ^Page_Handle) {
 @(private)
 _nav_push :: proc(e: ^Page_Handle) {
 	vc := page_controller_new(e)
+	if g_app.back_action != nil do send(nil, ui_view_controller_navigation_item(vc), "setBackAction:", g_app.back_action)
 	ui_navigation_controller_push(g_app.nav, vc, true)
 	vc->release()
 }
@@ -204,7 +207,83 @@ page_did_move :: proc "c" (self: NS.id, _: NS.SEL, parent: NS.id) {
 @(private)
 nav_did_show :: proc "c" (self: NS.id, _: NS.SEL, nav: NS.id, vc: NS.id, animated: NS.BOOL) {
 	context = g_app.ctx
+	ios_bar_apply(vc, false) // a cancelled swipe showed the page below in willShow
 	nav_transition_done()
+}
+
+// willShow: the bar as the page coming up wants it, with the transition; at its end (a cancelled
+// swipe stays on the top page, without a didShow) the top page's again.
+@(private)
+nav_will_show :: proc "c" (self: NS.id, _: NS.SEL, nav: NS.id, vc: NS.id, animated: NS.BOOL) {
+	context = g_app.ctx
+	ios_bar_apply(vc, bool(animated))
+	if tc := send(^NS.Object, g_app.nav, "transitionCoordinator"); tc != nil {
+		if g_app.bar_sync == nil do g_app.bar_sync = NS.Block_createGlobalWithParam(nil, ios_bar_sync, nv_heap())
+		send(NS.BOOL, tc, "animateAlongsideTransition:completion:", NS.id(nil), g_app.bar_sync)
+	}
+}
+
+@(private)
+ios_bar_sync :: proc "c" (_: rawptr, _: NS.id) {
+	context = g_app.ctx
+	ios_bar_apply(send(NS.id, g_app.nav, "topViewController"), false)
+}
+
+@(private)
+ios_bar_apply :: proc(vc: NS.id, animated: bool) {
+	for e in g_nav do if e.native == rawptr(vc) {
+		if bool(send(NS.BOOL, g_app.nav, "isNavigationBarHidden")) != e.bar_hidden {
+			send(nil, g_app.nav, "setNavigationBarHidden:animated:", NS.BOOL(e.bar_hidden), NS.BOOL(animated))
+		}
+		return
+	}
+}
+
+@(private)
+_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+	if g_app.nav != nil && e.native != nil && send(rawptr, g_app.nav, "topViewController") == e.native {
+		ios_bar_apply(NS.id(e.native), false)
+	}
+}
+
+// The pushed pages' backAction and a target on the swipe-back recognizers (iOS 26's content swipe
+// too), once the navigation controller exists.
+@(private)
+ios_back_install :: proc() {
+	block := NS.Block_createGlobalWithParam(nil, ios_back_tapped, nv_heap())
+	g_app.back_action = send(^NS.Object, objc_class_object("UIAction"), "actionWithHandler:", block)
+	send(nil, g_app.back_action, "retain") // for the run
+	swipe := intrinsics.objc_find_selector("nvSwipeBack:")
+	send(nil, ui_navigation_controller_pop_gesture(g_app.nav), "addTarget:action:", g_app.nav_target, swipe)
+	if send(NS.BOOL, g_app.nav, "respondsToSelector:", intrinsics.objc_find_selector("interactiveContentPopGestureRecognizer")) {
+		if g := send(^NS.Object, g_app.nav, "interactiveContentPopGestureRecognizer"); g != nil do send(nil, g, "addTarget:action:", g_app.nav_target, swipe)
+	}
+}
+
+@(private)
+ios_back_tapped :: proc "c" (_: rawptr, _: NS.id) {
+	context = g_app.ctx
+	nav_back_notify()
+}
+
+// A swipe back began (state 1): a modal dialog (iOS 26's content swipe stays on under one), an open
+// drawer or the back handler cancels it (enabled off and on).
+@(private)
+nav_swipe_back :: proc "c" (self: NS.id, _: NS.SEL, rec: NS.id) {
+	context = g_app.ctx
+	g := (^NS.Object)(rec)
+	if send(NS.Integer, g, "state") != 1 do return
+	callback_enter()
+	defer callback_exit()
+	if dialog_top_modal() == nil {
+		if s := scaffold_top_drawer(); s != nil {
+			scaffold_close_drawer(s)
+		} else if !back_handled() {
+			return
+		}
+	}
+	send(nil, g, "setEnabled:", NS.BOOL(false))
+	send(nil, g, "setEnabled:", NS.BOOL(true))
 }
 
 // The menu button; the scrim of a modal dialog covers the bar, so it needs no check of its own.

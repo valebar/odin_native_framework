@@ -37,7 +37,7 @@ import "core:math"
 _canvas_init :: proc(h: ^Canvas_Handle) {
 	env := g_android.env
 
-	v := nv_canvas_view_new(env, g_android.activity, i64(uintptr(h)))
+	v := nv_canvas_view_new(env, g_android.activity, i64(uintptr(h)), h.canvas.on_key != nil)
 
 	fill := paint_new(env, ANDROID_ANTI_ALIAS_FLAG)
 	stroke := paint_new(env, ANDROID_ANTI_ALIAS_FLAG)
@@ -199,7 +199,8 @@ jni_canvas_on_touch :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, action:
 	switch action {
 	case ANDROID_ACTION_DOWN:                     kind = .Down
 	case ANDROID_ACTION_MOVE:                     kind = .Move
-	case ANDROID_ACTION_UP, ANDROID_ACTION_CANCEL: kind = .Up
+	case ANDROID_ACTION_UP:                       kind = .Up
+	case ANDROID_ACTION_CANCEL:                   kind = .Cancel
 	case: return
 	}
 	d := android_density()
@@ -229,6 +230,49 @@ jni_canvas_on_scroll :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, h_axis
 	d := android_density()
 	canvas_scroll_notify(h, f64(h_axis) * SCROLL_LINE, -f64(v_axis) * SCROLL_LINE, {f64(x) / d, f64(y) / d, true, false}, canvas_mods(meta))
 	return 1
+}
+
+@(private)
+_canvas_focus :: proc(h: ^Canvas_Handle) {
+	nv_canvas_view_focus(g_android.env, jobject(h.view)) // once attached, if it isn't yet
+}
+
+// KeyEvent's KEYCODE_* values.
+@(private)
+canvas_keycode :: proc "contextless" (code: jint) -> (Key, bool) {
+	switch code {
+	case 21:      return .Left, true
+	case 22:      return .Right, true
+	case 19:      return .Up, true
+	case 20:      return .Down, true
+	case 111:     return .Escape, true
+	case 66, 160: return .Enter, true
+	case 61:      return .Tab, true
+	case 62:      return .Space, true
+	case 92:      return .Page_Up, true
+	case 93:      return .Page_Down, true
+	case 122:     return .Home, true
+	case 123:     return .End, true
+	}
+	return {}, false
+}
+
+// onKeyDown / onKeyUp of a canvas with on_key; false leaves the key to the view.
+@(export, link_name="Java_nv_NvCanvasView_nativeOnKey")
+jni_canvas_on_key :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, code: jint, down: jboolean, meta: jint) -> jboolean {
+	h := (^Canvas_Handle)(uintptr(handle))
+	context = h.ctx
+	g_android.env = env
+	k, ok := canvas_keycode(code)
+	return jboolean(ok && canvas_key_notify(h, k, down != 0, canvas_mods(meta)))
+}
+
+@(export, link_name="Java_nv_NvCanvasView_nativeOnKeyBlur")
+jni_canvas_on_key_blur :: proc "c" (env: JNI_Env, _: jclass, handle: jlong) {
+	h := (^Canvas_Handle)(uintptr(handle))
+	context = h.ctx
+	g_android.env = env
+	canvas_key_blur(h)
 }
 
 // The float[] _stroke_polyline and _fill_polygon hand to Java: a global ref grown on demand (UI
@@ -307,6 +351,17 @@ _transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 
 
 @(private)
 _transform_pop :: proc(p: ^Painter) {
+	canvas_restore(g_android.env, jobject(p.native))
+}
+
+// Canvas.saveLayerAlpha over the clip (a layer is bounded by it) / restore.
+@(private)
+_alpha_push :: proc(p: ^Painter, alpha: f32) {
+	canvas_save_layer_alpha(g_android.env, jobject(p.native), -1e6, -1e6, 1e6, 1e6, int(alpha * 255 + 0.5))
+}
+
+@(private)
+_alpha_pop :: proc(p: ^Painter, _: f32) {
 	canvas_restore(g_android.env, jobject(p.native))
 }
 

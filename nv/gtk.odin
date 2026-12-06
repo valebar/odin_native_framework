@@ -209,12 +209,16 @@ foreign gtk {
 	gtk_widget_set_visible       :: proc(widget: ^GtkWidget, visible: gboolean) ---
 	gtk_widget_set_sensitive     :: proc(widget: ^GtkWidget, sensitive: gboolean) ---
 	gtk_widget_grab_focus        :: proc(widget: ^GtkWidget) --- // a gboolean in GTK 4, void in 3: never read
+	gtk_widget_get_mapped        :: proc(widget: ^GtkWidget) -> gboolean ---
 	gtk_widget_is_ancestor       :: proc(widget, ancestor: ^GtkWidget) -> gboolean ---
 	gtk_widget_get_ancestor      :: proc(widget: ^GtkWidget, widget_type: GType) -> ^GtkWidget ---
 	gtk_entry_get_type           :: proc() -> GType ---
 	gtk_event_controller_set_propagation_phase :: proc(controller: ^GtkEventController, phase: GtkPropagationPhase) ---
 	gtk_event_controller_get_widget            :: proc(controller: ^GtkEventController) -> ^GtkWidget ---
 	gtk_widget_set_tooltip_text  :: proc(widget: ^GtkWidget, text: cstring) ---
+	gtk_widget_set_has_tooltip   :: proc(widget: ^GtkWidget, has: gboolean) ---
+	gtk_tooltip_set_text         :: proc(tooltip: rawptr, text: cstring) ---
+	gtk_tooltip_set_tip_area     :: proc(tooltip: rawptr, rect: ^GdkRectangle) ---
 	gtk_widget_queue_draw        :: proc(widget: ^GtkWidget) ---
 	gtk_widget_add_tick_callback :: proc(widget: ^GtkWidget, callback: rawptr, user: gpointer, notify: rawptr) -> guint ---
 	gtk_widget_remove_tick_callback :: proc(widget: ^GtkWidget, id: guint) ---
@@ -287,6 +291,9 @@ foreign cairo {
 	cairo_set_line_cap     :: proc(cr: ^cairo_t, cap: i32) ---
 	cairo_set_line_join    :: proc(cr: ^cairo_t, join: i32) ---
 	cairo_clip             :: proc(cr: ^cairo_t) ---
+	cairo_push_group       :: proc(cr: ^cairo_t) ---
+	cairo_pop_group_to_source :: proc(cr: ^cairo_t) ---
+	cairo_paint_with_alpha :: proc(cr: ^cairo_t, alpha: f64) ---
 	cairo_new_path         :: proc(cr: ^cairo_t) ---
 	cairo_move_to          :: proc(cr: ^cairo_t, x, y: f64) ---
 	cairo_line_to          :: proc(cr: ^cairo_t, x, y: f64) ---

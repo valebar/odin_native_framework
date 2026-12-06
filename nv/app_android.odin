@@ -38,6 +38,7 @@ foreign liblog {
 @(private) g_android: struct {
 	env:      JNI_Env,  // UI-thread env, refreshed on every JNI callback; nil until the first onCreate
 	activity: jobject,  // global ref
+	app_ctx:  jobject,  // the application Context (global ref): a headless start's, before any Activity
 	loader:   jobject,  // the app's ClassLoader (global ref), for the nv shims (jni_class_ref)
 	title_view: jobject, // the Activity's ActionBar title (global ref; android_title_install)
 	bar_leading: jobject, // the holder of the top page's bar_leading in the ActionBar (global ref; android_title_install)
@@ -57,22 +58,54 @@ android_runtime_started :: proc "contextless" () {
 	g_android.started = true
 }
 
+// A Context for what needs no Activity (assets, the cache folder, system services): the
+// Activity, else a headless start's application Context.
+@(private)
+android_context_obj :: proc "contextless" () -> jobject {
+	return g_android.activity != nil ? g_android.activity : g_android.app_ctx
+}
+
+// Runs the runtime's entry point when loading didn't (no DT_INIT).
+@(private)
+android_entry :: proc "contextless" () -> bool {
+	if g_android.started do return true
+	__android_log_write(ANDROID_LOG_INFO, "nv", "no DT_INIT: running _odin_entry_point")
+	self := posix.dlopen("libapp.so", {.NOW})
+	entry := cast(proc "c" ())posix.dlsym(self, "_odin_entry_point")
+	if entry == nil {
+		__android_log_write(ANDROID_LOG_ERROR, "nv", "_odin_entry_point not found")
+		return false
+	}
+	entry()
+	return true
+}
+
+// NvRuntime.startHeadless: a component without an Activity (a car session, a service) starts
+// the app: main runs with the application Context and nv.run keeps the root page, which the first
+// Activity builds. A no-op once main ran.
+@(export, link_name="Java_nv_NvRuntime_nativeStartHeadless")
+jni_start_headless :: proc "c" (env: JNI_Env, _: jclass, app_ctx: jobject) {
+	if g_android.main_ran || !android_entry() do return
+	g_android.env = env
+	g_android.app_ctx = jni_new_global_ref(env, app_ctx)
+	if g_android.loader == nil {
+		loader := context_get_class_loader(env, app_ctx)
+		g_android.loader = jni_new_global_ref(env, loader)
+		jni_delete_local_ref(env, loader)
+	}
+	g_android.main_ran = true
+	stdout_to_logcat()
+	__android_log_write(ANDROID_LOG_INFO, "nv", "headless start: running main")
+	intrinsics.__entry_point()
+}
+
 // Every Activity's onCreate. The first one starts the runtime if loading didn't, then the theme,
 // and builds the root page; a later one rebuilds the root page in the new Activity, so `build`
 // runs once per Activity.
 @(export, link_name="Java_nv_NvActivity_nativeOnCreate")
 jni_on_create :: proc "c" (env: JNI_Env, _: jclass, activity: jobject) {
-	if !g_android.started {
-		// No DT_INIT. Before the env and the Activity are stored, so main sees what it sees at load.
-		__android_log_write(ANDROID_LOG_INFO, "nv", "no DT_INIT: running _odin_entry_point from onCreate")
-		self := posix.dlopen("libapp.so", {.NOW})
-		entry := cast(proc "c" ())posix.dlsym(self, "_odin_entry_point")
-		if entry == nil {
-			__android_log_write(ANDROID_LOG_ERROR, "nv", "_odin_entry_point not found")
-			return
-		}
-		entry()
-	}
+	// No DT_INIT: before the env and the Activity are stored, so main sees what it sees at load.
+	if !android_entry() do return
 	// Before main, so it can load the theme's fonts (an APK asset, a Typeface) as elsewhere.
 	g_android.env = env
 	if g_android.activity != nil do jni_delete_global_ref(env, g_android.activity)
@@ -133,13 +166,36 @@ _run :: proc() {
 @(private)
 set_content :: proc() {
 	nav_show_root()
+	if g_immersive do _immersive_changed() // a new Activity's window shows its bars
+}
+
+// WindowInsetsController: the system bars hidden, shown again by a swipe for a moment
+// (BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE 2; BEHAVIOR_DEFAULT 1), or shown.
+@(private)
+_immersive_changed :: proc() {
+	env := g_android.env
+	if env == nil || g_android.activity == nil do return // set_content applies it
+	window := activity_get_window(env, g_android.activity)
+	if window == nil do return
+	defer jni_delete_local_ref(env, window)
+	c := window_get_insets_controller(env, window)
+	if c == nil do return
+	defer jni_delete_local_ref(env, c)
+	bars := int(window_insets_system_bars(env))
+	if g_immersive {
+		window_insets_controller_set_system_bars_behavior(env, c, 2)
+		window_insets_controller_hide(env, c, bars)
+	} else {
+		window_insets_controller_set_system_bars_behavior(env, c, 1)
+		window_insets_controller_show(env, c, bars)
+	}
 }
 
 // Converts density-independent pixels to device pixels, rounding to the nearest pixel.
 android_dp :: proc "contextless" (dp: f64) -> int {
 	if g_android.density == 0 {
 		env := g_android.env
-		res := context_get_resources(env, g_android.activity)
+		res := context_get_resources(env, android_context_obj()) // a headless start has no Activity
 		metrics := resources_get_display_metrics(env, res)
 		g_android.density = display_metrics_density(env, metrics)
 		jni_delete_local_ref(env, metrics)

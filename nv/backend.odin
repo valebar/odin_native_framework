@@ -28,6 +28,7 @@ package nv
 	nav_actions_changed: proc(e: ^Page_Handle),
 	nav_leading_changed: proc(e: ^Page_Handle),
 	nav_trailing_changed: proc(e: ^Page_Handle),
+	nav_bar_hidden_changed: proc(e: ^Page_Handle), // page_set_bar_hidden; any shown page, as the others
 	nav_menu_changed:    proc(e: ^Page_Handle), // nav_shows_menu changed (scaffold_set_drawer_hidden)
 
 	// Widgets: *_init makes h.root (and whatever else the handle holds) in the current scope
@@ -48,6 +49,11 @@ package nv
 	button_set_title:    proc(h: ^Button_Handle, title: string),
 	canvas_init:         proc(h: ^Canvas_Handle),
 	canvas_redraw:       proc(h: ^Canvas_Handle),
+	canvas_focus:        proc(h: ^Canvas_Handle), // keyboard focus to a canvas with on_key
+	canvas_tooltip:      proc(h: ^Canvas_Handle, text: string, rect: [4]f64), // hover: the native tooltip for rect (canvas points) shows text after the platform's delay; "" takes it away (see tooltip.odin)
+	tip_bubble_show:     proc(h: ^Canvas_Handle, text: string, rect: [4]f64), // the long press's bubble for h's area (tip_bubble_box), over everything; replaces a shown one
+	tip_bubble_hide:     proc(),
+	view_set_tooltip:    proc(v: View, text: string), // a native view's own tooltip (view_set_auto)
 	render_offscreen:    proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool, // see render_offscreen
 	image_init:          proc(h: ^Image_Handle),
 	image_set_bitmap:    proc(h: ^Image_Handle),
@@ -65,6 +71,7 @@ package nv
 	open_settings:       proc(actions: []string) -> bool, // none: the app's own page (see open_app_settings)
 	clipboard_set:       proc(text: string) -> bool,
 	quit:                proc(),
+	immersive_changed:   proc(), // g_immersive changed (any time, before run too: the backend applies it once it can)
 	file_open:           proc(r: ^File_Request), // see File_Request
 	file_save:           proc(r: ^File_Request),
 	folder_open:         proc(r: ^File_Request), // File_Request.folder: report the full path in `name`
@@ -104,6 +111,7 @@ package nv
 	nav_actions_changed = _nav_actions_changed,
 	nav_leading_changed = _nav_leading_changed,
 	nav_trailing_changed = _nav_trailing_changed,
+	nav_bar_hidden_changed = _nav_bar_hidden_changed,
 	nav_menu_changed    = _nav_menu_changed,
 	list_init           = _list_init,
 	list_reload         = _list_reload,
@@ -122,6 +130,11 @@ package nv
 	button_set_title    = _button_set_title,
 	canvas_init         = _canvas_init,
 	canvas_redraw       = _canvas_redraw,
+	canvas_focus        = _canvas_focus,
+	canvas_tooltip      = _canvas_tooltip,
+	tip_bubble_show     = _tip_bubble_show,
+	tip_bubble_hide     = _tip_bubble_hide,
+	view_set_tooltip    = _view_set_tooltip,
 	render_offscreen    = _render_offscreen,
 	image_init          = _image_init,
 	image_set_bitmap    = _image_set_bitmap,
@@ -137,6 +150,7 @@ package nv
 	open_settings       = _open_settings,
 	clipboard_set       = _clipboard_set,
 	quit                = _quit,
+	immersive_changed   = _immersive_changed,
 	file_open           = _file_open,
 	file_save           = _file_save,
 	folder_open         = _folder_open,

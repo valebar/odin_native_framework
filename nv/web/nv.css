@@ -119,6 +119,7 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 /* Canvas and Image: the drawing surface fills the view, which has no size from it. */
 .nv-canvas, .nv-image { position: relative; overflow: hidden; min-width: 0; min-height: 0; }
 .nv-canvas > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.nv-canvas:focus { outline: none; } /* on_key's focus, as Flutter shows none */
 .nv-image > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
 /* Overlay (Stack, Scaffold): one grid cell for the base and the children that size it, in paint
@@ -150,6 +151,14 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 .nv-tab:hover { background: color-mix(in srgb, var(--nv-text) 6%, transparent); }
 .nv-tab.nv-selected { color: var(--nv-accent); }
 #nv-app .nv-tab svg { width: 22px; height: 22px; }
+
+/* A tooltip's long-press bubble (tooltip.odin: Material 2's mobile one), over everything; the
+   colours and place are inline. */
+.nv-tip {
+	position: absolute; z-index: 1000; pointer-events: none; box-sizing: border-box;
+	min-height: 32px; padding: 4px 16px; border-radius: 4px; font-size: 14px; line-height: 24px;
+	display: flex; align-items: center; white-space: pre-wrap;
+}
 
 /* Dialog: a card over the page, a scrim under it when modal. The width (--nv-dw), the radius and
    the scrim's colour are inline (dialog_web.odin). */

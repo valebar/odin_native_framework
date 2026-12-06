@@ -763,3 +763,100 @@ test_dialog_card_defaults :: proc(t: ^testing.T) {
 	h.dialog = {width = 400, radius = 20, scrim = {0, 0, 0, 0.6}}
 	testing.expect(t, dialog_width(&h) == 400 && dialog_radius(&h, 12) == 20 && dialog_scrim(&h) == {0, 0, 0, 0.6})
 }
+
+// page_set_bar_hidden: set in `build`, the push shows it; later a change per real flip, a lower
+// page's too.
+@(test)
+test_bar_hidden :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	tp: Mock_Trailing_Page
+	run({title = "Root", user = &tp, build = proc(user: rawptr, page: ^Page_Handle) -> View {
+		(^Mock_Trailing_Page)(user).page = page
+		page_set_bar_hidden(page, true)
+		return view(label_create({text = "body"}))
+	}})
+	expect_log(t, "theme_apply_mode System", "label_init body", "nav_push Root")
+	testing.expect(t, tp.page.bar_hidden)
+	page_set_bar_hidden(tp.page, true) // no change
+	page_set_bar_hidden(tp.page, false)
+	b := Mock_Page{name = "B"}
+	callback_enter()
+	bh := push(mock_page(&b))
+	callback_exit()
+	testing.expect(t, !bh.bar_hidden)
+	mock_log_clear()
+	page_set_bar_hidden(tp.page, true)
+	page_set_bar_hidden(bh, true)
+	expect_log(t, "nav_bar_hidden_changed Root true", "nav_bar_hidden_changed B true")
+}
+
+Mock_Back :: struct {
+	asked:  int,
+	handle: bool,
+}
+
+// The back handler: asked after a modal dialog and an open drawer, before the pop; true keeps the
+// page. pop() never asks it.
+@(test)
+test_back_handler :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root, b := Mock_Page{name = "Root"}, Mock_Page{name = "B"}
+	m := Mock_Dialog{name = "M", modal = true}
+	mb := Mock_Back{handle = true}
+	set_back_handler(proc(user: rawptr) -> bool {
+		mb := (^Mock_Back)(user)
+		mb.asked += 1
+		mock_require(g_callback_depth > 0, "the back handler runs bracketed")
+		return mb.handle
+	}, &mb)
+	mock_launch(&root)
+	callback_enter()
+	push(mock_page(&b))
+	mock_show(&m)
+	callback_exit()
+	nav_back_notify() // the modal dialog takes it
+	testing.expect_value(t, mb.asked, 0)
+	callback_enter()
+	dialog_close(m.handle)
+	callback_exit()
+	mock_log_clear()
+
+	nav_back_notify()
+	testing.expect_value(t, mb.asked, 1)
+	testing.expect_value(t, len(g_nav), 2)
+	expect_log(t)
+
+	mb.handle = false
+	nav_back_notify()
+	testing.expect_value(t, mb.asked, 2)
+	expect_log(t, "nav_pop B -> Root", "nav_release B", "on_pop B", "release label B")
+
+	callback_enter()
+	push(mock_page(&b))
+	pop()
+	callback_exit()
+	testing.expect_value(t, mb.asked, 2) // not for pop()
+
+	set_back_handler(nil, nil)
+	callback_enter()
+	push(mock_page(&b))
+	callback_exit()
+	nav_back_notify()
+	testing.expect_value(t, len(g_nav), 1)
+	testing.expect_value(t, mb.asked, 2)
+}
+
+@(test)
+test_window_set_immersive :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	window_set_immersive(true) // before run too
+	root := Mock_Page{name = "Root"}
+	mock_launch(&root)
+	mock_log_clear()
+	window_set_immersive(false)
+	expect_log(t, "immersive_changed false")
+	testing.expect(t, !g_immersive)
+}

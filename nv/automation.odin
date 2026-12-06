@@ -62,7 +62,7 @@ Auto_Item :: struct {
 	strs:   [4][2]i32,  // type, key, tooltip, text: offset and length in Auto_Canvas.text
 }
 
-// The transform and clip of each pushed level during a recording draw.
+// The transform and clip of a pushed level during a canvas draw (g_frames).
 Auto_Frame :: struct {
 	m:    [6]f64, // a b c d tx ty: (x, y) → (a x + c y + tx, b x + d y + ty)
 	clip: [4]f64,
@@ -72,10 +72,8 @@ g_auto: struct {
 	on:      bool,
 	widgets: [dynamic]Auto_Widget,
 	tags:    [dynamic]^Auto_Tag,
-	// The draw being recorded: its canvas's list and the frame of each pushed level, by
-	// Painter.clips (frames[0] is the draw's own).
+	// The draw being recorded: its canvas's list (the frames are g_frames).
 	canvas:  ^Auto_Canvas,
-	frames:  [65]Auto_Frame,
 	serial:  int,
 }
 
@@ -204,30 +202,36 @@ auto_str :: proc(c: ^Auto_Canvas, s: [2]i32, allocator: runtime.Allocator) -> st
 
 // ---- recording a draw (canvas_draw_notify, the draw procs) ----
 
-// Starts recording h's draw; false for a nested draw or a canvas that isn't registered.
-auto_draw_begin :: proc(h: ^Canvas_Handle, width, height: f64) -> bool {
+// Starts recording h's draw (inside tip_draw_begin's frames); false for a nested draw or a canvas
+// that isn't registered.
+auto_draw_begin :: proc(h: ^Canvas_Handle) -> bool {
 	c := h.auto
-	if g_auto.canvas != nil || c == nil do return false
+	if g_auto.canvas != nil || c == nil || g_frames.h != h do return false
 	clear(&c.items)
 	clear(&c.text)
 	g_auto.canvas = c
-	g_auto.frames[0] = {m = {1, 0, 0, 1, 0, 0}, clip = {0, 0, width, height}}
 	return true
 }
 
 // clip_push's level (after p.clips counted it): the clip is the rect's bounding box under the
 // transform.
-auto_push_clip :: proc(p: ^Painter, x, y, w, h: f64) {
-	if p.h.auto != g_auto.canvas do return
-	top := g_auto.frames[p.clips - 1]
-	g_auto.frames[p.clips] = {m = top.m, clip = auto_intersect(auto_bounds(top.m, {x, y, w, h}), top.clip)}
+frame_push_clip :: proc(p: ^Painter, x, y, w, h: f64) {
+	if p.h != g_frames.h do return
+	top := g_frames.f[p.clips - 1]
+	g_frames.f[p.clips] = {m = top.m, clip = auto_intersect(auto_bounds(top.m, {x, y, w, h}), top.clip)}
+}
+
+// alpha_push's level: the frame stays.
+frame_push_alpha :: proc(p: ^Painter) {
+	if p.h != g_frames.h do return
+	g_frames.f[p.clips] = g_frames.f[p.clips - 1]
 }
 
 // transform_push's level.
-auto_push_turn :: proc(p: ^Painter, cx, cy, angle, sx, sy: f64) {
-	if p.h.auto != g_auto.canvas do return
-	top := g_auto.frames[p.clips - 1]
-	g_auto.frames[p.clips] = {m = auto_mul(top.m, auto_turn(cx, cy, angle, sx, sy)), clip = top.clip}
+frame_push_turn :: proc(p: ^Painter, cx, cy, angle, sx, sy: f64) {
+	if p.h != g_frames.h do return
+	top := g_frames.f[p.clips - 1]
+	g_frames.f[p.clips] = {m = auto_mul(top.m, auto_turn(cx, cy, angle, sx, sy)), clip = top.clip}
 }
 
 // p → c + R(S(p − c)).
@@ -264,7 +268,7 @@ auto_bounds :: proc "contextless" (m: [6]f64, r: [4]f64) -> [4]f64 {
 auto_record :: proc(p: ^Painter, kind: Auto_Kind, r: [4]f64, type, key, tooltip, text: string, value := Auto_Value.None, scroll := Auto_Scroll{}, angle: f64 = 0) {
 	c := g_auto.canvas
 	if c == nil || p.h.auto != c do return
-	f := g_auto.frames[p.clips]
+	f := g_frames.f[p.clips]
 	m := angle == 0 ? f.m : auto_mul(f.m, auto_turn(r[0], r[1], angle, 1, 1)) // draw_text_rotated: about its top-left
 	box := auto_intersect(auto_bounds(m, r), f.clip)
 	if box[2] <= 0 || box[3] <= 0 do return

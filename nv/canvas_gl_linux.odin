@@ -156,7 +156,7 @@ gl_canvas_init :: proc(h: ^Canvas_Handle) {
 	g_signal_connect(area, "realize", rawptr(on_gl_realize), h)
 	g_signal_connect(area, "unrealize", rawptr(on_gl_unrealize), h)
 	g_signal_connect(area, "render", rawptr(on_gl_render), h)
-	if h.canvas.on_pointer == nil && h.canvas.on_scroll == nil {
+	if h.canvas.on_pointer == nil && h.canvas.on_scroll == nil && h.canvas.on_key == nil {
 		gx_widget_set_can_target(area, false)
 	} else {
 		canvas_add_controllers(h, area)
@@ -644,6 +644,11 @@ gl_clip_pop :: proc(vg: ^nvg.Context) {
 	nvg.Restore(vg)
 }
 
+gl_alpha_push :: proc(vg: ^nvg.Context, alpha: f32) {
+	nvg.Save(vg)
+	nvg.GlobalAlpha(vg, nvg.__getState(vg).alpha * alpha)
+}
+
 gl_transform_push :: proc(vg: ^nvg.Context, cx, cy, angle, sx, sy: f64) {
 	nvg.Save(vg)
 	nvg.Translate(vg, f32(cx), f32(cy))
@@ -750,7 +755,7 @@ gl_measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width,
 // frame changes in place, a new bitmap may reuse a freed surface's address), as RGBA from the
 // cairo surface's premultiplied BGRA; otherwise the texture is drawn as it is. Nearest sampling is
 // an image of its own (nanovg's flags are the image's), kept under the surface's address + 1.
-gl_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool) {
+gl_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alpha: f32) {
 	c := (^Gl_Canvas)(p.native)
 	surf := (^cairo_surface_t)(b.native)
 	if surf == nil do return
@@ -783,7 +788,7 @@ gl_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool) {
 	im.gen = c.gen
 	c.images[key] = im
 	id := im.id
-	paint := nvg.ImagePattern(f32(x), f32(y), f32(w), f32(h), 0, id, 1)
+	paint := nvg.ImagePattern(f32(x), f32(y), f32(w), f32(h), 0, id, alpha)
 	nvg.BeginPath(c.vg)
 	nvg.Rect(c.vg, f32(x), f32(y), f32(w), f32(h))
 	nvg.FillPaint(c.vg, paint)

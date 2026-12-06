@@ -77,6 +77,9 @@ _run :: proc() {
 	app->run()
 }
 
+@(private)
+_immersive_changed :: proc() {}
+
 // applicationWillTerminate runs the quit handler.
 @(private)
 _quit :: proc() {

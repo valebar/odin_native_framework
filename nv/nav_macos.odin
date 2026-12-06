@@ -7,7 +7,8 @@ package nv
 // back button is a chevron NSButton in an NSTitlebarAccessoryViewController on the leading edge
 // of the title bar, next to the window buttons, hidden on the root page. The page's actions are
 // NSButtons in a second accessory on the trailing edge, rebuilt on every chrome update. The window
-// has an empty unified-compact toolbar so the title bar stays visible in full screen.
+// has an empty unified-compact toolbar so the title bar stays visible in full screen. A page with
+// its bar hidden (page_set_bar_hidden) leaves the window's title bar empty: no title, no accessories.
 
 import "base:intrinsics"
 import NS "core:sys/darwin/Foundation"
@@ -43,7 +44,7 @@ _nav_release :: proc(e: ^Page_Handle) {
 // The bar shows the top page only; a lower page's changes are picked up when it is shown again.
 @(private)
 _nav_title_changed :: proc(e: ^Page_Handle) {
-	if e == g_nav[len(g_nav) - 1] do g_macos.window->setTitle(ns_string(e.page.title))
+	if e == g_nav[len(g_nav) - 1] do g_macos.window->setTitle(ns_string(e.bar_hidden ? "" : e.page.title))
 }
 
 @(private)
@@ -67,11 +68,16 @@ _nav_menu_changed :: proc(e: ^Page_Handle) {
 }
 
 @(private)
+_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+	if e == g_nav[len(g_nav) - 1] do nav_update_chrome(e)
+}
+
+@(private)
 nav_update_chrome :: proc(e: ^Page_Handle) {
-	g_macos.window->setTitle(ns_string(e.page.title))
+	g_macos.window->setTitle(ns_string(e.bar_hidden ? "" : e.page.title))
 	// AppKit's accessory `hidden` property only applies to Top/Bottom, not Leading.
 	// Detach on the root so both the button and its reserved titlebar space disappear.
-	show_back := len(g_nav) > 1
+	show_back := len(g_nav) > 1 && !e.bar_hidden
 	if show_back != g_macos.back_attached {
 		if show_back {
 			window_add_titlebar_accessory(g_macos.window, g_macos.back)
@@ -80,7 +86,7 @@ nav_update_chrome :: proc(e: ^Page_Handle) {
 		}
 		g_macos.back_attached = show_back
 	}
-	show_menu := nav_shows_menu(e)
+	show_menu := nav_shows_menu(e) && !e.bar_hidden
 	if show_menu != g_macos.menu_attached {
 		if show_menu {
 			window_add_titlebar_accessory(g_macos.window, g_macos.menu)
@@ -105,7 +111,7 @@ nav_rebuild_leading :: proc(e: ^Page_Handle) {
 		window_remove_titlebar_accessory(g_macos.window, g_macos.leading)
 		g_macos.leading = nil
 	}
-	if e.bar_leading == nil do return
+	if e.bar_leading == nil || e.bar_hidden do return
 
 	view := (^AK.View)(e.bar_leading)
 	view_set_translates_autoresizing_mask(view, false)
@@ -139,7 +145,7 @@ nav_rebuild_actions :: proc(e: ^Page_Handle) {
 		window_remove_titlebar_accessory(g_macos.window, g_macos.actions)
 		g_macos.actions = nil
 	}
-	if len(e.actions) == 0 && e.bar_trailing == nil do return
+	if (len(e.actions) == 0 && e.bar_trailing == nil) || e.bar_hidden do return
 
 	container := AK.View.alloc()->initWithFrame({})
 	x, height: NS.Float = 6, 0

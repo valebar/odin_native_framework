@@ -61,7 +61,10 @@ foreign nv_js {
 	// List and canvas
 	js_list_create    :: proc(h: ^List_Handle, row_height: f64) -> Web_Id ---
 	js_list_count     :: proc(id: Web_Id, count: i32) ---
-	js_canvas_create  :: proc(h: ^Canvas_Handle) -> Web_Id ---
+	js_canvas_create  :: proc(h: ^Canvas_Handle, keys: b32) -> Web_Id ---
+	js_canvas_focus   :: proc(id: Web_Id) ---
+	js_tip_bubble_show :: proc(canvas: Web_Id, text: string, x, y, w, h: f64, fill, ink: u32) ---
+	js_tip_bubble_hide :: proc() ---
 	js_canvas_redraw  :: proc(id: Web_Id) ---
 	js_layout_create  :: proc(h: ^Layout_Handle) -> Web_Id ---
 	js_fill_rect      :: proc(x, y, w, h: f64, argb: u32) ---
@@ -79,7 +82,8 @@ foreign nv_js {
 	js_draw_text_rotated :: proc(text: string, x, y, angle, size: f64, weight: i32, italic: b32, font: i32, argb: u32) ---
 	js_measure_text   :: proc(text: string, size: f64, weight: i32, italic: b32, font: i32) -> f64 ---
 	js_text_height    :: proc(size: f64, weight: i32, italic: b32, font: i32) -> f64 ---
-	js_draw_image     :: proc(bitmap: i32, x, y, w, h: f64, smooth: b32) ---
+	js_draw_image     :: proc(bitmap: i32, x, y, w, h: f64, smooth: b32, alpha: f32) ---
+	js_alpha_push     :: proc(alpha: f32) ---
 
 	// Bitmaps, fonts, assets, downloads, timers
 	js_bitmap         :: proc(data: []u8) -> i32 ---
@@ -276,9 +280,17 @@ nv_web_layout :: proc "c" (h: ^Layout_Handle, width, height: f64) {
 }
 
 @(private, export)
-nv_web_pointer :: proc "c" (h: ^Canvas_Handle, kind: i32, x, y: f64, mods: i32) {
+nv_web_pointer :: proc "c" (h: ^Canvas_Handle, kind: i32, x, y: f64, mods: i32, touch: b32) {
 	context = h.ctx
-	canvas_pointer_notify(h, Pointer(kind), x, y, transmute(Modifiers)u8(mods))
+	if kind < 0 || kind > i32(max(Pointer)) do return
+	canvas_pointer_notify(h, Pointer(kind), x, y, transmute(Modifiers)u8(mods), bool(touch))
+}
+
+// A mouse over the canvas with no button down, or (inside 0) gone from it.
+@(private, export)
+nv_web_hover :: proc "c" (h: ^Canvas_Handle, x, y: f64, inside: b32) {
+	context = h.ctx
+	canvas_hover_notify(h, x, y, bool(inside))
 }
 
 // A wheel event in points at (x, y); false without on_scroll, so the page scrolls instead.
@@ -288,6 +300,21 @@ nv_web_scroll :: proc "c" (h: ^Canvas_Handle, dx, dy, x, y: f64, pixels, mods: i
 	if h.canvas.on_scroll == nil do return false
 	canvas_scroll_notify(h, dx, dy, {x, y, true, pixels != 0}, transmute(Modifiers)u8(mods))
 	return true
+}
+
+// A key (Key's value) while the canvas has the focus; true when on_key took it (prevented).
+@(private, export)
+nv_web_key :: proc "c" (h: ^Canvas_Handle, key: i32, down: b32, mods: i32) -> b32 {
+	context = h.ctx
+	if key < 0 || key > i32(max(Key)) do return false
+	return b32(canvas_key_notify(h, Key(key), bool(down), transmute(Modifiers)u8(mods)))
+}
+
+// The canvas lost the focus.
+@(private, export)
+nv_web_key_blur :: proc "c" (h: ^Canvas_Handle) {
+	context = h.ctx
+	canvas_key_blur(h)
 }
 
 // Two touches' pinch: kind 0 begin, 1 change, 2 end; the turn in degrees since the begin.

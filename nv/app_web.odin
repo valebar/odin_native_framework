@@ -93,6 +93,9 @@ _clipboard_set :: proc(text: string) -> bool {
 	return true
 }
 
+@(private)
+_immersive_changed :: proc() {}
+
 // A page doesn't quit.
 @(private)
 _quit :: proc() {}

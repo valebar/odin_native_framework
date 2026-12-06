@@ -49,6 +49,18 @@ objc_send_super :: proc "c" (self: NS.id, cls: NS.Class, cmd: NS.SEL) {
 	(proc "c" (^OBJC.objc_super, NS.SEL))(rawptr(OBJC.objc_msgSendSuper))(&sup, cmd)
 }
 
+// [super cmd] for a no-argument BOOL method of `cls` (resignFirstResponder).
+objc_send_super_bool :: proc "c" (self: NS.id, cls: NS.Class, cmd: NS.SEL) -> NS.BOOL {
+	sup := OBJC.objc_super{receiver = self, super_class = OBJC.class_getSuperclass(cls)}
+	return (proc "c" (^OBJC.objc_super, NS.SEL) -> NS.BOOL)(rawptr(OBJC.objc_msgSendSuper))(&sup, cmd)
+}
+
+// [super cmd a b] for a void method of two objects (pressesBegan:withEvent:).
+objc_send_super_2 :: proc "c" (self: NS.id, cls: NS.Class, cmd: NS.SEL, a, b: NS.id) {
+	sup := OBJC.objc_super{receiver = self, super_class = OBJC.class_getSuperclass(cls)}
+	(proc "c" (^OBJC.objc_super, NS.SEL, NS.id, NS.id))(rawptr(OBJC.objc_msgSendSuper))(&sup, cmd, a, b)
+}
+
 // class_createInstance with room for one pointer in the indexed ivars, set to `h`. Owned, like
 // alloc; a view subclass still needs its initWithFrame:, a plain delegate needs no init.
 objc_alloc_with_handle :: proc(cls: NS.Class, h: ^$T) -> NS.id {

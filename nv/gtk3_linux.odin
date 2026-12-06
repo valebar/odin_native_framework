@@ -56,6 +56,9 @@ GDK_SCROLL_MASK           :: i32(1 << 21)
 GDK_TOUCH_MASK            :: i32(1 << 22)
 GDK_SMOOTH_SCROLL_MASK    :: i32(1 << 23)
 GDK_TOUCHPAD_GESTURE_MASK :: i32(1 << 24)
+GDK_KEY_PRESS_MASK        :: i32(1 << 10)
+GDK_KEY_RELEASE_MASK      :: i32(1 << 11)
+GDK_FOCUS_CHANGE_MASK     :: i32(1 << 14)
 
 // GdkInputSource
 GDK_SOURCE_TOUCHPAD   :: i32(6)
@@ -112,6 +115,7 @@ foreign gtk3 {
 	gtk_widget_set_clip              :: proc(widget: ^GtkWidget, clip: ^GdkRectangle) ---
 	gtk_widget_queue_resize          :: proc(widget: ^GtkWidget) ---
 	gtk_widget_add_events            :: proc(widget: ^GtkWidget, events: i32) ---
+	gtk_widget_set_can_focus         :: proc(widget: ^GtkWidget, can_focus: gboolean) ---
 	gtk_widget_style_get             :: proc(widget: ^GtkWidget, first_property_name: cstring, #c_vararg args: ..any) ---
 
 	gtk_style_context_add_class                 :: proc(ctx: rawptr, class_name: cstring) ---
@@ -201,6 +205,8 @@ foreign gtk3 {
 foreign gdk3 {
 	gdk_screen_get_default         :: proc() -> rawptr ---
 	gdk_event_get_scroll_deltas    :: proc(event: ^GdkEvent, dx, dy: ^f64) -> gboolean ---
+	gdk_event_get_keyval           :: proc(event: ^GdkEvent, keyval: ^u32) -> gboolean ---
+	gdk_event_get_event_type       :: proc(event: ^GdkEvent) -> i32 ---
 	gdk_event_get_scroll_direction :: proc(event: ^GdkEvent, direction: ^i32) -> gboolean ---
 	gdk_event_get_coords           :: proc(event: ^GdkEvent, x, y: ^f64) -> gboolean ---
 	gdk_event_get_state            :: proc(event: ^GdkEvent, state: ^u32) -> gboolean ---

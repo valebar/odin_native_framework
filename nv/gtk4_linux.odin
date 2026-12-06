@@ -101,6 +101,9 @@ foreign gtk4 {
 	gtk_event_controller_scroll_new      :: proc(flags: u32) -> ^GtkEventController ---
 	gtk_event_controller_scroll_get_unit :: proc(controller: ^GtkEventController) -> i32 --- // GTK 4.8
 	gtk_event_controller_motion_new      :: proc() -> ^GtkEventController ---
+	gtk_event_controller_key_new         :: proc() -> ^GtkEventController ---
+	gtk_event_controller_focus_new       :: proc() -> ^GtkEventController ---
+	gtk_widget_set_focusable             :: proc(widget: ^GtkWidget, focusable: gboolean) ---
 	gtk_event_controller_get_current_event_state :: proc(controller: ^GtkEventController) -> u32 --- // GdkModifierType
 }
 

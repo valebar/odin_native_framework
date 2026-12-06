@@ -164,8 +164,10 @@ ID2D1RenderTarget_VTable :: struct {
 	SetTransform: proc "system" (this: ^ID2D1RenderTarget, m: ^D2D1_MATRIX_3X2_F),
 	GetTransform: proc "system" (this: ^ID2D1RenderTarget, m: ^D2D1_MATRIX_3X2_F),
 	SetAntialiasMode, GetAntialiasMode, SetTextAntialiasMode, GetTextAntialiasMode,
-	SetTextRenderingParams, GetTextRenderingParams, SetTags, GetTags, PushLayer, PopLayer, Flush,
-	SaveDrawingState, RestoreDrawingState: rawptr,
+	SetTextRenderingParams, GetTextRenderingParams, SetTags, GetTags: rawptr,
+	PushLayer: proc "system" (this: ^ID2D1RenderTarget, params: ^D2D1_LAYER_PARAMETERS, layer: rawptr),
+	PopLayer: proc "system" (this: ^ID2D1RenderTarget),
+	Flush, SaveDrawingState, RestoreDrawingState: rawptr,
 	PushAxisAlignedClip: proc "system" (this: ^ID2D1RenderTarget, rect: ^D2D1_RECT_F, mode: u32),
 	PopAxisAlignedClip: proc "system" (this: ^ID2D1RenderTarget),
 	Clear: proc "system" (this: ^ID2D1RenderTarget, color: ^D2D1_COLOR_F),
@@ -174,6 +176,17 @@ ID2D1RenderTarget_VTable :: struct {
 	GetPixelFormat: rawptr,
 	SetDpi: proc "system" (this: ^ID2D1RenderTarget, dpi_x, dpi_y: f32),
 	GetDpi, GetSize, GetPixelSize, GetMaximumBitmapSize, IsSupported: rawptr,
+}
+
+// PushLayer's parameters (d2d1.h); a nil layer is Direct2D's own (Windows 8+).
+D2D1_LAYER_PARAMETERS :: struct {
+	content_bounds: D2D1_RECT_F,
+	geometric_mask: rawptr,
+	mask_antialias: u32,
+	mask_transform: D2D1_MATRIX_3X2_F,
+	opacity:        f32,
+	opacity_brush:  rawptr,
+	options:        u32,
 }
 
 ID2D1DCRenderTarget :: struct #raw_union {

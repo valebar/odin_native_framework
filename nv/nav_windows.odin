@@ -10,7 +10,8 @@ package nv
 // no path, with a translucent circle (a pill for text) while pressed or keyboard-focused. Their
 // window text is the title either way (screen readers read it). The bar title is in
 // theme_bar_title, centred.
-// The window caption follows the page title too. Pages below the top are hidden, not destroyed;
+// The window caption follows the page title too. A page with its bar hidden gets no strip at all
+// (every bar control hidden), the page the whole host. Pages below the top are hidden, not destroyed;
 // a popped page (and a replaced action button) is destroyed once its own message (a Back
 // button's BN_CLICKED) has been handled.
 
@@ -243,9 +244,16 @@ _nav_actions_changed :: proc(e: ^Page_Handle) {
 }
 
 @(private)
+_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+	if e != g_nav[len(g_nav) - 1] do return
+	nav_update_chrome(e)
+	nav_layout(g_windows.root)
+}
+
+@(private)
 _nav_menu_changed :: proc(e: ^Page_Handle) {
 	if e != g_nav[len(g_nav) - 1] do return
-	win.ShowWindow(g_windows.nav_menu, nav_shows_menu(e) ? win.SW_SHOW : win.SW_HIDE)
+	win.ShowWindow(g_windows.nav_menu, nav_shows_menu(e) && !e.bar_hidden ? win.SW_SHOW : win.SW_HIDE)
 	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE)
 	nav_layout(g_windows.root)
 }
@@ -272,7 +280,7 @@ nav_set_leading :: proc(e: ^Page_Handle) {
 	if v == nil do return
 	win.SetWindowLongPtrW(v, win.GWL_STYLE, win.GetWindowLongPtrW(v, win.GWL_STYLE) | win.LONG_PTR(win.WS_CLIPSIBLINGS))
 	win.SetParent(v, g_windows.root)
-	win.ShowWindow(v, win.SW_SHOW)
+	win.ShowWindow(v, e.bar_hidden ? win.SW_HIDE : win.SW_SHOW)
 }
 
 @(private)
@@ -296,18 +304,23 @@ nav_set_trailing :: proc(e: ^Page_Handle) {
 	if v == nil do return
 	win.SetWindowLongPtrW(v, win.GWL_STYLE, win.GetWindowLongPtrW(v, win.GWL_STYLE) | win.LONG_PTR(win.WS_CLIPSIBLINGS))
 	win.SetParent(v, g_windows.root)
-	win.ShowWindow(v, win.SW_SHOW)
+	win.ShowWindow(v, e.bar_hidden ? win.SW_HIDE : win.SW_SHOW)
 }
 
 @(private)
 nav_update_chrome :: proc(e: ^Page_Handle) {
+	hide := e.bar_hidden
+	if hide && nav_bar_focused() do win.SetFocus(g_windows.parking)
 	nav_set_title(e)
 	nav_set_leading(e)
 	nav_set_trailing(e)
 	nav_rebuild_actions(e)
-	win.ShowWindow(g_windows.nav_back, len(g_nav) > 1 ? win.SW_SHOW : win.SW_HIDE)
-	win.ShowWindow(g_windows.nav_menu, nav_shows_menu(e) ? win.SW_SHOW : win.SW_HIDE)
+	win.ShowWindow(g_windows.nav_back, len(g_nav) > 1 && !hide ? win.SW_SHOW : win.SW_HIDE)
+	win.ShowWindow(g_windows.nav_menu, nav_shows_menu(e) && !hide ? win.SW_SHOW : win.SW_HIDE)
 	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE)
+	// A view that stayed in the bar across the change (nav_set_* only move a new one).
+	if v := g_windows.nav_leading; v != nil do win.ShowWindow(v, hide ? win.SW_HIDE : win.SW_SHOW)
+	if v := g_windows.nav_trailing; v != nil do win.ShowWindow(v, hide ? win.SW_HIDE : win.SW_SHOW)
 }
 
 // The window caption (unless set_window_title fixed it) and the bar title.
@@ -325,21 +338,36 @@ nav_set_title :: proc(e: ^Page_Handle) {
 nav_rebuild_actions :: proc(e: ^Page_Handle) {
 	if slice.contains(g_windows.nav_actions[:], win.GetFocus()) do win.SetFocus(g_windows.parking)
 	for b in g_windows.nav_actions {
+		win_tip_set(b, "")
 		win.ShowWindow(b, win.SW_HIDE)
 		win.PostMessageW(g_windows.root, WM_NV_DESTROY, 0, win.LPARAM(uintptr(b)))
 	}
 	clear(&g_windows.nav_actions)
 	for h in e.actions {
-		b := nav_button(g_windows.root, h.action.title, win.WS_VISIBLE)
+		b := nav_button(g_windows.root, h.action.title, e.bar_hidden ? 0 : win.WS_VISIBLE)
 		win.SetWindowLongPtrW(b, win.GWLP_USERDATA, win.LONG_PTR(uintptr(h)))
+		if h.action.icon != .None do win_tip_set(b, h.action.title) // an icon button's title as its tooltip
 		append(&g_windows.nav_actions, b)
 	}
 	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE) // the bar may appear or vanish with the root's actions
 }
 
+// Whether the focus is on a bar control: back, menu, an action, or inside the leading / trailing view.
+@(private)
+nav_bar_focused :: proc() -> bool {
+	f := win.GetFocus()
+	if f == nil do return false
+	if f == g_windows.nav_back || f == g_windows.nav_menu || slice.contains(g_windows.nav_actions[:], f) do return true
+	for v in ([2]win.HWND{g_windows.nav_leading, g_windows.nav_trailing}) {
+		if v != nil && (f == v || bool(win.IsChild(v, f))) do return true
+	}
+	return false
+}
+
 @(private)
 nav_bar_shown :: proc "contextless" () -> bool {
 	top := g_nav[len(g_nav) - 1]
+	if top.bar_hidden do return false
 	return len(g_nav) > 1 || len(top.actions) > 0 || nav_shows_menu(top) || top.bar_leading != nil || top.bar_trailing != nil
 }
 

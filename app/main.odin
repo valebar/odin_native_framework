@@ -198,6 +198,7 @@ build :: proc(user: rawptr, page: ^nv.Page_Handle) -> nv.View {
 		on_draw = draw_canvas,
 		on_pointer = proc(user: rawptr, kind: nv.Pointer, x, y: f64) {
 			s := (^State)(user)
+			if kind == .Cancel do return // a tooltip's long press took it: the stroke ends here
 			if kind == .Down {
 				append(&s.strokes, [dynamic][2]f64{})
 				s.phase += 1
@@ -216,6 +217,7 @@ build :: proc(user: rawptr, page: ^nv.Page_Handle) -> nv.View {
 		if s.font == nil do fmt.println("tuffy_bold.ttf not found; using the system font")
 	}
 	s.tip = nv.button_create({title = "Tip", on_click = show_tip, user = s, style = {font = s.font}})
+	nv.view_set_auto(nv.view(s.clear), "Clear", tooltip = "Clears the filter and the strokes")
 
 	s.header = nv.label_create({text = header_text(s), heading = true, style = {font = s.font, size = 22}})
 	hint := nv.label_create({text = "Select a row for details", style = {size = 13, italic = true, color = {0, 0.55, 0.5, 1}}})
@@ -349,6 +351,7 @@ draw_canvas :: proc(user: rawptr, p: ^nv.Painter, w, h: f64) {
 	nv.stroke_rect(p, 0.5, 0.5, w - 1, h - 1, pal.separator)
 	nv.fill_ellipse(p, w - 60, 12, 44, 44, {1, 0.6, 0.2, 1})
 	nv.stroke_ellipse(p, w - 60, 12, 44, 44, {0.6, 0.3, 0, 1}, 2)
+	nv.auto_region(p, .Control, w - 60, 12, 44, 44, tooltip = "An orange circle") // hover, or a long press
 	nv.draw_image(p, s.logo, w - 76, h - 57, 64, 48)
 	nv.draw_text(p, fmt.tprintf("Draw here (%d strokes)", len(s.strokes)), 12, 12, {color = pal.secondary_text, font = s.font})
 	// The swatch and a zigzag, both cut to a strip.

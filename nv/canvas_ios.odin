@@ -6,7 +6,9 @@ package nv
 // drawRect: through cg.odin and reports a single touch: the first one down (with on_scale the view
 // takes several, and a UIPinchGestureRecognizer with a UIRotationGestureRecognizer beside it, both
 // at once through canvas_pinch_part, report the pinch, leaving the touches to the view).
-// There is no wheel: on_scroll is never called, and a list drags through on_pointer.
+// There is no wheel: on_scroll is never called, and a list drags through on_pointer. With on_key
+// it can become the first responder (a touch, canvas_focus) and reports a hardware keyboard's
+// presses; the ones on_key leaves go to super.
 
 import "base:intrinsics"
 import "core:math"
@@ -22,10 +24,16 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 		{"touchesBegan:withEvent:", auto_cast canvas_touches_began, "v@:@@"},
 		{"touchesMoved:withEvent:", auto_cast canvas_touches_moved, "v@:@@"},
 		{"touchesEnded:withEvent:", auto_cast canvas_touches_ended, "v@:@@"},
-		{"touchesCancelled:withEvent:", auto_cast canvas_touches_ended, "v@:@@"},
+		{"touchesCancelled:withEvent:", auto_cast canvas_touches_cancelled, "v@:@@"},
 		{"nvPinch:", auto_cast canvas_pinch, "v@:@"},
 		{"nvRotate:", auto_cast canvas_rotation, "v@:@"},
 		{"gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:", auto_cast canvas_simultaneous, "B@:@@"},
+		{"canBecomeFirstResponder", auto_cast canvas_can_become_first_responder, "B@:"},
+		{"resignFirstResponder", auto_cast canvas_resign_first_responder, "B@:"},
+		{"pressesBegan:withEvent:", auto_cast canvas_presses_began, "v@:@@"},
+		{"pressesEnded:withEvent:", auto_cast canvas_presses_ended, "v@:@@"},
+		{"pressesCancelled:withEvent:", auto_cast canvas_presses_ended, "v@:@@"},
+		{"didMoveToWindow", auto_cast canvas_moved_to_window, "v@:"},
 	}, {"UIGestureRecognizerDelegate"})
 	obj := objc_alloc_with_handle(cls, h)
 	view := objc_own(send(^UI_View, (^UI_View)(obj), "initWithFrame:", NS.Rect{}))
@@ -145,12 +153,13 @@ canvas_touch :: proc "c" (self: NS.id, touches: NS.id, kind: Pointer) {
 	touch: ^NS.Object
 	if kind == .Down {
 		if c.touch != nil do return
+		canvas_take_focus(self)
 		touch = send(^NS.Object, set, "anyObject")
 		c.touch = touch
 	} else {
 		if c.touch == nil || !bool(send(NS.BOOL, set, "containsObject:", c.touch)) do return
 		touch = c.touch
-		if kind == .Up do c.touch = nil
+		if kind == .Up || kind == .Cancel do c.touch = nil
 	}
 	p := send(NS.Point, touch, "locationInView:", self)
 	canvas_pointer_notify(h, kind, f64(p.x), f64(p.y))
@@ -216,6 +225,7 @@ canvas_simultaneous :: proc "c" (self: NS.id, _: NS.SEL, a, b: NS.id) -> NS.BOOL
 @(private) canvas_touches_began :: proc "c" (self: NS.id, _: NS.SEL, t: NS.id, _: NS.id) { canvas_touch(self, t, .Down) }
 @(private) canvas_touches_moved :: proc "c" (self: NS.id, _: NS.SEL, t: NS.id, _: NS.id) { canvas_touch(self, t, .Move) }
 @(private) canvas_touches_ended :: proc "c" (self: NS.id, _: NS.SEL, t: NS.id, _: NS.id) { canvas_touch(self, t, .Up) }
+@(private) canvas_touches_cancelled :: proc "c" (self: NS.id, _: NS.SEL, t: NS.id, _: NS.id) { canvas_touch(self, t, .Cancel) }
 
 // The offscreen context as UIKit's current one, for drawAtPoint:withAttributes:.
 @(private)
@@ -228,3 +238,83 @@ apple_offscreen_enter :: proc(ctx: CGContextRef) -> rawptr {
 apple_offscreen_leave :: proc(_: rawptr) {
 	UIGraphicsPopContext()
 }
+
+@(private)
+_canvas_focus :: proc(h: ^Canvas_Handle) {
+	if !canvas_take_focus(NS.id(h.view)) do (^Apple_Canvas)(h.extra).focus_wanted = true
+}
+
+// The first responder, for a canvas with on_key in a window.
+@(private)
+canvas_take_focus :: proc "c" (self: NS.id) -> bool {
+	v := (^NS.Object)(self)
+	if objc_handle(self, Canvas_Handle).canvas.on_key == nil || send(^NS.Object, v, "window") == nil do return false
+	return bool(send(NS.BOOL, v, "isFirstResponder")) || bool(send(NS.BOOL, v, "becomeFirstResponder"))
+}
+
+@(private)
+canvas_moved_to_window :: proc "c" (self: NS.id, _: NS.SEL) {
+	c := (^Apple_Canvas)(objc_handle(self, Canvas_Handle).extra)
+	if c.focus_wanted && canvas_take_focus(self) do c.focus_wanted = false
+}
+
+@(private)
+canvas_can_become_first_responder :: proc "c" (self: NS.id, _: NS.SEL) -> NS.BOOL {
+	return NS.BOOL(objc_handle(self, Canvas_Handle).canvas.on_key != nil)
+}
+
+@(private)
+canvas_resign_first_responder :: proc "c" (self: NS.id, cmd: NS.SEL) -> NS.BOOL {
+	h := objc_handle(self, Canvas_Handle)
+	context = h.ctx
+	canvas_key_blur(h)
+	return objc_send_super_bool(self, canvas_class, cmd)
+}
+
+// UIKeyboardHIDUsage codes.
+@(private)
+canvas_key_of :: proc "c" (code: NS.Integer) -> (Key, bool) {
+	switch code {
+	case 0x50:       return .Left, true
+	case 0x4F:       return .Right, true
+	case 0x52:       return .Up, true
+	case 0x51:       return .Down, true
+	case 0x29:       return .Escape, true
+	case 0x28, 0x58: return .Enter, true
+	case 0x2B:       return .Tab, true
+	case 0x2C:       return .Space, true
+	case 0x4B:       return .Page_Up, true
+	case 0x4E:       return .Page_Down, true
+	case 0x4A:       return .Home, true
+	case 0x4D:       return .End, true
+	}
+	return {}, false
+}
+
+// Each press with a UIKey to on_key; the presses it left (or all, without a key) go to super.
+@(private)
+canvas_presses :: proc "c" (self: NS.id, cmd: NS.SEL, presses, event: NS.id, down: bool) {
+	h := objc_handle(self, Canvas_Handle)
+	context = h.ctx
+	left := send(^NS.Object, objc_class_object("NSMutableSet"), "set")
+	all := send(^NS.Array, (^NS.Object)(presses), "allObjects")
+	for i in 0 ..< send(NS.UInteger, all, "count") {
+		press := send(^NS.Object, all, "objectAtIndex:", i)
+		key := send(^NS.Object, press, "key")
+		if key != nil {
+			k, ok := canvas_key_of(send(NS.Integer, key, "keyCode"))
+			f := send(NS.Integer, key, "modifierFlags") // UIKeyModifierFlags: AppKit's bits
+			m: Modifiers
+			if f & (1 << 17) != 0 do m += {.Shift}
+			if f & (1 << 18) != 0 do m += {.Ctrl}
+			if f & (1 << 19) != 0 do m += {.Alt}
+			if f & (1 << 20) != 0 do m += {.Cmd}
+			if ok && canvas_key_notify(h, k, down, m) do continue
+		}
+		send(nil, left, "addObject:", press)
+	}
+	if send(NS.UInteger, left, "count") > 0 do objc_send_super_2(self, canvas_class, cmd, NS.id(left), event)
+}
+
+@(private) canvas_presses_began :: proc "c" (self: NS.id, cmd: NS.SEL, p: NS.id, e: NS.id) { canvas_presses(self, cmd, p, e, true) }
+@(private) canvas_presses_ended :: proc "c" (self: NS.id, cmd: NS.SEL, p: NS.id, e: NS.id) { canvas_presses(self, cmd, p, e, false) }

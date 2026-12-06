@@ -68,6 +68,7 @@ mock_backend := Backend{
 	nav_actions_changed = mock_nav_actions_changed,
 	nav_leading_changed = mock_nav_leading_changed,
 	nav_trailing_changed = mock_nav_trailing_changed,
+	nav_bar_hidden_changed = mock_nav_bar_hidden_changed,
 	nav_menu_changed    = mock_nav_menu_changed,
 	list_init           = mock_list_init,
 	list_reload         = mock_list_reload,
@@ -86,6 +87,11 @@ mock_backend := Backend{
 	button_set_title    = mock_button_set_title,
 	canvas_init         = mock_canvas_init,
 	canvas_redraw       = mock_canvas_redraw,
+	canvas_focus        = mock_canvas_focus,
+	canvas_tooltip      = mock_canvas_tooltip,
+	tip_bubble_show     = mock_tip_bubble_show,
+	tip_bubble_hide     = mock_tip_bubble_hide,
+	view_set_tooltip    = mock_view_set_tooltip,
 	render_offscreen    = mock_render_offscreen,
 	image_init          = mock_image_init,
 	image_set_bitmap    = mock_image_set_bitmap,
@@ -101,6 +107,7 @@ mock_backend := Backend{
 	open_settings       = mock_open_settings,
 	clipboard_set       = mock_clipboard_set,
 	quit                = mock_quit,
+	immersive_changed   = mock_immersive_changed,
 	file_open           = mock_file_open,
 	file_save           = mock_file_save,
 	folder_open         = mock_folder_open,
@@ -143,7 +150,9 @@ mock_begin :: proc(t: ^testing.T) {
 	g_theme, g_dark, g_theme_live = {}, false, false
 	g_keyboard_inset = 0
 	g_window = {}
+	g_back, g_immersive = {}, false
 	g_auto = {}
+	g_tip, g_frames = {}, {}
 	g_open_files = {}
 	g_backend = mock_backend
 	g_draw_mock = mock_log
@@ -198,6 +207,9 @@ mock_end :: proc(t: ^testing.T, loc := #caller_location) {
 	delete(g_auto.widgets)
 	delete(g_auto.tags)
 	g_auto = {}
+	delete(g_tip.text)
+	g_tip = {}
+	g_frames = {}
 	g_nav, g_nav_pending, g_dialogs, g_dialogs_pending, g_scopes_retired, g_app_id = {}, {}, {}, {}, {}, ""
 	testing.expectf(t, g_progress == nil, "a progress outlived its scope", loc = loc)
 	testing.expectf(t, g_scaffolds == nil, "a scaffold outlived its scope", loc = loc)
@@ -361,6 +373,15 @@ mock_nav_trailing_changed :: proc(e: ^Page_Handle) {
 	mock_log("nav_trailing_changed %s %s", e.page.title, e.bar_trailing == nil ? "none" : mock_view_name(e.bar_trailing))
 }
 
+mock_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+	mock_require(e.root != nil, "_nav_bar_hidden_changed gets a shown page")
+	mock_log("nav_bar_hidden_changed %s %v", e.page.title, e.bar_hidden)
+}
+
+mock_immersive_changed :: proc() {
+	mock_log("immersive_changed %v", g_immersive)
+}
+
 mock_folder_open :: proc(r: ^File_Request) {
 	mock_require(r.page != nil && r.folder, "_folder_open gets an attached folder request")
 	append(&mock.files, r)
@@ -473,6 +494,29 @@ mock_render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^P
 
 mock_canvas_redraw :: proc(h: ^Canvas_Handle) {
 	mock_log("canvas_redraw")
+}
+
+mock_canvas_focus :: proc(h: ^Canvas_Handle) {
+	mock_require(h.canvas.on_key != nil, "_canvas_focus gets a canvas with on_key")
+	mock_log("canvas_focus")
+}
+
+mock_canvas_tooltip :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {
+	if text == "" do mock_log("canvas_tooltip off")
+	else do mock_log("canvas_tooltip %s %v", text, rect)
+}
+
+mock_tip_bubble_show :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {
+	mock_require(scope_live(h.scope), "_tip_bubble_show gets a live canvas")
+	mock_log("tip_bubble_show %s %v", text, rect)
+}
+
+mock_tip_bubble_hide :: proc() {
+	mock_log("tip_bubble_hide")
+}
+
+mock_view_set_tooltip :: proc(v: View, text: string) {
+	mock_log("view_set_tooltip %s %s", mock_view_of(v).kind, text)
 }
 
 mock_image_init :: proc(h: ^Image_Handle) {

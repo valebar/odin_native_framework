@@ -61,6 +61,8 @@ foreign import gdiplus "system:gdiplus.lib"
 	painting: bool, // inside canvas_paint (an on_draw asking for its next frame: _canvas_redraw)
 	turns:    [64]D2D1_MATRIX_3X2_F, // the transforms transform_push replaced
 	turned:   int,
+	layered:  u64, // bit i: alpha level i pushed a layer (none without a device context)
+	leave:    bool, // TrackMouseEvent asked for this hover's WM_MOUSELEAVE
 }
 
 // A bitmap uploaded to the shared target, as of its Bitmap.version, last drawn at paint `used`.
@@ -287,11 +289,42 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 	}
 }
 
+@(private)
+_canvas_focus :: proc(h: ^Canvas_Handle) {
+	// Before the main window shows (the root page's build), its first activation focuses it.
+	if !win.IsWindowVisible(g_windows.parking) do g_windows.focus = win.HWND(h.view)
+	else do win.SetFocus(win.HWND(h.view))
+}
+
+@(private) DLGC_WANTARROWS  :: 0x0001
+@(private) DLGC_WANTTAB     :: 0x0002
+@(private) DLGC_WANTALLKEYS :: 0x0004
+
+@(private)
+canvas_vk :: proc "contextless" (vk: win.WPARAM) -> (Key, bool) {
+	switch vk {
+	case win.VK_LEFT:   return .Left, true
+	case win.VK_RIGHT:  return .Right, true
+	case win.VK_UP:     return .Up, true
+	case win.VK_DOWN:   return .Down, true
+	case win.VK_ESCAPE: return .Escape, true
+	case win.VK_RETURN: return .Enter, true
+	case win.VK_TAB:    return .Tab, true
+	case win.VK_SPACE:  return .Space, true
+	case win.VK_PRIOR:  return .Page_Up, true
+	case win.VK_NEXT:   return .Page_Down, true
+	case win.VK_HOME:   return .Home, true
+	case win.VK_END:    return .End, true
+	}
+	return {}, false
+}
+
 // Runs from WM_NV_DESTROY after the window is gone; GDI objects do not depend on it.
 @(private)
 canvas_dispose :: proc(data: rawptr) {
 	h := (^Canvas_Handle)(data)
 	hires_drop_canvas(win.HWND(h.view))
+	win_tip_canvas_gone(win.HWND(h.view))
 	canvas_buffer_free((^Windows_Canvas)(h.extra))
 }
 
@@ -602,6 +635,33 @@ _clip_pop :: proc(p: ^Painter) {
 	target_of(p)->PopAxisAlignedClip()
 }
 
+// A Direct2D layer at the opacity, unbounded (the clips bound it); without the Windows 8 device
+// context (nil layers) the content draws unfaded.
+@(private)
+_alpha_push :: proc(p: ^Painter, alpha: f32) {
+	c := (^Windows_Canvas)(p.h.extra)
+	bit := u64(1) << uint(p.clips - 1)
+	c.layered &~= bit
+	if g_d2d.dc == nil do return
+	big :: f32(1e30)
+	params := D2D1_LAYER_PARAMETERS{
+		content_bounds = {-big, -big, big, big},
+		mask_transform = transmute(D2D1_MATRIX_3X2_F)[6]f32{1, 0, 0, 1, 0, 0},
+		opacity = alpha,
+	}
+	target_of(p)->PushLayer(&params, nil)
+	c.layered |= bit
+}
+
+@(private)
+_alpha_pop :: proc(p: ^Painter, _: f32) {
+	c := (^Windows_Canvas)(p.h.extra)
+	bit := u64(1) << uint(p.clips) // alpha_pop has dropped the level already
+	if c.layered & bit == 0 do return
+	c.layered &~= bit
+	target_of(p)->PopLayer()
+}
+
 // The bitmap uploaded to the shared target: once, again when its pixels changed
 // (bitmap_set_rgba), premultiplied from GDI+'s decode.
 @(private)
@@ -638,12 +698,12 @@ canvas_bitmap :: proc(b: ^Bitmap) -> ^ID2D1Bitmap {
 // Stretched over the rect, cubic where the target is a device context (Windows 8+); nearest
 // when not smooth.
 @(private)
-_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
+_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alpha: f32) {
 	bmp := canvas_bitmap(b)
 	if bmp == nil do return
 	dest := rect_f(x, y, w, h)
-	if g_d2d.dc != nil do g_d2d.dc->DrawBitmap1(bmp, &dest, 1, smooth ? D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC : D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nil, nil)
-	else do target_of(p)->DrawBitmap(bmp, &dest, 1, smooth ? D2D1_BITMAP_INTERPOLATION_MODE_LINEAR : D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nil)
+	if g_d2d.dc != nil do g_d2d.dc->DrawBitmap1(bmp, &dest, alpha, smooth ? D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC : D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nil, nil)
+	else do target_of(p)->DrawBitmap(bmp, &dest, alpha, smooth ? D2D1_BITMAP_INTERPOLATION_MODE_LINEAR : D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nil)
 }
 
 // The keyboard's Shift, Ctrl, Alt and Windows keys now.
@@ -802,13 +862,37 @@ canvas_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		win.InvalidateRect(hwnd, nil, false)
 		return 0
 	case win.WM_LBUTTONDOWN:
+		win_tip_relay(hwnd, msg, wparam, lparam)
 		win.SetCapture(hwnd)
+		if h.canvas.on_key != nil do win.SetFocus(hwnd)
 		canvas_pointer_notify(h, .Down, x, y, canvas_mods())
 		return 0
+	case win.WM_GETDLGCODE:
+		if h.canvas.on_key != nil do return DLGC_WANTALLKEYS | DLGC_WANTARROWS | DLGC_WANTTAB
+	case win.WM_KEYDOWN, win.WM_KEYUP:
+		if key, ok := canvas_vk(wparam); ok && canvas_key_notify(h, key, msg == win.WM_KEYDOWN, canvas_mods()) do return 0
+	case win.WM_KILLFOCUS:
+		canvas_key_blur(h)
 	case win.WM_MOUSEMOVE:
-		if win.GetCapture() == hwnd do canvas_pointer_notify(h, .Move, x, y, canvas_mods())
+		if win.GetCapture() == hwnd {
+			canvas_pointer_notify(h, .Move, x, y, canvas_mods())
+		} else {
+			// A hover: the tooltip's area, then the move relayed to the tooltip control.
+			c := (^Windows_Canvas)(h.extra)
+			if !c.leave {
+				tme := win.TRACKMOUSEEVENT{size_of(win.TRACKMOUSEEVENT), win.TME_LEAVE, hwnd, 0}
+				c.leave = bool(win.TrackMouseEvent(&tme))
+			}
+			canvas_hover_notify(h, x, y)
+			win_tip_relay(hwnd, msg, wparam, lparam)
+		}
+		return 0
+	case win.WM_MOUSELEAVE:
+		(^Windows_Canvas)(h.extra).leave = false
+		canvas_hover_notify(h, x, y, inside = false)
 		return 0
 	case win.WM_LBUTTONUP:
+		win_tip_relay(hwnd, msg, wparam, lparam)
 		if win.GetCapture() == hwnd {
 			win.ReleaseCapture()
 			canvas_pointer_notify(h, .Up, x, y, canvas_mods())

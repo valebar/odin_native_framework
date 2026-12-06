@@ -247,7 +247,11 @@ function textFont(ctx, size, weight, italic, font) {
 const canvases = new Set();
 let cur = null; // the canvas being drawn: the draw imports paint on cur.ctx
 
-function canvasCreate(h) {
+// nv.Key's values by KeyboardEvent.key.
+const KEYS = {ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3, Escape: 4, Enter: 5, Tab: 6, " ": 7,
+	PageUp: 8, PageDown: 9, Home: 10, End: 11};
+
+function canvasCreate(h, keys) {
 	const wrap = document.createElement("div");
 	wrap.className = "nv-canvas";
 	const c = document.createElement("canvas");
@@ -279,6 +283,18 @@ function canvasCreate(h) {
 		q.last = p.angle;
 		ex.nv_web_scale(s.h, kind, scale, vscale, p.fx, p.fy, mods(e), q.turn);
 	};
+	// on_key: the wrap takes the focus (tabindex) on a press or canvas_focus; a key on_key took is prevented.
+	if (keys) {
+		wrap.tabIndex = 0;
+		const key = (e, down) => {
+			const k = KEYS[e.key];
+			if (k !== undefined && !e.isComposing && ex.nv_web_key(s.h, k, down ? 1 : 0, mods(e))) e.preventDefault();
+		};
+		wrap.addEventListener("keydown", (e) => key(e, true));
+		wrap.addEventListener("keyup", (e) => key(e, false));
+		wrap.addEventListener("blur", () => ex.nv_web_key_blur(s.h));
+		c.addEventListener("pointerdown", () => wrap.focus({preventScroll: true}));
+	}
 	c.addEventListener("pointerdown", (e) => {
 		if (e.button !== 0) return;
 		if (e.pointerType === "touch") s.touches.set(e.pointerId, pos(e));
@@ -294,23 +310,27 @@ function canvasCreate(h) {
 		}
 		s.down = true;
 		s.pid = e.pointerId;
+		s.ptouch = e.pointerType === "touch" ? 1 : 0; // a finger's press can long-press a tooltip
 		c.setPointerCapture(e.pointerId);
-		ex.nv_web_pointer(s.h, 0, ...pos(e), mods(e));
+		ex.nv_web_pointer(s.h, 0, ...pos(e), mods(e), s.ptouch);
 	});
 	c.addEventListener("pointermove", (e) => {
 		if (s.touches.has(e.pointerId)) {
 			s.touches.set(e.pointerId, pos(e));
 			if (s.pinch && s.touches.size === 2) pinchSend(1, e);
 		}
-		if (s.down && e.pointerId === s.pid) ex.nv_web_pointer(s.h, 1, ...pos(e), mods(e));
+		if (s.down && e.pointerId === s.pid) ex.nv_web_pointer(s.h, 1, ...pos(e), mods(e), s.ptouch);
+		else if (!s.down && e.pointerType === "mouse") ex.nv_web_hover(s.h, ...pos(e), 1); // the tooltips
 	});
+	c.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") ex.nv_web_hover(s.h, 0, 0, 0); });
+	// pointerup is Up (2), pointercancel Cancel (3).
 	const up = (e) => {
 		const touch = s.touches.has(e.pointerId);
 		if (s.pinch && touch && s.touches.size === 2) { pinchSend(2, e); s.pinch = null; }
 		s.touches.delete(e.pointerId);
 		if (!s.down || e.pointerId !== s.pid) return;
 		s.down = false;
-		ex.nv_web_pointer(s.h, 2, ...pos(e), mods(e));
+		ex.nv_web_pointer(s.h, e.type === "pointercancel" ? 3 : 2, ...pos(e), mods(e), s.ptouch);
 	};
 	c.addEventListener("pointerup", up);
 	c.addEventListener("pointercancel", up);
@@ -325,13 +345,48 @@ function canvasCreate(h) {
 	return put(wrap);
 }
 
+// The long press's tooltip bubble (tooltip.odin's numbers, Flutter's positionDependentBox), in
+// #nv-app over everything; `rect` is the area in the canvas's points.
+let tipBubble = null;
+function tipBubbleShow(id, tp, tn, x, y, w, h, fill, ink) {
+	tipBubbleHide();
+	const app = document.getElementById("nv-app"), r = els[id].getBoundingClientRect(), a = app.getBoundingClientRect();
+	const W = a.width, H = a.height, margin = 10, offset = 24;
+	const b = document.createElement("div");
+	b.className = "nv-tip";
+	b.textContent = S(tp, tn);
+	b.style.background = css(fill);
+	b.style.color = css(ink);
+	b.style.maxWidth = Math.max(W - 2 * margin, 72) + "px";
+	app.append(b);
+	const bw = b.offsetWidth, bh = Math.max(b.offsetHeight, 32);
+	const tx = r.left - a.left + x + w / 2, ty = r.top - a.top + y + h / 2;
+	const below = ty + offset + bh <= H - margin, above = ty - offset - bh >= margin;
+	const top = (below === above ? true : below) ? Math.min(ty + offset, H - margin) : Math.max(ty - offset - bh, margin);
+	const spare = W - bw;
+	const left = spare <= 2 * margin ? spare / 2 : Math.min(Math.max(tx - bw / 2, margin), spare - margin);
+	b.style.left = left + "px";
+	b.style.top = top + "px";
+	tipBubble = b;
+}
+function tipBubbleHide() {
+	if (tipBubble) tipBubble.remove();
+	tipBubble = null;
+}
+
 function canvasDispose(s) {
 	s.alive = false;
 	canvases.delete(s);
 	resizeObserver.unobserve(s.wrap);
 }
 
+function canvasFocus(s) {
+	if (s.wrap.isConnected) s.wrap.focus({preventScroll: true});
+	else s.focusWanted = true; // canvasResized: once it is in the document
+}
+
 function canvasResized(s) {
+	if (s.focusWanted && s.wrap.isConnected) { s.focusWanted = false; s.wrap.focus({preventScroll: true}); }
 	s.w = s.wrap.clientWidth;
 	s.ht = s.wrap.clientHeight;
 	canvasDraw(s); // at once, so a resize never shows a stretched frame
@@ -553,6 +608,9 @@ const imports = {
 	js_canvas_create: canvasCreate,
 	js_layout_create: layoutCreate,
 	js_canvas_redraw: (id) => canvasRedraw(els[id].nvCanvas),
+	js_canvas_focus: (id) => canvasFocus(els[id].nvCanvas),
+	js_tip_bubble_show: tipBubbleShow,
+	js_tip_bubble_hide: tipBubbleHide,
 	js_fill_rect: (x, y, w, h, c) => fillStyle(c).fillRect(x, y, w, h),
 	js_stroke_rect: (x, y, w, h, c, lw) => {
 		const ctx = strokeStyle(c, lw, "butt");
@@ -642,14 +700,21 @@ const imports = {
 		return cur.ctx.measureText(S(p, n)).width;
 	},
 	js_text_height: (size, weight, italic, font) => textFont(cur.ctx, size, weight, italic, font).height,
-	js_draw_image: (id, x, y, w, h, smooth) => {
+	js_alpha_push: (a) => {
+		cur.ctx.save(); // popped like a clip
+		cur.ctx.globalAlpha *= a;
+	},
+	js_draw_image: (id, x, y, w, h, smooth, alpha) => {
 		const b = bitmaps[id];
 		if (!b || !b.image) return; // still decoding: every canvas redraws once it is done
 		const ctx = cur.ctx;
+		const was = ctx.globalAlpha;
+		ctx.globalAlpha = was * alpha;
 		ctx.imageSmoothingEnabled = !!smooth;
 		ctx.imageSmoothingQuality = "high";
 		ctx.drawImage(b.image, x, y, w, h);
 		ctx.imageSmoothingEnabled = true;
+		ctx.globalAlpha = was;
 	},
 
 	js_bitmap: (p, n) => bitmapCreate(mem.loadBytes(p, n).slice()),

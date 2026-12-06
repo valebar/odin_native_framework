@@ -5,21 +5,31 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 
 // Custom-drawn view; onDraw, touches, two fingers' pinch (with their turn) and the mouse wheel go to
-// Odin. `handle` is a ^Canvas_Handle.
+// Odin. `handle` is a ^Canvas_Handle. With `keys` (on_key) it is focusable, takes the focus on a
+// touch or focus(), and hands its keys to Odin; the ones Odin leaves go on as usual.
 public final class NvCanvasView extends View {
     private final long handle;
+    private final boolean keys;
+    private boolean focusWanted; // focus() before it was attached
     private final ScaleGestureDetector pinch;
     private float span0, spanY0; // the pinch's spans when it began
     private double angle = Double.NaN, lastAngle, turn; // the first two pointers' angle; the pinch's turn (degrees)
 
-    public NvCanvasView(Context context, long handle) {
+    public NvCanvasView(Context context, long handle, boolean keys) {
         super(context);
         this.handle = handle;
+        this.keys = keys;
+        if (keys) {
+            setFocusable(true);
+            setFocusableInTouchMode(true);
+            setDefaultFocusHighlightEnabled(false);
+        }
         pinch = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScaleBegin(ScaleGestureDetector d) {
                 span0 = d.getCurrentSpan();
@@ -46,6 +56,7 @@ public final class NvCanvasView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        if (keys && e.getActionMasked() == MotionEvent.ACTION_DOWN) requestFocus();
         angle = e.getPointerCount() >= 2 ? Math.atan2(e.getY(1) - e.getY(0), e.getX(1) - e.getX(0)) : Double.NaN;
         pinch.onTouchEvent(e);
         nativeOnTouch(handle, e.getActionMasked(), e.getX(), e.getY(), e.getMetaState());
@@ -61,6 +72,36 @@ public final class NvCanvasView extends View {
             return true;
         }
         return super.onGenericMotionEvent(e);
+    }
+
+    public void focus() {
+        if (isAttachedToWindow()) requestFocus();
+        else focusWanted = true;
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (focusWanted) {
+            focusWanted = false;
+            requestFocus();
+        }
+    }
+
+    @Override
+    public boolean onKeyDown(int code, KeyEvent e) {
+        return (keys && nativeOnKey(handle, code, true, e.getMetaState())) || super.onKeyDown(code, e);
+    }
+
+    @Override
+    public boolean onKeyUp(int code, KeyEvent e) {
+        return (keys && nativeOnKey(handle, code, false, e.getMetaState())) || super.onKeyUp(code, e);
+    }
+
+    @Override
+    protected void onFocusChanged(boolean gained, int direction, android.graphics.Rect previous) {
+        super.onFocusChanged(gained, direction, previous);
+        if (!gained && keys) nativeOnKeyBlur(handle);
     }
 
     // The turn since the pinch began, by the steps between events (clockwise on screen: y is down).
@@ -104,5 +145,7 @@ public final class NvCanvasView extends View {
     private static native void nativeOnDraw(long handle, Canvas c, int width, int height);
     private static native void nativeOnTouch(long handle, int action, float x, float y, int meta);
     private static native boolean nativeOnScroll(long handle, float h, float v, float x, float y, int meta);
+    private static native boolean nativeOnKey(long handle, int code, boolean down, int meta);
+    private static native void nativeOnKeyBlur(long handle);
     private static native void nativeOnScale(long handle, int phase, float scale, float vscale, float fx, float fy, float rotation);
 }

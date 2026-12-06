@@ -63,7 +63,7 @@ on_image_draw :: proc "c" (area: ^GtkWidget, cr: ^cairo_t, user: gpointer) -> gb
 	cairo_save(cr)
 	cairo_rectangle(cr, 0, 0, width, height) // a Cover overflow
 	cairo_clip(cr)
-	_draw_image(&p, h.bitmap, r[0], r[1], r[2], r[3])
+	_draw_image(&p, h.bitmap, r[0], r[1], r[2], r[3], true, 1)
 	cairo_restore(cr)
 	return false
 }

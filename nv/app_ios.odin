@@ -12,7 +12,7 @@ import "core:c/libc"
 import NS "core:sys/darwin/Foundation"
 import OBJC "core:sys/darwin/ObjectiveC"
 
-@(private) app_delegate_class, scene_delegate_class, nav_target_class: NS.Class
+@(private) app_delegate_class, scene_delegate_class, nav_target_class, nav_controller_class: NS.Class
 
 @(private) g_app: struct {
 	ctx:          runtime.Context,
@@ -21,6 +21,8 @@ import OBJC "core:sys/darwin/ObjectiveC"
 	nav_target:   NS.id,                     // NVNavTarget: receives the bar button items' actions and the keyboard's frame
 	removing:     ^Page_Handle,              // the page whose controller is inside didMoveToParentViewController:nil
 	retiring:     [dynamic]Retiring,         // pages pop() removed, until their controllers leave (nav_ios.odin)
+	back_action:  ^NS.Object,                // the pushed pages' backAction (UIAction): nav_back_notify
+	bar_sync:     ^NS.Block,                 // a transition's completion: the bar as the top page wants it
 }
 
 @(private)
@@ -46,6 +48,8 @@ _run :: proc() {
 		{"nvMenu:", auto_cast nav_menu_clicked, "v@:@"},
 		{"nvKeyboard:", auto_cast keyboard_frame_changed, "v@:@"},
 		{"navigationController:didShowViewController:animated:", auto_cast nav_did_show, "v@:@@B"},
+		{"navigationController:willShowViewController:animated:", auto_cast nav_will_show, "v@:@@B"},
+		{"nvSwipeBack:", auto_cast nav_swipe_back, "v@:@"},
 	}, {"UINavigationControllerDelegate"})
 	g_app.nav_target = OBJC.class_createInstance(nav_target, 0)
 
@@ -107,10 +111,19 @@ scene_will_connect :: proc "c" (self: NS.id, _: NS.SEL, scene: NS.id, _: NS.id, 
 	// doesn't go through _nav_push.
 	nav_build(g_nav[0])
 	root := page_controller_new(g_nav[0])
-	nav := ui_navigation_controller_new(root)
+	// NVNavController: the status bar and the home indicator follow g_immersive.
+	nav_cls := objc_class(&nav_controller_class, "NVNavController", "UINavigationController", {
+		{"prefersStatusBarHidden", auto_cast nav_prefers_immersive, "B@:"},
+		{"prefersHomeIndicatorAutoHidden", auto_cast nav_prefers_immersive, "B@:"},
+		{"childViewControllerForStatusBarHidden", auto_cast nav_no_child, "@@:"},
+		{"childViewControllerForHomeIndicatorAutoHidden", auto_cast nav_no_child, "@@:"},
+	})
+	nav := send(^UI_Navigation_Controller, (^UI_Navigation_Controller)(OBJC.class_createInstance(nav_cls, 0)), "initWithRootViewController:", root)
 	root->release()
 	g_app.nav = nav
 	send(nil, nav, "setDelegate:", g_app.nav_target) // nav_did_show: when transitions end
+	send(nil, nav, "setNavigationBarHidden:animated:", NS.BOOL(g_nav[0].bar_hidden), NS.BOOL(false))
+	ios_back_install()
 
 	g_app.window = ui_window_new(scene)
 	theme_install(g_app.window)
@@ -143,6 +156,23 @@ keyboard_frame_changed :: proc "c" (self: NS.id, _: NS.SEL, note: ^NS.Object) {
 	if frame.origin.y + frame.size.height < bounds.origin.y + bounds.size.height - 1 do insets.bottom = 0
 	keyboard_notify(f64(insets.bottom))
 	send(nil, g_app.nav, "setAdditionalSafeAreaInsets:", insets)
+}
+
+@(private)
+nav_prefers_immersive :: proc "c" (self: NS.id, _: NS.SEL) -> NS.BOOL {
+	return NS.BOOL(g_immersive)
+}
+
+@(private)
+nav_no_child :: proc "c" (self: NS.id, _: NS.SEL) -> NS.id {
+	return nil
+}
+
+@(private)
+_immersive_changed :: proc() {
+	if g_app.nav == nil do return // NVNavController reads it when it shows
+	send(nil, g_app.nav, "setNeedsStatusBarAppearanceUpdate")
+	send(nil, g_app.nav, "setNeedsUpdateOfHomeIndicatorAutoHidden")
 }
 
 // UIKit has no quit: the handler, then the process ends.

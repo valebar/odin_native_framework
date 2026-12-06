@@ -14,7 +14,7 @@ import "core:strings"
 @(private)
 _canvas_init :: proc(h: ^Canvas_Handle) {
 	// GTK 3's Wayland GL canvas can't show what lies under it: an overlay (no input) draws with cairo.
-	if h.canvas.gpu && h.canvas.on_pointer == nil && h.canvas.on_scroll == nil && wl_gl_active() do h.canvas.gpu = false
+	if h.canvas.gpu && h.canvas.on_pointer == nil && h.canvas.on_scroll == nil && h.canvas.on_key == nil && wl_gl_active() do h.canvas.gpu = false
 	if h.canvas.gpu {
 		gl_canvas_init(h)
 		return
@@ -40,6 +40,7 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 	hover:   [2]f64, // the pointer over the canvas (motion), while `hovering`
 	hovering: bool,
 	gestures: [3]^GtkEventController, // GTK 3's drag, zoom and rotate: the widget doesn't own them
+	focus_wanted: bool, // canvas_focus before the area was mapped: on its map
 	direct:  bool,  // draws itself on the frame clock, outside GTK's paint (GTK 3's Wayland GL canvas)
 }
 
@@ -244,7 +245,49 @@ canvas_font :: proc(cr: ^cairo_t, style: Text_Style) -> (ext: cairo_font_extents
 on_canvas_drag_begin :: proc "c" (g: ^GtkEventController, x, y: f64, user: gpointer) {
 	h := (^Canvas_Handle)(user)
 	context = h.ctx
+	if h.canvas.on_key != nil do gtk_widget_grab_focus((^GtkWidget)(h.view))
 	canvas_pointer_notify(h, .Down, x, y, canvas_mods(g))
+}
+
+// Focus now when the area shows, else once it is mapped.
+@(private)
+_canvas_focus :: proc(h: ^Canvas_Handle) {
+	area := (^GtkWidget)(h.view)
+	c := (^Linux_Canvas)(h.extra)
+	if bool(gtk_widget_get_mapped(area)) {
+		gtk_widget_grab_focus(area)
+		return
+	}
+	if !c.focus_wanted do g_signal_connect(area, "map", rawptr(on_canvas_map_focus), h)
+	c.focus_wanted = true
+}
+
+@(private)
+on_canvas_map_focus :: proc "c" (area: ^GtkWidget, user: gpointer) {
+	c := (^Linux_Canvas)((^Canvas_Handle)(user).extra)
+	if !c.focus_wanted do return
+	c.focus_wanted = false
+	gtk_widget_grab_focus(area)
+}
+
+// GDK keyvals (gdkkeysyms.h), the keypad's arrows too.
+@(private)
+canvas_keyval :: proc "contextless" (v: u32) -> (Key, bool) {
+	switch v {
+	case 0xff51, 0xff96: return .Left, true
+	case 0xff53, 0xff98: return .Right, true
+	case 0xff52, 0xff97: return .Up, true
+	case 0xff54, 0xff99: return .Down, true
+	case 0xff1b:         return .Escape, true
+	case 0xff0d, 0xff8d: return .Enter, true
+	case 0xff09, 0xfe20: return .Tab, true // Shift+Tab is ISO_Left_Tab
+	case 0x20:           return .Space, true
+	case 0xff55:         return .Page_Up, true
+	case 0xff56:         return .Page_Down, true
+	case 0xff50:         return .Home, true
+	case 0xff57:         return .End, true
+	}
+	return {}, false
 }
 
 @(private)
@@ -370,6 +413,21 @@ _transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 
 _transform_pop :: proc(p: ^Painter) {
 	if vg := gl_of(p); vg != nil { gl_clip_pop(vg); return }
 	cairo_restore((^cairo_t)(p.native))
+}
+
+// A cairo group painted at the alpha; nanovg's global alpha (per shape) in its state.
+@(private)
+_alpha_push :: proc(p: ^Painter, alpha: f32) {
+	if vg := gl_of(p); vg != nil { gl_alpha_push(vg, alpha); return }
+	cairo_push_group((^cairo_t)(p.native))
+}
+
+@(private)
+_alpha_pop :: proc(p: ^Painter, alpha: f32) {
+	if vg := gl_of(p); vg != nil { gl_clip_pop(vg); return }
+	cr := (^cairo_t)(p.native)
+	cairo_pop_group_to_source(cr)
+	cairo_paint_with_alpha(cr, f64(alpha))
 }
 
 // A cairo image surface: the cairo drawing of a canvas without its GPU (gl_of answers nil for the

@@ -15,7 +15,8 @@ package nv
 // Images are decoded into a Bitmap from bytes, a file or a URL (`bitmap_from_bytes`,
 // `bitmap_from_file`, `bitmap_fetch`), which the canvas can draw too (`draw_image`). Pages stack
 // with `push` / `pop`; `run` shows the root page. A page's bar carries its title, a back button,
-// its `actions`, a leading and a trailing view (`page_set_title`, `page_set_actions`, `page_set_bar_leading`, `page_set_bar_trailing`). A dialog (`dialog_show`,
+// its `actions`, a leading and a trailing view (`page_set_title`, `page_set_actions`, `page_set_bar_leading`, `page_set_bar_trailing`), and
+// can be hidden (`page_set_bar_hidden`); `set_back_handler` sees the user's back first. A dialog (`dialog_show`,
 // `dialog_close`) is a card drawn over the page inside the window, modal or not. A page's body can
 // be a Flutter-style Scaffold (`scaffold_create`, scaffold.odin): bottom tabs, a floating action
 // button, SnackBars (`scaffold_show_snackbar`) and a drawer opened from the bar. A Font loaded
@@ -162,6 +163,7 @@ Page_Handle :: struct {
 	scaffold: ^Scaffold_Handle,       // set by scaffold_create during `build`, nil without one
 	bar_leading: View,                // page_set_bar_leading's view, nil for none
 	bar_trailing: View,               // page_set_bar_trailing's view, nil for none
+	bar_hidden: bool,                 // page_set_bar_hidden
 	covered: bool,                    // a page was pushed over it (on_covered(true) was the last)
 }
 
@@ -215,6 +217,7 @@ run :: proc(p: Page) {
 push :: proc(p: Page) -> ^Page_Handle {
 	assert(len(g_nav) > 0, "nv.push before nv.run")
 	h := nav_page_new(p)
+	tip_hide_all()
 	if g_nav_building > 0 {
 		append(&g_nav_pending, h)
 		return h
@@ -349,6 +352,39 @@ page_set_bar_trailing :: proc(h: ^Page_Handle, view: View) {
 	if h.root != nil do g_backend.nav_trailing_changed(h)
 }
 
+// Hides the page's bar (title, back / menu button, leading and trailing views, actions) and gives
+// its room to the body, as a Flutter Scaffold whose appBar is null; false shows it again. Settable
+// any time; the bar shows the top page's state. macOS keeps the window's title bar (its title and
+// nv's accessories go), GTK the header bar while it is the window's titlebar (emptied: the window's
+// buttons stay); in fullscreen or a kiosk, where it sits atop the content, it goes.
+page_set_bar_hidden :: proc(h: ^Page_Handle, hidden: bool) {
+	if h.bar_hidden == hidden do return
+	h.bar_hidden = hidden
+	if h.root != nil do g_backend.nav_bar_hidden_changed(h)
+}
+
+// Asked first when the user goes back: Android's Back key or gesture and the ActionBar's up arrow,
+// the bar's back button, iOS's swipe, the browser's Back. An open modal dialog or drawer still takes
+// it first. True: the app handled it, so nothing pops (on Android's root page the Activity stays).
+// Not asked for `pop()`. nil clears it.
+set_back_handler :: proc(handler: proc(user: rawptr) -> bool, user: rawptr) {
+	g_back = {handler, user}
+}
+
+@(private) g_back: struct {
+	handler: proc(user: rawptr) -> bool,
+	user:    rawptr,
+}
+
+// The back handler's answer (false without one).
+@(private)
+back_handled :: proc() -> bool {
+	if g_back.handler == nil do return false
+	callback_enter()
+	defer callback_exit()
+	return g_back.handler(g_back.user)
+}
+
 @(private)
 nav_page_new :: proc(p: Page) -> ^Page_Handle {
 	h := new(Page_Handle)
@@ -436,6 +472,7 @@ nav_system_pop_page :: proc(e: ^Page_Handle) {
 // page below come back.
 @(private)
 nav_finish_pop :: proc(top: ^Page_Handle) {
+	tip_hide_all()
 	dialog_close_page(top)
 	file_detach_page(top)
 	if top.scope != nil do top.scope.detached = true // the app frees in on_pop; the views may still show
@@ -495,17 +532,17 @@ nav_actions_free :: proc(h: ^Page_Handle) {
 	h.actions = nil
 }
 
-// Called by the backends when the bar's back button was clicked (macOS, GTK, Windows; Android's
-// Back key closes a modal dialog instead, iOS's bar is under the scrim). Ignored while a modal
+// Called by the backends when the bar's back button was clicked (macOS, GTK, Windows, iOS, the
+// web's Back; Android's Back key closes a modal dialog instead, iOS's bar is under the scrim). Ignored while a modal
 // dialog is up, since the bar sits outside the scrim on macOS and GTK. An open drawer closes
-// instead of the page popping, as Flutter's back does.
+// instead of the page popping, as Flutter's back does; then the back handler may keep the page.
 @(private)
 nav_back_notify :: proc() {
 	if dialog_top_modal() != nil do return
 	callback_enter()
 	defer callback_exit()
 	if s := scaffold_top_drawer(); s != nil do scaffold_close_drawer(s)
-	else do pop()
+	else if !back_handled() do pop()
 }
 
 // Called by the backends when an action was clicked. The callback may replace the page's actions
@@ -654,6 +691,7 @@ stack_overlay_place :: proc "contextless" (c: Stack_Child) -> Overlay_Place {
 // takes no space, so a layout can swap between alternatives built once: Row / Column children are
 // fixed at creation. Views start shown.
 view_set_hidden :: proc(v: View, hidden: bool) {
+	if hidden do tip_hover_reset() // it may have been over the view
 	g_backend.view_set_hidden(v, hidden)
 }
 
@@ -999,7 +1037,12 @@ color_argb :: proc "contextless" (c: Color) -> u32 {
 	return b(c.a) << 24 | b(c.r) << 16 | b(c.g) << 8 | b(c.b)
 }
 
-Pointer :: enum { Down, Move, Up }
+// A press: Down, Moves while held, then Up, or Cancel when it ends without a tap (the platform took
+// the touch, or a tooltip's long press showed its bubble); after a Cancel the press sends nothing.
+Pointer :: enum { Down, Move, Up, Cancel }
+
+// The keys a canvas's on_key reports.
+Key :: enum { Left, Right, Up, Down, Escape, Enter, Tab, Space, Page_Up, Page_Down, Home, End }
 
 // The modifier keys.
 Modifier :: enum { Shift, Ctrl, Alt, Cmd }
@@ -1021,7 +1064,7 @@ modifiers :: proc "contextless" () -> Modifiers {
 // moves up), positive `dx` to see what is right. A wheel notch is SCROLL_LINE.
 Canvas :: struct {
 	on_draw:    proc(user: rawptr, p: ^Painter, width, height: f64),
-	on_pointer: proc(user: rawptr, kind: Pointer, x, y: f64), // optional; Move only while pressed
+	on_pointer: proc(user: rawptr, kind: Pointer, x, y: f64), // optional; Move only while pressed, Up or Cancel ends
 	on_scroll:  proc(user: rawptr, dx, dy: f64),             // optional
 	user:       rawptr,
 	// Drawn on the GPU where the backend can (Linux: OpenGL through nanovg); elsewhere a plain
@@ -1034,6 +1077,10 @@ Canvas :: struct {
 	// press it interrupts gets no Up (the app ends it at the pinch's Down), and on_pointer waits
 	// until the pinch ends.
 	on_scale:   proc(user: rawptr, kind: Pointer, scale, vscale, fx, fy, rotation: f64),
+	// Optional: a key while the canvas has the keyboard focus (canvas_focus, or a press on it).
+	// A held key repeats as downs; every down gets its up, a lost focus sends the ups. True: handled,
+	// so the platform doesn't act on it too (focus moves, scrolling, the browser's keys).
+	on_key:     proc(user: rawptr, key: Key, down: bool) -> bool,
 }
 
 // Where on_scroll's scroll comes from: the pointer's place over the canvas, when the platform
@@ -1062,6 +1109,9 @@ Canvas_Handle :: struct {
 	pinch:  Pinch_State,   // canvas_pinch_part's
 	extra:  rawptr, // per-backend draw state (Android_Canvas / Apple_Canvas / Linux_Canvas / Windows_Canvas)
 	auto:   ^Auto_Canvas, // automation: what the last draw recorded, nil while it is off
+	keys:   bit_set[Key], // on_key's downs still waiting for their ups
+	tips:   ^Tip_Canvas,  // the tooltip areas the last draw recorded, nil until one did
+	cancelled: bool,      // the press got Cancel: its Moves and Up are dropped
 }
 
 // Drawing target, valid only during `on_draw`.
@@ -1069,8 +1119,10 @@ Painter :: struct {
 	h:      ^Canvas_Handle,
 	native: rawptr, // CGContextRef / android.graphics.Canvas / cairo_t* / GpGraphics*
 	dc:     rawptr, // Windows: the HDC behind `native`
-	clips:  int,    // clip_push + transform_push depth; what on_draw leaves pushed is popped after it
+	clips:  int,    // clip_push + transform_push + alpha_push depth; what on_draw leaves pushed is popped after it
 	turns:  u64,    // bit i: level i is a transform_push (levels past 64 are refused)
+	alphas: u64,    // bit i: level i is an alpha_push
+	alpha:  [64]f32, // an alpha_push level's alpha
 }
 
 // A pinch put together from a zoom and a rotation the platform reports as two gestures.
@@ -1085,6 +1137,7 @@ canvas_create :: proc(c: Canvas) -> ^Canvas_Handle {
 	h.canvas = c
 	h.ctx = context
 	g_backend.canvas_init(h)
+	scope_on_dispose(tip_canvas_dispose, h)
 	auto_register(.Canvas, h, h.root)
 	return h
 }
@@ -1097,6 +1150,33 @@ canvas_view :: proc(h: ^Canvas_Handle) -> View {
 // Schedules a repaint; `on_draw` runs later from the event loop.
 canvas_redraw :: proc(h: ^Canvas_Handle) {
 	g_backend.canvas_redraw(h)
+}
+
+// Gives the canvas the keyboard focus, as Flutter's autofocus; only a canvas with on_key takes it.
+canvas_focus :: proc(h: ^Canvas_Handle) {
+	if h.canvas.on_key != nil && scope_live(h.scope) do g_backend.canvas_focus(h)
+}
+
+// Called by the backends for a key (see Canvas.on_key); an up whose down it never reported is dropped.
+@(private)
+canvas_key_notify :: proc(h: ^Canvas_Handle, key: Key, down: bool, mods := Modifiers{}) -> bool {
+	if h.canvas.on_key == nil || !scope_live(h.scope) do return false
+	if down do h.keys += {key}
+	else if key in h.keys do h.keys -= {key}
+	else do return false
+	callback_enter()
+	defer callback_exit()
+	was := g_modifiers
+	g_modifiers = mods
+	defer g_modifiers = was
+	return h.canvas.on_key(h.canvas.user, key, down)
+}
+
+// Called by the backends when the canvas lost the focus: the keys still down go up.
+@(private)
+canvas_key_blur :: proc(h: ^Canvas_Handle) {
+	keys := h.keys
+	for k in keys do canvas_key_notify(h, k, false)
 }
 
 // Draws `draw` into a `width` × `height` image (a unit a pixel, origin top left) and returns RGBA
@@ -1117,10 +1197,7 @@ render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Painte
 @(private)
 offscreen_draw :: proc(p: ^Painter, draw: proc(user: rawptr, p: ^Painter), user: rawptr) {
 	draw(user, p)
-	for p.clips > 0 {
-		if painter_top_turn(p) do transform_pop(p)
-		else do clip_pop(p)
-	}
+	painter_pop_all(p)
 }
 
 // Premultiplied pixels to straight alpha, in place.
@@ -1222,7 +1299,9 @@ canvas_scroll_source :: proc(h: ^Canvas_Handle) -> Scroll_Source {
 // platform tells.
 @(private)
 canvas_scroll_notify :: proc(h: ^Canvas_Handle, dx, dy: f64, source := Scroll_Source{}, mods := Modifiers{}) {
-	if h.canvas.on_scroll == nil || (dx == 0 && dy == 0) || !scope_live(h.scope) do return
+	if (dx == 0 && dy == 0) || !scope_live(h.scope) do return
+	tip_hover_block(h)
+	if h.canvas.on_scroll == nil do return
 	callback_enter()
 	defer callback_exit()
 	h.scroll = source
@@ -1237,9 +1316,11 @@ canvas_scroll_notify :: proc(h: ^Canvas_Handle, dx, dy: f64, source := Scroll_So
 @(private)
 canvas_scale_notify :: proc(h: ^Canvas_Handle, kind: Pointer, scale, vscale, fx, fy: f64, mods := Modifiers{}, rotation: f64 = 0) {
 	if h.canvas.on_scale == nil || !scope_live(h.scope) do return
-	if kind == .Down do h.scaling = true
-	else if !h.scaling do return
-	if kind == .Up do h.scaling = false
+	if kind == .Down {
+		h.scaling = true
+		if g_tip.press == h do g_tip.press = nil
+	} else if !h.scaling do return
+	if kind == .Up || kind == .Cancel do h.scaling = false
 	callback_enter()
 	defer callback_exit()
 	was := g_modifiers
@@ -1270,7 +1351,7 @@ canvas_pinch_part :: proc(h: ^Canvas_Handle, part: u8, kind: Pointer, fx, fy: f6
 	case .Move:
 		if s.parts & part == 0 do return
 		canvas_scale_notify(h, .Move, s.scale, s.vscale, fx, fy, mods, s.rotation)
-	case .Up:
+	case .Up, .Cancel:
 		if s.parts & part == 0 do return
 		s.parts &~= part
 		if s.parts == 0 do canvas_scale_notify(h, .Up, s.scale, s.vscale, fx, fy, mods, s.rotation)
@@ -1284,18 +1365,33 @@ canvas_draw_notify :: proc(h: ^Canvas_Handle, native: rawptr, width, height: f64
 	callback_enter()
 	defer callback_exit()
 	p := Painter{h = h, native = native, dc = dc}
-	rec := g_auto.on && auto_draw_begin(h, width, height)
+	tracking := tip_draw_begin(h, width, height)
+	rec := g_auto.on && auto_draw_begin(h)
 	h.canvas.on_draw(h.canvas.user, &p, width, height)
-	for p.clips > 0 {
-		if painter_top_turn(&p) do transform_pop(&p)
-		else do clip_pop(&p)
-	}
+	painter_pop_all(&p)
 	if rec do g_auto.canvas = nil
+	tip_draw_end(h, tracking)
+}
+
+// Called by the backends for a press (see Pointer); `touch`: a finger's, which can long-press a
+// tooltip. A Cancelled press's Moves and Up are dropped.
+@(private)
+canvas_pointer_notify :: proc(h: ^Canvas_Handle, kind: Pointer, x, y: f64, mods := Modifiers{}, touch := TOUCH_POINTER) {
+	if !scope_live(h.scope) do return
+	tip_pointer(h, kind, x, y, touch)
+	if h.cancelled {
+		if kind != .Down {
+			if kind != .Move do h.cancelled = false
+			return
+		}
+		h.cancelled = false
+	}
+	canvas_pointer_deliver(h, kind, x, y, mods)
 }
 
 @(private)
-canvas_pointer_notify :: proc(h: ^Canvas_Handle, kind: Pointer, x, y: f64, mods := Modifiers{}) {
-	if h.canvas.on_pointer == nil || h.scaling || !scope_live(h.scope) do return
+canvas_pointer_deliver :: proc(h: ^Canvas_Handle, kind: Pointer, x, y: f64, mods: Modifiers) {
+	if h.canvas.on_pointer == nil || h.scaling do return
 	callback_enter()
 	defer callback_exit()
 	was := g_modifiers
@@ -1304,10 +1400,16 @@ canvas_pointer_notify :: proc(h: ^Canvas_Handle, kind: Pointer, x, y: f64, mods 
 	h.canvas.on_pointer(h.canvas.user, kind, x, y)
 }
 
-// Draws `b` stretched over the rect; `smooth` false samples the nearest pixel.
-draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true) {
-	if b == nil do return
-	_draw_image(p, b, x, y, w, h, smooth)
+// Draws `b` stretched over the rect; `smooth` false samples the nearest pixel; `alpha` (0..1)
+// fades it.
+draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true, alpha: f64 = 1) {
+	if b == nil || alpha <= 0 do return
+	if g_draw_mock != nil {
+		if alpha < 1 do g_draw_mock("draw_image %v %v %v %v %v", x, y, w, h, alpha)
+		else do g_draw_mock("draw_image %v %v %v %v", x, y, w, h)
+		return
+	}
+	_draw_image(p, b, x, y, w, h, smooth, f32(min(alpha, 1)))
 }
 
 // A data trace (a recorder's line): stroke_polyline, except on the Linux GPU canvas, which draws
@@ -1354,7 +1456,8 @@ clip_push :: proc(p: ^Painter, x, y, w, h: f64) {
 	if p.clips >= 64 do return
 	p.clips += 1
 	p.turns &~= 1 << uint(p.clips - 1)
-	if g_auto.canvas != nil do auto_push_clip(p, x, y, w, h)
+	p.alphas &~= 1 << uint(p.clips - 1)
+	if g_frames.h != nil do frame_push_clip(p, x, y, w, h)
 	if g_draw_mock != nil {
 		g_draw_mock("clip_push %v %v %v %v", x, y, w, h)
 		return
@@ -1362,9 +1465,9 @@ clip_push :: proc(p: ^Painter, x, y, w, h: f64) {
 	_clip_push(p, x, y, w, h)
 }
 
-// Ends the innermost clip_push; without one (or with a transform_push inside it) it does nothing.
+// Ends the innermost clip_push; without one (or with another kind of push inside it) it does nothing.
 clip_pop :: proc(p: ^Painter) {
-	if p.clips <= 0 || painter_top_turn(p) do return
+	if painter_top(p) != .Clip do return
 	p.clips -= 1
 	if g_draw_mock != nil {
 		g_draw_mock("clip_pop")
@@ -1381,7 +1484,8 @@ transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 1
 	if p.clips >= 64 do return
 	p.clips += 1
 	p.turns |= 1 << uint(p.clips - 1)
-	if g_auto.canvas != nil do auto_push_turn(p, cx, cy, angle, sx, sy)
+	p.alphas &~= 1 << uint(p.clips - 1)
+	if g_frames.h != nil do frame_push_turn(p, cx, cy, angle, sx, sy)
 	if g_draw_mock != nil {
 		if sx == 1 && sy == 1 do g_draw_mock("transform_push %v %v %v", cx, cy, angle)
 		else do g_draw_mock("transform_push %v %v %v %v %v", cx, cy, angle, sx, sy)
@@ -1390,9 +1494,9 @@ transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 1
 	_transform_push(p, cx, cy, angle, sx, sy)
 }
 
-// Ends the innermost transform_push; without one (or with a clip_push inside it) it does nothing.
+// Ends the innermost transform_push; without one (or with another kind of push inside it) it does nothing.
 transform_pop :: proc(p: ^Painter) {
-	if p.clips <= 0 || !painter_top_turn(p) do return
+	if painter_top(p) != .Turn do return
 	p.clips -= 1
 	if g_draw_mock != nil {
 		g_draw_mock("transform_pop")
@@ -1401,9 +1505,57 @@ transform_pop :: proc(p: ^Painter) {
 	_transform_pop(p)
 }
 
+// Draws what follows as one layer, composited at `alpha` (0..1, times any alpha_push outside it)
+// by the matching alpha_pop, so overlapping shapes inside it don't show through each other (the
+// web fades each shape instead). It nests with the clips and transforms like them.
+alpha_push :: proc(p: ^Painter, alpha: f64) {
+	if p.clips >= 64 do return
+	a := f32(clamp(alpha, 0, 1))
+	p.clips += 1
+	p.turns &~= 1 << uint(p.clips - 1)
+	p.alphas |= 1 << uint(p.clips - 1)
+	p.alpha[p.clips - 1] = a
+	if g_frames.h != nil do frame_push_alpha(p)
+	if g_draw_mock != nil {
+		g_draw_mock("alpha_push %v", a)
+		return
+	}
+	_alpha_push(p, a)
+}
+
+// Ends the innermost alpha_push; without one (or with another kind of push inside it) it does nothing.
+alpha_pop :: proc(p: ^Painter) {
+	if painter_top(p) != .Alpha do return
+	p.clips -= 1
+	p.alphas &~= 1 << uint(p.clips)
+	if g_draw_mock != nil {
+		g_draw_mock("alpha_pop")
+		return
+	}
+	_alpha_pop(p, p.alpha[p.clips])
+}
+
+@(private) Painter_Level :: enum { None, Clip, Turn, Alpha }
+
 @(private)
-painter_top_turn :: proc "contextless" (p: ^Painter) -> bool {
-	return p.clips > 0 && p.turns & (1 << uint(p.clips - 1)) != 0
+painter_top :: proc "contextless" (p: ^Painter) -> Painter_Level {
+	if p.clips <= 0 do return .None
+	bit := u64(1) << uint(p.clips - 1)
+	if p.turns & bit != 0 do return .Turn
+	if p.alphas & bit != 0 do return .Alpha
+	return .Clip
+}
+
+// Pops whatever a draw left pushed.
+@(private)
+painter_pop_all :: proc(p: ^Painter) {
+	for p.clips > 0 {
+		switch painter_top(p) {
+		case .Turn:  transform_pop(p)
+		case .Alpha: alpha_pop(p)
+		case .Clip, .None: clip_pop(p)
+		}
+	}
 }
 
 // The tests' draw log (mock_test.odin); nil in an app, where the draw procs go to the backend.
@@ -1639,6 +1791,16 @@ keyboard_inset :: proc() -> f64 {
 keyboard_notify :: proc "contextless" (inset: f64) {
 	g_keyboard_inset = inset
 }
+
+// Android: hides the status and navigation bars, an edge swipe shows them for a moment (Flutter's
+// SystemUiMode.immersiveSticky); iOS: hides the status bar and lets the home indicator fade. false
+// shows them again. Nothing elsewhere. Callable any time; before `run` it applies once the window shows.
+window_set_immersive :: proc(on: bool) {
+	g_immersive = on
+	g_backend.immersive_changed()
+}
+
+@(private) g_immersive: bool
 
 // Where the app stands with the system, after Flutter's AppLifecycleState (its `hidden` is the step
 // into Paused or out of it, so it has no state of its own).
@@ -2356,6 +2518,7 @@ Dialog_Handle :: struct {
 // Shows a dialog over the top page. From inside a `build`, it appears once that page is shown.
 dialog_show :: proc(d: Dialog) -> ^Dialog_Handle {
 	assert(len(g_nav) > 0, "nv.dialog_show before nv.run")
+	tip_hide_all()
 	h := new(Dialog_Handle)
 	h.dialog = d
 	h.dialog.title = strings.clone(d.title)
@@ -2732,8 +2895,11 @@ automation_enabled :: proc "contextless" () -> bool {
 // and clip apply): `.Region` gives it a type, key or tooltip (a card, a page drawn on the canvas),
 // `.Control` makes an icon or a tappable area without text findable, `.Scrollable` reports a
 // scrolling area, `.Barrier` hides what was drawn under it before from hit tests. Only inside
-// on_draw; nothing without automation_enable.
+// on_draw. Without automation_enable only the tooltips are kept: a `tooltip` shows on hover (the
+// desktops' native tooltip) or after a long press (a bubble), as Flutter's Tooltip, for the topmost
+// such area at the pointer that no later `.Barrier` covers.
 auto_region :: proc(p: ^Painter, kind: Auto_Kind, x, y, w, h: f64, type := "", key := "", tooltip := "", text := "", value := Auto_Value.None, scroll := Auto_Scroll{}) {
+	if tooltip != "" || kind == .Barrier do tip_record(p, {x, y, w, h}, tooltip, kind == .Barrier)
 	if !g_auto.on do return
 	assert(kind == .Region || kind == .Control || kind == .Scrollable || kind == .Barrier, "auto_region: a region kind")
 	auto_record(p, kind, {x, y, w, h}, type, key, tooltip, text, value, scroll)
@@ -2741,8 +2907,10 @@ auto_region :: proc(p: ^Painter, kind: Auto_Kind, x, y, w, h: f64, type := "", k
 
 // Tags a view for automation_snapshot, as a type (a page's body: "LivePage"), a key or a tooltip.
 // Call it while the page the view belongs to is the one being built (or the top page): the tag
-// goes with that page's widgets.
+// goes with that page's widgets. A `tooltip` is also the view's native tooltip, automation or not
+// (hover on the desktops, a long press on Android; none on iOS).
 view_set_auto :: proc(v: View, type: string, key := "", tooltip := "") {
+	if v != nil && tooltip != "" do g_backend.view_set_tooltip(v, tooltip)
 	if !g_auto.on || v == nil do return
 	a := scope_allocator(scope_current())
 	t := scope_new_in(Auto_Tag)
