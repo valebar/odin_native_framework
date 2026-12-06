@@ -123,6 +123,7 @@ foreign gdiplus {
 	GdipDrawImageRect       :: proc(graphics: GpGraphics, image: GpImage, x, y, w, h: f32) -> i32 ---
 	GdipSetInterpolationMode :: proc(graphics: GpGraphics, mode: i32) -> i32 ---
 	GdipSetPixelOffsetMode  :: proc(graphics: GpGraphics, mode: i32) -> i32 ---
+	GdipSaveImageToStream   :: proc(image: GpImage, stream: ^win.IStream, clsid: ^win.GUID, params: rawptr) -> i32 ---
 }
 
 @(private)
@@ -340,14 +341,16 @@ d2d_target :: proc() -> ^ID2D1DCRenderTarget {
 // device-dependent bitmap (CreateCompatibleBitmap) it has to fetch and store them through GDI
 // around every anti-aliased primitive, which costs far more than the drawing.
 @(private)
-dib_section :: proc "contextless" (width, height: i32) -> win.HBITMAP {
+dib_section :: proc "contextless" (width, height: i32, bits: ^rawptr = nil) -> win.HBITMAP {
 	bi: win.BITMAPINFO
 	bi.bmiHeader = {
 		biSize = size_of(win.BITMAPINFOHEADER), biWidth = width, biHeight = -height,
 		biPlanes = 1, biBitCount = 32, biCompression = win.BI_RGB,
 	}
-	bits: rawptr
-	return win.CreateDIBSection(nil, &bi, win.DIB_RGB_COLORS, &bits, nil, 0)
+	b: rawptr
+	bmp := win.CreateDIBSection(nil, &bi, win.DIB_RGB_COLORS, &b, nil, 0)
+	if bits != nil do bits^ = b
+	return bmp
 }
 
 @(private)

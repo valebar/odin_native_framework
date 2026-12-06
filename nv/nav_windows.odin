@@ -75,6 +75,24 @@ nav_title_font :: proc() -> win.HFONT {
 	return style_font(theme_bar_title(), g_windows.title)
 }
 
+// Runs a bar button's click: back, menu or an action. False for any other window.
+@(private)
+nav_bar_clicked :: proc(b: win.HWND) -> bool {
+	switch {
+	case b == nil:
+		return false
+	case b == g_windows.nav_back:
+		nav_back_notify()
+	case b == g_windows.nav_menu:
+		nav_menu_notify()
+	case slice.contains(g_windows.nav_actions[:], b):
+		action_notify((^Action_Handle)(uintptr(win.GetWindowLongPtrW(b, win.GWLP_USERDATA))))
+	case:
+		return false
+	}
+	return true
+}
+
 @(private)
 nav_text :: proc(hwnd: win.HWND) -> string {
 	buf: [512]u16
@@ -398,21 +416,7 @@ nav_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lp
 		return 0
 	case win.WM_COMMAND:
 		// Only the bar's own buttons notify the host: a page's buttons notify their NVButton container.
-		if win.HIWORD(u32(wparam)) == win.BN_CLICKED {
-			sender := win.HWND(uintptr(lparam))
-			if sender == g_windows.nav_back {
-				nav_back_notify()
-				return 0
-			}
-			if sender == g_windows.nav_menu {
-				nav_menu_notify()
-				return 0
-			}
-			if slice.contains(g_windows.nav_actions[:], sender) {
-				action_notify((^Action_Handle)(uintptr(win.GetWindowLongPtrW(sender, win.GWLP_USERDATA))))
-				return 0
-			}
-		}
+		if win.HIWORD(u32(wparam)) == win.BN_CLICKED && nav_bar_clicked(win.HWND(uintptr(lparam))) do return 0
 	case win.WM_CTLCOLORSTATIC:
 		return ctlcolor_static(wparam, lparam)
 	case win.WM_CTLCOLORBTN:

@@ -57,6 +57,9 @@ foreign user32 {
 	MsgWaitForMultipleObjectsEx :: proc(count: win.DWORD, handles: ^win.HANDLE, ms: win.DWORD, wake_mask: win.DWORD, flags: win.DWORD) -> win.DWORD ---
 	HideCaret :: proc(hWnd: win.HWND) -> win.BOOL ---
 	ShowCaret :: proc(hWnd: win.HWND) -> win.BOOL ---
+	PrintWindow :: proc(hwnd: win.HWND, hdc: win.HDC, flags: win.UINT) -> win.BOOL ---
+	MapWindowPoints :: proc(from, to: win.HWND, points: [^]win.POINT, count: win.UINT) -> i32 ---
+	GetAncestor :: proc(hwnd: win.HWND, flags: win.UINT) -> win.HWND ---
 }
 
 MWMO_INPUTAVAILABLE :: 0x0004
@@ -72,6 +75,7 @@ foreign gdi32 {
 	RemoveFontMemResourceEx :: proc(h: win.HANDLE) -> win.BOOL ---
 	CreateRoundRectRgn :: proc(x1, y1, x2, y2, w, h: i32) -> win.HRGN ---
 	IntersectClipRect :: proc(hdc: win.HDC, left, top, right, bottom: i32) -> i32 ---
+	GdiFlush :: proc() -> win.BOOL ---
 }
 
 @(private) g_windows: struct {

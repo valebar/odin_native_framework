@@ -22,7 +22,8 @@ package nv
 // from bytes or an asset file (`font_from_bytes`, `font_from_file`) can replace the system font in
 // labels, inputs, buttons and canvas text. A worker thread hands its results back to the main
 // thread with `post_main`. The user picks a file to read or a place to save one with `file_open` /
-// `file_save`.
+// `file_save`. A test harness reads and drives the screen through `automation_snapshot`,
+// `automation_tap` and the rest once `automation_enable` was called (at the end of this file).
 //
 // Every widget follows one shape: `X :: struct` describes it, `x_create(X) -> ^X_Handle` makes it,
 // `view(h)` is the view to embed, `x_set_y(h, ..)` changes it. Row / Column / Stack return a plain
@@ -816,6 +817,7 @@ label_create :: proc(l: Label) -> ^Label_Handle {
 	font_retain(h.label.style.font)
 	scope_on_dispose(label_dispose, h)
 	g_backend.label_init(h)
+	auto_register(.Label, h, h.root)
 	return h
 }
 
@@ -877,6 +879,7 @@ input_create :: proc(i: Input) -> ^Input_Handle {
 	font_retain(h.input.style.font)
 	scope_on_dispose(input_dispose, h)
 	g_backend.input_init(h)
+	auto_register(.Input, h, h.root, View(h.field))
 	return h
 }
 
@@ -953,6 +956,7 @@ button_create :: proc(b: Button) -> ^Button_Handle {
 	font_retain(h.button.style.font)
 	scope_on_dispose(button_dispose, h)
 	g_backend.button_init(h)
+	auto_register(.Button, h, h.root, View(h.control))
 	return h
 }
 
@@ -1057,6 +1061,7 @@ Canvas_Handle :: struct {
 	scale_from: [2]f64,    // the backend's spans when the pinch started (its own use)
 	pinch:  Pinch_State,   // canvas_pinch_part's
 	extra:  rawptr, // per-backend draw state (Android_Canvas / Apple_Canvas / Linux_Canvas / Windows_Canvas)
+	auto:   ^Auto_Canvas, // automation: what the last draw recorded, nil while it is off
 }
 
 // Drawing target, valid only during `on_draw`.
@@ -1080,6 +1085,7 @@ canvas_create :: proc(c: Canvas) -> ^Canvas_Handle {
 	h.canvas = c
 	h.ctx = context
 	g_backend.canvas_init(h)
+	auto_register(.Canvas, h, h.root)
 	return h
 }
 
@@ -1139,6 +1145,11 @@ draw_text :: proc(p: ^Painter, text: string, x, y: f64, style: Text_Style = {}) 
 	s := text_style_merge(style, g_theme.body)
 	if s.size <= 0 do s.size = 15
 	if s.color.a == 0 do s.color = theme_palette().text
+	if g_auto.canvas != nil do auto_text(p, text, x, y, s)
+	if g_draw_mock != nil {
+		g_draw_mock("draw_text %s %v %v", text, x, y)
+		return
+	}
 	_draw_text(p, text, x, y, s)
 }
 
@@ -1148,6 +1159,7 @@ draw_text_rotated :: proc(p: ^Painter, text: string, x, y, angle: f64, style: Te
 	s := text_style_merge(style, g_theme.body)
 	if s.size <= 0 do s.size = 15
 	if s.color.a == 0 do s.color = theme_palette().text
+	if g_auto.canvas != nil do auto_text(p, text, x, y, s, angle)
 	if g_draw_mock != nil {
 		g_draw_mock("draw_text_rotated %s %v %v %v", text, x, y, angle)
 		return
@@ -1161,6 +1173,7 @@ draw_text_rotated :: proc(p: ^Painter, text: string, x, y, angle: f64, style: Te
 measure_text :: proc(p: ^Painter, text: string, style: Text_Style = {}) -> (width, height: f64) {
 	s := text_style_merge(style, g_theme.body)
 	if s.size <= 0 do s.size = 15
+	if g_draw_mock != nil do return f64(len(text)) * 8, s.size // the tests' metrics
 	return _measure_text(p, text, s)
 }
 
@@ -1235,11 +1248,13 @@ canvas_draw_notify :: proc(h: ^Canvas_Handle, native: rawptr, width, height: f64
 	callback_enter()
 	defer callback_exit()
 	p := Painter{h = h, native = native, dc = dc}
+	rec := g_auto.on && auto_draw_begin(h, width, height)
 	h.canvas.on_draw(h.canvas.user, &p, width, height)
 	for p.clips > 0 {
 		if painter_top_turn(&p) do transform_pop(&p)
 		else do clip_pop(&p)
 	}
+	if rec do g_auto.canvas = nil
 }
 
 @(private)
@@ -1303,6 +1318,7 @@ clip_push :: proc(p: ^Painter, x, y, w, h: f64) {
 	if p.clips >= 64 do return
 	p.clips += 1
 	p.turns &~= 1 << uint(p.clips - 1)
+	if g_auto.canvas != nil do auto_push_clip(p, x, y, w, h)
 	if g_draw_mock != nil {
 		g_draw_mock("clip_push %v %v %v %v", x, y, w, h)
 		return
@@ -1329,6 +1345,7 @@ transform_push :: proc(p: ^Painter, cx, cy, angle: f64, sx: f64 = 1, sy: f64 = 1
 	if p.clips >= 64 do return
 	p.clips += 1
 	p.turns |= 1 << uint(p.clips - 1)
+	if g_auto.canvas != nil do auto_push_turn(p, cx, cy, angle, sx, sy)
 	if g_draw_mock != nil {
 		if sx == 1 && sy == 1 do g_draw_mock("transform_push %v %v %v", cx, cy, angle)
 		else do g_draw_mock("transform_push %v %v %v %v %v", cx, cy, angle, sx, sy)
@@ -2574,4 +2591,221 @@ text_style_merge :: proc "contextless" (s, base: Text_Style) -> Text_Style {
 text_weight :: proc "contextless" (w: Weight, bold: bool) -> Weight {
 	if w != .Default do return w
 	return bold ? .Bold : .Regular
+}
+
+// Opt-in automation for a test harness (an app's E2E control socket): what is on screen, with
+// window rects, and taps, drags and typing through the widgets' own callbacks, as a user's would
+// arrive. Off until `automation_enable`; while off every hook is one bool test.
+//
+// What is listed: the text the app draws on its canvases (draw_text, draw_text_rotated) and the
+// areas it names on them (auto_region), labels, buttons and inputs, views it tagged
+// (view_set_auto) and the bar's buttons (back, menu, actions). A canvas's list is the one its last
+// draw recorded, which is what it shows: it draws again whenever that changes. Rects are in window
+// points with the origin top-left: the whole window (title bar included) on macOS, the client
+// area on Windows, the same picture automation_png renders. Backends: macOS and Windows
+// (automation_macos.odin, automation_windows.odin; internals in automation.odin); elsewhere
+// nothing is listed.
+
+Auto_Kind :: enum u8 {
+	Text,       // a canvas's draw_text
+	Region,     // auto_region: an area of a canvas with a type, key or tooltip
+	Control,    // auto_region: a tappable area without text of its own (an icon button)
+	Scrollable, // auto_region: a scrolling area, with how much is out of view
+	Barrier,    // auto_region: what its canvas drew under it before can't be hit (a sheet, a menu)
+	Label,
+	Button,
+	Field,      // an Input
+	View,       // a view tagged with view_set_auto
+	Chrome,     // a bar button: back, menu, an action
+}
+
+// A switch's or checkbox's state, for the areas that have one.
+Auto_Value :: enum u8 { None, Off, On }
+
+Auto_Scroll :: struct {
+	vertical:      bool,
+	before, after: f64, // points out of view before / after the shown part
+}
+
+Auto_Element :: struct {
+	kind:        Auto_Kind,
+	type:        string, // the strings belong to the snapshot's allocator
+	key:         string,
+	tooltip:     string,
+	text:        string, // drawn text, a label's text, a button's title, a field's value
+	placeholder: string,
+	value:       Auto_Value,
+	scroll:      Auto_Scroll,
+	rect:        [4]f64, // x, y, width, height in window points, cut to what is shown
+	hit:         bool,   // a tap at the rect's centre reaches it; a label: nothing covers it there
+	view:        View,   // the native view it is in
+	canvas:      rawptr, // its canvas (^Canvas_Handle) for canvas elements, else nil
+	seq:         int,    // draw order on its canvas
+}
+
+// Starts recording. Call it before `run`.
+automation_enable :: proc() {
+	g_auto.on = true
+}
+
+automation_enabled :: proc "contextless" () -> bool {
+	return g_auto.on
+}
+
+// Names an area of the canvas being drawn, in the canvas's coordinates (the current transform
+// and clip apply): `.Region` gives it a type, key or tooltip (a card, a page drawn on the canvas),
+// `.Control` makes an icon or a tappable area without text findable, `.Scrollable` reports a
+// scrolling area, `.Barrier` hides what was drawn under it before from hit tests. Only inside
+// on_draw; nothing without automation_enable.
+auto_region :: proc(p: ^Painter, kind: Auto_Kind, x, y, w, h: f64, type := "", key := "", tooltip := "", text := "", value := Auto_Value.None, scroll := Auto_Scroll{}) {
+	if !g_auto.on do return
+	assert(kind == .Region || kind == .Control || kind == .Scrollable || kind == .Barrier, "auto_region: a region kind")
+	auto_record(p, kind, {x, y, w, h}, type, key, tooltip, text, value, scroll)
+}
+
+// Tags a view for automation_snapshot, as a type (a page's body: "LivePage"), a key or a tooltip.
+// Call it while the page the view belongs to is the one being built (or the top page): the tag
+// goes with that page's widgets.
+view_set_auto :: proc(v: View, type: string, key := "", tooltip := "") {
+	if !g_auto.on || v == nil do return
+	a := scope_allocator(scope_current())
+	t := scope_new_in(Auto_Tag)
+	t^ = {v, strings.clone(type, a), strings.clone(key, a), strings.clone(tooltip, a)}
+	append_auto(&g_auto.tags, t)
+	scope_on_dispose(auto_tag_dispose, t)
+}
+
+// What is on screen now: the bar's buttons, then the widgets in creation order, a canvas followed
+// by what it drew in draw order. Only on the main thread; the elements are valid until the next
+// callback returns (a handle may go with its page).
+automation_snapshot :: proc(allocator := context.allocator) -> []Auto_Element {
+	out := make([dynamic]Auto_Element, allocator)
+	if !g_auto.on do return out[:]
+	win := g_auto_backend.window()
+	g_auto_backend.chrome(&out, allocator)
+	for t in g_auto.tags {
+		r, _, shown := auto_shown(t.view, win)
+		if !shown do continue
+		append(&out, Auto_Element{kind = .View, type = strings.clone(t.type, allocator), key = strings.clone(t.key, allocator), tooltip = strings.clone(t.tooltip, allocator), rect = r, view = t.view})
+	}
+	for w in g_auto.widgets {
+		r, o, shown := auto_shown(w.root, win)
+		if !shown do continue
+		switch w.kind {
+		case .Label:
+			h := (^Label_Handle)(w.ptr)
+			append(&out, Auto_Element{kind = .Label, text = strings.clone(h.label.text, allocator), rect = r, view = w.root})
+		case .Button:
+			h := (^Button_Handle)(w.ptr)
+			if !scope_live(h.scope) do continue
+			append(&out, Auto_Element{kind = .Button, type = "ElevatedButton", text = strings.clone(h.button.title, allocator), rect = r, view = w.root})
+		case .Input:
+			h := (^Input_Handle)(w.ptr)
+			if !scope_live(h.scope) do continue
+			text := h.input.secure ? strings.clone("<hidden>", allocator) : input_text(h, allocator)
+			append(&out, Auto_Element{kind = .Field, type = "TextField", text = text, placeholder = strings.clone(h.input.placeholder, allocator), rect = r, view = w.root})
+		case .Canvas:
+			h := (^Canvas_Handle)(w.ptr)
+			if !scope_live(h.scope) do continue
+			c := h.auto
+			for it, i in c.items {
+				ir := auto_intersect({o[0] + it.rect[0], o[1] + it.rect[1], it.rect[2], it.rect[3]}, r)
+				if ir[2] <= 0 || ir[3] <= 0 do continue
+				append(&out, Auto_Element{
+					kind = it.kind, type = auto_str(c, it.strs[0], allocator), key = auto_str(c, it.strs[1], allocator),
+					tooltip = auto_str(c, it.strs[2], allocator), text = auto_str(c, it.strs[3], allocator),
+					value = it.value, scroll = it.scroll, rect = ir, view = w.root, canvas = h, seq = i,
+				})
+			}
+		}
+	}
+	// Hit tests: the native view under the centre, then the barriers drawn over it on its canvas.
+	// A canvas's items are contiguous in draw order, so its later barriers follow e.
+	for &e, i in out {
+		x, y := e.rect[0] + e.rect[2] / 2, e.rect[1] + e.rect[3] / 2
+		hv := g_auto_backend.hit(x, y, e.kind != .Label)
+		e.hit = hv != nil && (hv == e.view || g_auto_backend.within(hv, e.view))
+		if !e.hit || e.canvas == nil || e.kind == .Barrier do continue
+		for b in out[i + 1:] {
+			if b.canvas != e.canvas do break
+			if b.kind == .Barrier && auto_inside(x, y, b.rect) {
+				e.hit = false
+				break
+			}
+		}
+	}
+	return out[:]
+}
+
+// Whether `inner` is part of `outer`, as Flutter's descendant finder asks: inside its view, or for
+// an area of a canvas, drawn inside it on the same canvas.
+automation_contains :: proc(outer, inner: ^Auto_Element) -> bool {
+	if outer.canvas != nil {
+		return inner.canvas == outer.canvas && auto_covers(outer.rect, inner.rect)
+	}
+	if outer.view == nil || inner.view == nil do return false
+	return inner.view == outer.view || g_auto_backend.within(inner.view, outer.view)
+}
+
+// Taps at a window point as a click would: the canvas under it gets Down and Up there, a button
+// or a bar button its click, an input the focus. False when nothing there takes a tap.
+automation_tap :: proc(x, y: f64) -> bool {
+	if !g_auto.on do return false
+	hv := g_auto_backend.hit(x, y, true)
+	if hv == nil do return false
+	if g_auto_backend.chrome_tap(hv) do return true
+	w, ok := auto_widget_above(hv)
+	if !ok do return false
+	switch w.kind {
+	case .Canvas:
+		h := (^Canvas_Handle)(w.ptr)
+		if h.canvas.on_pointer == nil do return false
+		r, _ := g_auto_backend.rect(w.root)
+		canvas_pointer_notify(h, .Down, x - r[0], y - r[1])
+		canvas_pointer_notify(h, .Up, x - r[0], y - r[1])
+	case .Button:
+		button_notify((^Button_Handle)(w.ptr))
+	case .Input:
+		input_focus((^Input_Handle)(w.ptr))
+	case .Label:
+		return false
+	}
+	return true
+}
+
+// A drag of (dx, dy) points from a window point over `ms`, as a finger moves: a canvas that
+// scrolls takes it as touchpad scrolling (the content follows the finger), any other canvas as
+// Down, Moves and Up. The steps run on timers (about 60 a second); it returns at once, false when
+// no canvas is there.
+automation_drag :: proc(x, y, dx, dy: f64, ms: int) -> bool {
+	if !g_auto.on do return false
+	w, ok := auto_widget_above(g_auto_backend.hit(x, y, true))
+	if !ok || w.kind != .Canvas do return false
+	h := (^Canvas_Handle)(w.ptr)
+	r, _ := g_auto_backend.rect(w.root)
+	steps := max(1, ms * 60 / 1000)
+	d := new(Auto_Drag, nv_heap())
+	d^ = {h = h, serial = w.serial, x = x - r[0], y = y - r[1], dx = dx, dy = dy, steps = steps, interval = max(1, ms / steps), scroll = h.canvas.on_scroll != nil}
+	if !d.scroll do canvas_pointer_notify(h, .Down, d.x, d.y)
+	post_after(d.interval, auto_drag_step, d)
+	return true
+}
+
+// Replaces the text of the input with the keyboard focus, as typing would (on_change follows).
+// False without a focused input.
+automation_enter_text :: proc(text: string) -> bool {
+	if !g_auto.on do return false
+	w, ok := auto_widget_of(g_auto_backend.focused())
+	if !ok || w.kind != .Input do return false
+	h := (^Input_Handle)(w.ptr)
+	if !scope_live(h.scope) do return false
+	input_set_text(h, text)
+	input_notify(h, h.input.on_change)
+	return true
+}
+
+// The window as a PNG, `scale` image pixels per point (1 matches the snapshot's rects).
+automation_png :: proc(scale: f64, allocator := context.allocator) -> (png: []u8, width, height: int, ok: bool) {
+	if !g_auto.on do return
+	return g_auto_backend.png(scale, allocator)
 }
