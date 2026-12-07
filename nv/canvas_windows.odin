@@ -51,7 +51,7 @@ foreign import gdiplus "system:gdiplus.lib"
 @(private) GpPointF :: struct { x, y: f32 }
 
 
-// Per-canvas state (Canvas_Handle.extra, in the page's arena): the back buffer, kept across paints
+// Per-canvas state (Canvas_State.extra, in the page's arena): the back buffer, kept across paints
 // and made again when the client size changes.
 @(private) Windows_Canvas :: struct {
 	mem:      win.HDC, // nil until the first paint
@@ -273,7 +273,7 @@ text_formats_drop :: proc(f: ^Font) {
 
 
 @(private)
-_canvas_init :: proc(h: ^Canvas_Handle) {
+_canvas_init :: proc(h: ^Canvas_State) {
 	wnd := win.CreateWindowExW(0, wstr(CLASS_CANVAS), nil, win.WS_CHILD | win.WS_VISIBLE,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 	h.root = View(wnd)
@@ -290,7 +290,7 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 }
 
 @(private)
-_canvas_focus :: proc(h: ^Canvas_Handle) {
+_canvas_focus :: proc(h: ^Canvas_State) {
 	// Before the main window shows (the root page's build), its first activation focuses it.
 	if !win.IsWindowVisible(g_windows.parking) do g_windows.focus = win.HWND(h.view)
 	else do win.SetFocus(win.HWND(h.view))
@@ -322,7 +322,7 @@ canvas_vk :: proc "contextless" (vk: win.WPARAM) -> (Key, bool) {
 // Runs from WM_NV_DESTROY after the window is gone; GDI objects do not depend on it.
 @(private)
 canvas_dispose :: proc(data: rawptr) {
-	h := (^Canvas_Handle)(data)
+	h := (^Canvas_State)(data)
 	hires_drop_canvas(win.HWND(h.view))
 	win_tip_canvas_gone(win.HWND(h.view))
 	canvas_buffer_free((^Windows_Canvas)(h.extra))
@@ -387,7 +387,7 @@ dib_section :: proc "contextless" (width, height: i32, bits: ^rawptr = nil) -> w
 }
 
 @(private)
-_canvas_redraw :: proc(h: ^Canvas_Handle) {
+_canvas_redraw :: proc(h: ^Canvas_State) {
 	// From its own on_draw (an animation: a spinner) the next frame comes from a timer, which
 	// Windows delivers only once no window waits for WM_PAINT. Invalidated at once, the canvas
 	// would again be the first window needing a paint, ahead of every window after it in Z order
@@ -734,9 +734,9 @@ canvas_background :: proc(hwnd: win.HWND) -> D2D1_COLOR_F {
 // Child windows aren't clipped to a rounded container: the canvas paints the corners of the
 // nearest coloured container around it that fall on it in the colour outside that container.
 @(private)
-canvas_round_corners :: proc(hwnd: win.HWND, h: ^Canvas_Handle) {
+canvas_round_corners :: proc(hwnd: win.HWND, h: ^Canvas_State) {
 	box: win.HWND
-	ch: ^Container_Handle
+	ch: ^Container_State
 	for q := win.GetParent(hwnd); q != nil; q = win.GetParent(q) {
 		if !class_is(q, CLASS_CONTAINER) do continue
 		ch = container_handle_of(q)
@@ -780,7 +780,7 @@ canvas_round_corners :: proc(hwnd: win.HWND, h: ^Canvas_Handle) {
 }
 
 @(private)
-canvas_paint :: proc(hwnd: win.HWND, h: ^Canvas_Handle) {
+canvas_paint :: proc(hwnd: win.HWND, h: ^Canvas_State) {
 	ps: win.PAINTSTRUCT
 	dc := win.BeginPaint(hwnd, &ps)
 	defer win.EndPaint(hwnd, &ps)
@@ -840,7 +840,7 @@ canvas_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		cs := (^win.CREATESTRUCTW)(uintptr(lparam))
 		win.SetWindowLongPtrW(hwnd, win.GWLP_USERDATA, win.LONG_PTR(uintptr(cs.lpCreateParams)))
 	}
-	h := (^Canvas_Handle)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
+	h := (^Canvas_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
 	if h == nil do return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 	context = h.ctx
 
@@ -980,7 +980,7 @@ _render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Paint
 	rt->Clear(&black)
 	g_d2d.paints += 1
 	c: Windows_Canvas
-	h := Canvas_Handle{extra = &c, ctx = context}
+	h := Canvas_State{extra = &c, ctx = context}
 	p := Painter{h = &h, native = g_d2d.target}
 	offscreen_draw(&p, draw, user)
 	hr := rt->EndDraw(nil, nil)

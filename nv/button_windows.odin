@@ -9,7 +9,7 @@ package nv
 import win "core:sys/windows"
 
 @(private)
-_button_init :: proc(h: ^Button_Handle) {
+_button_init :: proc(h: ^Button_State) {
 	container := win.CreateWindowExW(0, wstr(CLASS_BUTTON), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 
@@ -24,7 +24,7 @@ _button_init :: proc(h: ^Button_Handle) {
 }
 
 @(private)
-_button_set_title :: proc(h: ^Button_Handle, title: string) {
+_button_set_title :: proc(h: ^Button_State, title: string) {
 	before := measure(win.HWND(h.root))
 	win.SetWindowTextW(win.HWND(h.control), wstr(title))
 	if measure(win.HWND(h.root)) != before do flex_relayout_ancestors(win.HWND(h.root)) // the natural width follows the title
@@ -35,7 +35,7 @@ _button_set_title :: proc(h: ^Button_Handle, title: string) {
 // font gets its line height plus the same padding).
 @(private)
 button_measure :: proc "contextless" (container: win.HWND) -> [2]i32 {
-	h := (^Button_Handle)(uintptr(win.GetWindowLongPtrW(container, win.GWLP_USERDATA)))
+	h := (^Button_State)(uintptr(win.GetWindowLongPtrW(container, win.GWLP_USERDATA)))
 	return button_ideal_size(win.HWND(h.control))
 }
 
@@ -53,7 +53,7 @@ button_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		cs := (^win.CREATESTRUCTW)(uintptr(lparam))
 		win.SetWindowLongPtrW(hwnd, win.GWLP_USERDATA, win.LONG_PTR(uintptr(cs.lpCreateParams)))
 	}
-	h := (^Button_Handle)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
+	h := (^Button_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
 	if h == nil || h.control == nil do return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 	context = h.ctx
 

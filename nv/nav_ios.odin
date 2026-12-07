@@ -26,7 +26,7 @@ import OBJC "core:sys/darwin/ObjectiveC"
 // keyboard: a stack view doesn't inset itself like a table view does, so it would slide under the
 // navigation bar.
 @(private)
-page_controller_new :: proc(e: ^Page_Handle) -> ^UI_View_Controller {
+page_controller_new :: proc(e: ^Page_State) -> ^UI_View_Controller {
 	cls := objc_class(&page_controller_class, "NVPageController", "UIViewController", {
 		{"didMoveToParentViewController:", auto_cast page_did_move, "v@:@"},
 	})
@@ -47,7 +47,7 @@ page_controller_new :: proc(e: ^Page_Handle) -> ^UI_View_Controller {
 // button would be), then the page's bar_leading in a wrapper of its natural size. Pushed pages keep
 // their back button (leftItemsSupplementBackButton). The old array is autoreleased like the actions'.
 @(private)
-ios_apply_leading :: proc(vc: ^UI_View_Controller, e: ^Page_Handle) {
+ios_apply_leading :: proc(vc: ^UI_View_Controller, e: ^Page_State) {
 	nav_item := ui_view_controller_navigation_item(vc)
 	if old := send(^NS.Object, nav_item, "leftBarButtonItems"); old != nil {
 		send(nil, old, "retain")
@@ -91,12 +91,12 @@ ios_custom_item :: proc(view: ^UI_View) -> ^NS.Object {
 }
 
 @(private)
-_nav_menu_changed :: proc(e: ^Page_Handle) {
+_nav_menu_changed :: proc(e: ^Page_State) {
 	_nav_leading_changed(e)
 }
 
 @(private)
-_nav_leading_changed :: proc(e: ^Page_Handle) {
+_nav_leading_changed :: proc(e: ^Page_State) {
 	if vc := (^UI_View_Controller)(e.native); vc != nil do ios_apply_leading(vc, e)
 }
 
@@ -104,7 +104,7 @@ _nav_leading_changed :: proc(e: ^Page_Handle) {
 // page's bar_trailing. The old items may be inside their own action right now, so their array is
 // autoreleased before it is replaced.
 @(private)
-ios_apply_actions :: proc(vc: ^UI_View_Controller, e: ^Page_Handle) {
+ios_apply_actions :: proc(vc: ^UI_View_Controller, e: ^Page_State) {
 	nav_item := ui_view_controller_navigation_item(vc)
 	if old := ui_navigation_item_right_items(nav_item); old != nil {
 		send(nil, old, "retain")
@@ -133,22 +133,22 @@ ios_apply_actions :: proc(vc: ^UI_View_Controller, e: ^Page_Handle) {
 
 // Every page has its own controller, so a lower page can be updated too.
 @(private)
-_nav_title_changed :: proc(e: ^Page_Handle) {
+_nav_title_changed :: proc(e: ^Page_State) {
 	if vc := (^UI_View_Controller)(e.native); vc != nil do ui_view_controller_set_title(vc, ns_string(e.page.title))
 }
 
 @(private)
-_nav_actions_changed :: proc(e: ^Page_Handle) {
+_nav_actions_changed :: proc(e: ^Page_State) {
 	if vc := (^UI_View_Controller)(e.native); vc != nil do ios_apply_actions(vc, e)
 }
 
 @(private)
-_nav_trailing_changed :: proc(e: ^Page_Handle) {
+_nav_trailing_changed :: proc(e: ^Page_State) {
 	if vc := (^UI_View_Controller)(e.native); vc != nil do ios_apply_actions(vc, e) // the last right item
 }
 
 @(private)
-_nav_push :: proc(e: ^Page_Handle) {
+_nav_push :: proc(e: ^Page_State) {
 	vc := page_controller_new(e)
 	if g_app.back_action != nil do send(nil, ui_view_controller_navigation_item(vc), "setBackAction:", g_app.back_action)
 	ui_navigation_controller_push(g_app.nav, vc, true)
@@ -158,7 +158,7 @@ _nav_push :: proc(e: ^Page_Handle) {
 // UIKit refuses a pop while another transition is still animating and returns nil, or queues it
 // behind that transition; page_did_move covers the queued case.
 @(private)
-_nav_pop :: proc(top, below: ^Page_Handle) -> bool {
+_nav_pop :: proc(top, below: ^Page_State) -> bool {
 	return ui_navigation_controller_pop(g_app.nav, true) != nil
 }
 
@@ -167,7 +167,7 @@ _nav_pop :: proc(top, below: ^Page_Handle) -> bool {
 // more, so its scope waits for the controller's didMoveToParentViewController:nil. A back button
 // or swipe gets here from inside that call, with the tree already gone.
 @(private)
-_nav_release :: proc(e: ^Page_Handle) {
+_nav_release :: proc(e: ^Page_State) {
 	if e == g_app.removing {
 		scope_retire(e.scope)
 		return
@@ -240,7 +240,7 @@ ios_bar_apply :: proc(vc: NS.id, animated: bool) {
 }
 
 @(private)
-_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+_nav_bar_hidden_changed :: proc(e: ^Page_State) {
 	if g_app.nav != nil && e.native != nil && send(rawptr, g_app.nav, "topViewController") == e.native {
 		ios_bar_apply(NS.id(e.native), false)
 	}
@@ -277,7 +277,7 @@ nav_swipe_back :: proc "c" (self: NS.id, _: NS.SEL, rec: NS.id) {
 	defer callback_exit()
 	if dialog_top_modal() == nil {
 		if s := scaffold_top_drawer(); s != nil {
-			scaffold_close_drawer(s)
+			scaffold_close_drawer(handle_of(s))
 		} else if !back_handled() {
 			return
 		}

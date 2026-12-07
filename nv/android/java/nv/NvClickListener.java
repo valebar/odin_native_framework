@@ -2,7 +2,7 @@ package nv;
 
 import android.view.View;
 
-// Forwards Button clicks to Odin; `handle` is a ^Button_Handle.
+// Forwards Button clicks to Odin; `handle` is a ^Button_State.
 public final class NvClickListener implements View.OnClickListener {
     private final long handle;
 

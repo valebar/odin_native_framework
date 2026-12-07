@@ -197,7 +197,7 @@ wl_open :: proc() -> string {
 
 wl_gl_active :: proc() -> bool { return wl_ready() }
 
-wl_gl_init :: proc(h: ^Canvas_Handle) -> bool {
+wl_gl_init :: proc(h: ^Canvas_State) -> bool {
 	if !wl_ready() do return false
 	c := (^Gl_Canvas)(h.extra)
 	c.wl = scope_new_in(Wl_Gl)
@@ -224,7 +224,7 @@ wl_gl_init :: proc(h: ^Canvas_Handle) -> bool {
 // or resized (redraws otherwise come from the frame clock, wl_gl_render).
 @(private = "file")
 on_wl_draw :: proc "c" (area: ^GtkWidget, cr: ^cairo_t, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	cairo_save(cr)
 	wl_cairo_set_operator(cr, 0) // CAIRO_OPERATOR_CLEAR
@@ -237,14 +237,14 @@ on_wl_draw :: proc "c" (area: ^GtkWidget, cr: ^cairo_t, user: gpointer) -> gbool
 
 @(private = "file")
 on_wl_unmap :: proc "c" (_: ^GtkWidget, user: gpointer) {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	wl_drop_surfaces((^Gl_Canvas)(h.extra).wl)
 }
 
 // Makes or moves the subsurface to the area's place in the window; true when it needs a frame.
 @(private = "file")
-wl_place :: proc(h: ^Canvas_Handle, area: ^GtkWidget) -> bool {
+wl_place :: proc(h: ^Canvas_State, area: ^GtkWidget) -> bool {
 	c := (^Gl_Canvas)(h.extra)
 	w := c.wl
 	top := wl_gtk_toplevel(area)
@@ -327,7 +327,7 @@ on_wl_top_changed :: proc "c" (top: ^GtkWidget) {
 	if gwin := wl_gtk_window(top); gwin != nil do wl_gdk_set_opaque_region(gwin, nil)
 }
 
-wl_gl_render :: proc(h: ^Canvas_Handle) {
+wl_gl_render :: proc(h: ^Canvas_State) {
 	c := (^Gl_Canvas)(h.extra)
 	w := c.wl
 	if w == nil || w.egl_surface == egl.NO_SURFACE || w.ctx == egl.NO_CONTEXT do return
@@ -352,7 +352,7 @@ wl_drop_surfaces :: proc(w: ^Wl_Gl) {
 	w.w, w.h = 0, 0
 }
 
-wl_gl_dispose :: proc(h: ^Canvas_Handle) {
+wl_gl_dispose :: proc(h: ^Canvas_State) {
 	c := (^Gl_Canvas)(h.extra)
 	w := c.wl
 	if w == nil do return
@@ -374,8 +374,8 @@ wl_gl_dispose :: proc(h: ^Canvas_Handle) {
 } else {
 
 wl_gl_active :: proc() -> bool { return false }
-wl_gl_init :: proc(_: ^Canvas_Handle) -> bool { return false }
-wl_gl_render :: proc(_: ^Canvas_Handle) {}
-wl_gl_dispose :: proc(_: ^Canvas_Handle) {}
+wl_gl_init :: proc(_: ^Canvas_State) -> bool { return false }
+wl_gl_render :: proc(_: ^Canvas_State) {}
+wl_gl_dispose :: proc(_: ^Canvas_State) {}
 
 } // when NV_GTK == 3

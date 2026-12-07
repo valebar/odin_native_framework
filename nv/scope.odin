@@ -84,6 +84,91 @@ scope_new_in :: proc($T: typeid) -> ^T {
 	return h
 }
 
+// The table behind Handle: a slot per live widget, page or dialog, reused through a free list. A
+// released slot's generation goes up, so the handles made before no longer match it.
+@(private) Slot :: struct {
+	ptr:       rawptr, // nil while free
+	gen:       u32,
+	next_free: u32, // index + 1 of the next free slot, 0 = none
+}
+@(private) g_slots: [dynamic]Slot
+@(private) g_slot_free: u32 // index + 1 of the first free slot, 0 = none
+
+// A public widget's state: scope_new_in, with a handle that dies with its scope.
+@(private)
+handle_new :: proc($T: typeid) -> ^T {
+	s := scope_new_in(T)
+	s.slot = handle_make(s)
+	scope_on_dispose(slot_release_data, rawptr(uintptr(s.slot.index))) // registered first: runs after s's own disposers
+	return s
+}
+
+// A state's slot. A state can't hold its own Handle(T) (a cycle), so it keeps this and handle_of
+// makes the typed handle.
+@(private) Slot_Id :: struct {
+	index, gen: u32,
+}
+
+@(private)
+handle_of :: proc "contextless" (s: ^$T) -> Handle(T) {
+	return {s.slot.index, s.slot.gen}
+}
+
+// A slot for `p` (pages and dialogs, on the heap, release theirs where they are freed).
+@(private)
+handle_make :: proc(p: rawptr) -> Slot_Id {
+	if g_slots.allocator.procedure == nil do g_slots.allocator = nv_heap()
+	i: u32
+	if g_slot_free != 0 {
+		i = g_slot_free - 1
+		g_slot_free = g_slots[i].next_free
+	} else {
+		append(&g_slots, Slot{gen = 1})
+		i = u32(len(g_slots) - 1)
+	}
+	g_slots[i].ptr, g_slots[i].next_free = p, 0
+	return {i, g_slots[i].gen}
+}
+
+@(private)
+slot_release_data :: proc(data: rawptr) {
+	slot_release(u32(uintptr(data)))
+}
+
+@(private)
+slot_release :: proc(i: u32) {
+	s := &g_slots[i]
+	s.ptr = nil
+	s.gen += 1
+	if s.gen == 0 do s.gen = 1 // 0 is the zero handle's
+	s.next_free = g_slot_free
+	g_slot_free = i + 1
+}
+
+// The state behind `h`, if it is still alive. A debug build names the public proc (`name`, else
+// the caller) that got a dead one; the zero handle is quiet.
+@(private)
+handle_get :: proc(h: Handle($T), name := "", loc := #caller_location) -> (^T, bool) {
+	if h.gen != 0 && int(h.index) < len(g_slots) {
+		s := g_slots[h.index]
+		if s.gen == h.gen && s.ptr != nil do return (^T)(s.ptr), true
+	}
+	when ODIN_DEBUG do if h.gen != 0 {
+		runtime.print_string("nv: ")
+		runtime.print_string(name != "" ? name : loc.procedure)
+		runtime.print_string(" got a handle whose page or dialog is gone\n")
+	}
+	return nil, false
+}
+
+// handle_get without the debug note: for the core, which may hold handles it outlives.
+@(private)
+state :: proc(h: Handle($T)) -> ^T {
+	if h.gen == 0 || int(h.index) >= len(g_slots) do return nil
+	s := g_slots[h.index]
+	return s.gen == h.gen ? (^T)(s.ptr) : nil
+}
+
 // Runs `fn(data)` when the current scope dies.
 @(private)
 scope_on_dispose :: proc(fn: proc(data: rawptr), data: rawptr) {

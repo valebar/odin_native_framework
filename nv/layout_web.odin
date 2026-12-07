@@ -6,7 +6,7 @@ package nv
 // which reports its size through nv_web_layout after layout and before paint.
 
 @(private)
-_layout_init :: proc(h: ^Layout_Handle) {
+_layout_init :: proc(h: ^Layout_State) {
 	root := js_layout_create(h)
 	scope_on_dispose(web_release, rawptr(uintptr(root)))
 	js_append(root, web_id(h.layout.child))

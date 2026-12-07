@@ -12,7 +12,7 @@ import "core:math"
 import "core:strings"
 
 @(private)
-_canvas_init :: proc(h: ^Canvas_Handle) {
+_canvas_init :: proc(h: ^Canvas_State) {
 	// GTK 3's Wayland GL canvas can't show what lies under it: an overlay (no input) draws with cairo.
 	if h.canvas.gpu && h.canvas.on_pointer == nil && h.canvas.on_scroll == nil && h.canvas.on_key == nil && wl_gl_active() do h.canvas.gpu = false
 	if h.canvas.gpu {
@@ -33,7 +33,7 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 	h.view = area
 }
 
-// Per-canvas redraw state (Canvas_Handle.extra, in the page's arena).
+// Per-canvas redraw state (Canvas_State.extra, in the page's arena).
 @(private) Linux_Canvas :: struct {
 	drawing: bool,  // inside the draw func
 	tick:    guint, // the pending tick callback (canvas_tick), 0 when none
@@ -46,7 +46,7 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 
 @(private)
 canvas_dispose :: proc(data: rawptr) {
-	h := (^Canvas_Handle)(data)
+	h := (^Canvas_State)(data)
 	c := (^Linux_Canvas)(h.extra)
 	if c.tick != 0 do gtk_widget_remove_tick_callback((^GtkWidget)(h.view), c.tick)
 	canvas_release_gestures(c)
@@ -65,7 +65,7 @@ canvas_release_gestures :: proc(c: ^Linux_Canvas) {
 // snapshot returns), so a redraw it asks for waits for the next frame clock tick, one at most per
 // canvas: that is how a canvas animates (the Bench, Progress).
 @(private)
-_canvas_redraw :: proc(h: ^Canvas_Handle) {
+_canvas_redraw :: proc(h: ^Canvas_State) {
 	c := (^Linux_Canvas)(h.extra)
 	area := (^GtkWidget)(h.view)
 	if !c.drawing && !c.direct {
@@ -77,7 +77,7 @@ _canvas_redraw :: proc(h: ^Canvas_Handle) {
 
 @(private)
 canvas_tick :: proc "c" (area: ^GtkWidget, _: rawptr, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	c := (^Linux_Canvas)(h.extra)
 	c.tick = 0
 	if c.direct {
@@ -243,7 +243,7 @@ canvas_font :: proc(cr: ^cairo_t, style: Text_Style) -> (ext: cairo_font_extents
 
 @(private)
 on_canvas_drag_begin :: proc "c" (g: ^GtkEventController, x, y: f64, user: gpointer) {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	if h.canvas.on_key != nil do gtk_widget_grab_focus((^GtkWidget)(h.view))
 	canvas_cursor_notify(h, x, y)
@@ -252,7 +252,7 @@ on_canvas_drag_begin :: proc "c" (g: ^GtkEventController, x, y: f64, user: gpoin
 
 // Focus now when the area shows, else once it is mapped.
 @(private)
-_canvas_focus :: proc(h: ^Canvas_Handle) {
+_canvas_focus :: proc(h: ^Canvas_State) {
 	area := (^GtkWidget)(h.view)
 	c := (^Linux_Canvas)(h.extra)
 	if bool(gtk_widget_get_mapped(area)) {
@@ -265,7 +265,7 @@ _canvas_focus :: proc(h: ^Canvas_Handle) {
 
 @(private)
 on_canvas_map_focus :: proc "c" (area: ^GtkWidget, user: gpointer) {
-	c := (^Linux_Canvas)((^Canvas_Handle)(user).extra)
+	c := (^Linux_Canvas)((^Canvas_State)(user).extra)
 	if !c.focus_wanted do return
 	c.focus_wanted = false
 	gtk_widget_grab_focus(area)
@@ -292,7 +292,7 @@ canvas_keyval :: proc "contextless" (v: u32) -> (Key, bool) {
 }
 
 @(private)
-canvas_drag :: proc "c" (g: ^GtkEventController, dx, dy: f64, h: ^Canvas_Handle, kind: Pointer) {
+canvas_drag :: proc "c" (g: ^GtkEventController, dx, dy: f64, h: ^Canvas_State, kind: Pointer) {
 	context = h.ctx
 	x, y: f64
 	gtk_gesture_drag_get_start_point(g, &x, &y)
@@ -303,7 +303,7 @@ canvas_drag :: proc "c" (g: ^GtkEventController, dx, dy: f64, h: ^Canvas_Handle,
 // GtkGestureZoom's scale and GtkGestureRotate's angle delta (radians, clockwise on screen) are since
 // their begin; the focal point is the touches' bounding box's centre.
 @(private)
-canvas_pinch_gtk :: proc "c" (g: ^GtkEventController, h: ^Canvas_Handle, part: u8, kind: Pointer) {
+canvas_pinch_gtk :: proc "c" (g: ^GtkEventController, h: ^Canvas_State, part: u8, kind: Pointer) {
 	context = h.ctx
 	x, y: f64
 	gtk_gesture_get_bounding_box_center(g, &x, &y)
@@ -312,48 +312,48 @@ canvas_pinch_gtk :: proc "c" (g: ^GtkEventController, h: ^Canvas_Handle, part: u
 
 @(private)
 on_canvas_zoom_begin :: proc "c" (g: ^GtkEventController, _: rawptr, user: gpointer) {
-	canvas_pinch_gtk(g, (^Canvas_Handle)(user), PINCH_ZOOM, .Down)
+	canvas_pinch_gtk(g, (^Canvas_State)(user), PINCH_ZOOM, .Down)
 }
 
 @(private)
 on_canvas_zoom_changed :: proc "c" (g: ^GtkEventController, scale: f64, user: gpointer) {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	h.pinch.scale, h.pinch.vscale = scale, scale
 	canvas_pinch_gtk(g, h, PINCH_ZOOM, .Move)
 }
 
 @(private)
 on_canvas_zoom_end :: proc "c" (g: ^GtkEventController, _: rawptr, user: gpointer) {
-	canvas_pinch_gtk(g, (^Canvas_Handle)(user), PINCH_ZOOM, .Up)
+	canvas_pinch_gtk(g, (^Canvas_State)(user), PINCH_ZOOM, .Up)
 }
 
 @(private)
 on_canvas_turn_begin :: proc "c" (g: ^GtkEventController, _: rawptr, user: gpointer) {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	canvas_pinch_gtk(g, h, PINCH_ROTATE, .Down)
 	h.pinch.turn_from = h.pinch.rotation
 }
 
 @(private)
 on_canvas_turn_changed :: proc "c" (g: ^GtkEventController, _, delta: f64, user: gpointer) {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	h.pinch.rotation = h.pinch.turn_from + delta * 180 / math.PI
 	canvas_pinch_gtk(g, h, PINCH_ROTATE, .Move)
 }
 
 @(private)
 on_canvas_turn_end :: proc "c" (g: ^GtkEventController, _: rawptr, user: gpointer) {
-	canvas_pinch_gtk(g, (^Canvas_Handle)(user), PINCH_ROTATE, .Up)
+	canvas_pinch_gtk(g, (^Canvas_State)(user), PINCH_ROTATE, .Up)
 }
 
 @(private)
 on_canvas_drag_update :: proc "c" (g: ^GtkEventController, dx, dy: f64, user: gpointer) {
-	canvas_drag(g, dx, dy, (^Canvas_Handle)(user), .Move)
+	canvas_drag(g, dx, dy, (^Canvas_State)(user), .Move)
 }
 
 @(private)
 on_canvas_drag_end :: proc "c" (g: ^GtkEventController, dx, dy: f64, user: gpointer) {
-	canvas_drag(g, dx, dy, (^Canvas_Handle)(user), .Up)
+	canvas_drag(g, dx, dy, (^Canvas_State)(user), .Up)
 }
 
 // One path, butt ends and round joins; the join goes back to miter, which the rects stroke with.
@@ -444,7 +444,7 @@ _render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Paint
 	defer cairo_surface_destroy(surface)
 	cr := cairo_create(surface)
 	c: Linux_Canvas
-	h := Canvas_Handle{extra = &c, ctx = context}
+	h := Canvas_State{extra = &c, ctx = context}
 	p := Painter{h = &h, native = cr}
 	offscreen_draw(&p, draw, user)
 	cairo_destroy(cr)

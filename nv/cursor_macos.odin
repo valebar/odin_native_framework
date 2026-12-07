@@ -44,7 +44,7 @@ ns_cursor :: proc "c" (c: Cursor) -> ^NS.Object {
 // Left (over false): the arrow, so nothing stays stuck over a view without a cursor of its own; the
 // next view's cursorUpdate: comes after the exit.
 // A stale hover (the window resigned key, which sends no exit) sets nothing.
-_canvas_cursor :: proc(h: ^Canvas_Handle, c: Cursor, over: bool) {
+_canvas_cursor :: proc(h: ^Canvas_State, c: Cursor, over: bool) {
 	if over && !canvas_cursor_live((^NS.Object)(h.view)) do return
 	send(nil, ns_cursor(c), "set")
 }
@@ -76,7 +76,7 @@ canvas_view_at :: proc "c" (view, window: ^NS.Object, p: NS.Point) -> bool {
 
 // The mouse at the event; `held`: a drag, which keeps the canvas wherever it goes.
 canvas_cursor_event :: proc "c" (self: NS.id, event: NS.id, held := false) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	p := canvas_location(self, event)
 	canvas_cursor_notify(h, f64(p.x), f64(p.y), held || canvas_cursor_on_top(self, event))
@@ -85,13 +85,13 @@ canvas_cursor_event :: proc "c" (self: NS.id, event: NS.id, held := false) {
 canvas_mouse_moved :: proc "c" (self: NS.id, _: NS.SEL, e: NS.id) { canvas_cursor_event(self, e) }
 
 canvas_mouse_exited :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	canvas_cursor_notify(h, 0, 0, inside = false)
 }
 
 canvas_cursor_update :: proc "c" (self: NS.id, cmd: NS.SEL, event: NS.id) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	canvas_cursor_event(self, event)
 	if g_cursor.h == h {

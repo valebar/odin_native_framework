@@ -9,13 +9,13 @@ package nv
 
 import "core:strings"
 
-canvas_tooltips_connect :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
+canvas_tooltips_connect :: proc(h: ^Canvas_State, area: ^GtkWidget) {
 	gtk_widget_set_has_tooltip(area, true)
 	g_signal_connect(area, "query-tooltip", rawptr(on_canvas_query_tooltip), h)
 }
 
 on_canvas_query_tooltip :: proc "c" (_: ^GtkWidget, x, y: i32, keyboard: gboolean, tooltip: rawptr, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	callback_enter()
 	defer callback_exit()
@@ -28,8 +28,8 @@ on_canvas_query_tooltip :: proc "c" (_: ^GtkWidget, x, y: i32, keyboard: gboolea
 	return true
 }
 
-_canvas_tooltip :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {} // query-tooltip asks instead
-_tip_bubble_show :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {}
+_canvas_tooltip :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {} // query-tooltip asks instead
+_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
 _tip_bubble_hide :: proc() {}
 
 _view_set_tooltip :: proc(v: View, text: string) {

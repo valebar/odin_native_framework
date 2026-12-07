@@ -9,7 +9,7 @@ import "core:strings"
 import NS "core:sys/darwin/Foundation"
 
 @(private)
-_label_init :: proc(h: ^Label_Handle) {
+_label_init :: proc(h: ^Label_State) {
 	label := objc_own(ui_label_new())
 	ui_label_set_text(label, ns_string(h.label.text))
 	ui_label_set_font(label, (^UI_Font)(apple_font(h.label.style, 17, h.label.heading)))
@@ -20,7 +20,7 @@ _label_init :: proc(h: ^Label_Handle) {
 }
 
 @(private)
-_label_set_text :: proc(h: ^Label_Handle, text: string) {
+_label_set_text :: proc(h: ^Label_State, text: string) {
 	ui_label_set_text((^UI_Label)(h.root), ns_string(text))
 	ios_label_set_lines((^UI_Label)(h.root), text)
 }

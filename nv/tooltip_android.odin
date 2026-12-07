@@ -9,9 +9,9 @@ package nv
 
 g_tip_bubble: jobject // global ref; nil when none shows
 
-_canvas_tooltip :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {}
+_canvas_tooltip :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
 
-_tip_bubble_show :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {
+_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
 	_tip_bubble_hide()
 	env := g_android.env
 	activity := g_android.activity

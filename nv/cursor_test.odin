@@ -5,15 +5,15 @@ package nv
 import "core:testing"
 
 Mock_Cursors :: struct {
-	canvas:  ^Canvas_Handle,
+	canvas:  ^Canvas_State,
 	areas:   bool,
 	barrier: bool,
 	moved:   bool, // the Over area drawn elsewhere
 }
 
-mock_cursors_page :: proc(user: rawptr, _: ^Page_Handle) -> View {
+mock_cursors_page :: proc(user: rawptr, _: Page_Handle) -> View {
 	mc := (^Mock_Cursors)(user)
-	mc.canvas = canvas_create({
+	mc.canvas = state(canvas_create({
 		on_draw = proc(user: rawptr, p: ^Painter, width, height: f64) {
 			mc := (^Mock_Cursors)(user)
 			auto_region(p, .Region, 0, 0, 100, 100, type = "Card") // no cursor: not kept
@@ -24,8 +24,8 @@ mock_cursors_page :: proc(user: rawptr, _: ^Page_Handle) -> View {
 			if mc.barrier do auto_region(p, .Barrier, 0, 0, 45, 45)
 		},
 		user = mc,
-	})
-	return view(mc.canvas)
+	}))
+	return mc.canvas.root
 }
 
 // Without automation a draw keeps its cursor areas: the topmost with a cursor answers, a tooltip
@@ -89,11 +89,11 @@ test_cursor_hover :: proc(t: ^testing.T) {
 	expect_log(t, "canvas_cursor Resize_Column", "canvas_cursor Default", "canvas_cursor Resize_Column")
 
 	// The override wins wherever the mouse is, a held button's moves outside too; .Default clears it.
-	canvas_set_cursor(h, .Grabbing)
+	canvas_set_cursor(handle_of(h), .Grabbing)
 	canvas_cursor_notify(h, 15, 15)
 	canvas_cursor_notify(h, 250, -5)
-	canvas_set_cursor(h, .Grabbing)
-	canvas_set_cursor(h, .Default)
+	canvas_set_cursor(handle_of(h), .Grabbing)
+	canvas_set_cursor(handle_of(h), .Default)
 	expect_log(t, "canvas_cursor Grabbing", "canvas_cursor Default")
 	testing.expect_value(t, h.cursor, Cursor.Default)
 
@@ -102,14 +102,14 @@ test_cursor_hover :: proc(t: ^testing.T) {
 	canvas_cursor_notify(h, 0, 0, inside = false)
 	canvas_cursor_notify(h, 0, 0, inside = false)
 	testing.expect(t, g_cursor.h == nil, "left")
-	canvas_set_cursor(h, .Forbidden)
+	canvas_set_cursor(handle_of(h), .Forbidden)
 	canvas_cursor_notify(h, 150, 150)
-	canvas_set_cursor(h, .Default)
+	canvas_set_cursor(handle_of(h), .Default)
 	expect_log(t, "canvas_cursor Click", "canvas_cursor Default left", "canvas_cursor Forbidden", "canvas_cursor Default")
 
 	// A pushed page ends it.
 	canvas_cursor_notify(h, 15, 15)
-	push({title = "P", build = proc(_: rawptr, _: ^Page_Handle) -> View { return view(label_create({text = "p"})) }})
+	push({title = "P", build = proc(_: rawptr, _: Page_Handle) -> View { return view(label_create({text = "p"})) }})
 	testing.expect(t, g_cursor.h == nil, "the push left it")
 	expect_log(t, "canvas_cursor Click", "canvas_cursor Default left", "label_init p", "nav_push P")
 }

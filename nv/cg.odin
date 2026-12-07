@@ -387,7 +387,7 @@ _stroke_arc :: proc(p: ^Painter, cx, cy, radius, start, sweep: f64, color: Color
 	CGContextStrokePath(ctx)
 }
 
-// Per-canvas draw state (Canvas_Handle.extra, in the page's arena): the attribute dictionary of
+// Per-canvas draw state (Canvas_State.extra, in the page's arena): the attribute dictionary of
 // the last text style drawn, retained and reused while the style repeats (the font, the color
 // and the dictionary itself are all objects a text draw would otherwise make), and a redraw asked
 // for from inside on_draw (apple_canvas_flush_redraw).
@@ -456,11 +456,11 @@ apple_text_key :: proc(text: string, style: Text_Style) -> Apple_Text_Key {
 // from the canvas's display link, on macOS from the next turn of the main queue. On the heap like
 // Image_Fetch: the page can die before the hop lands, and apple_canvas_dispose detaches it.
 @(private) Apple_Canvas_Redraw :: struct {
-	h: ^Canvas_Handle, // nil once the canvas's scope died
+	h: ^Canvas_State, // nil once the canvas's scope died
 }
 
 @(private)
-apple_canvas_init :: proc(h: ^Canvas_Handle) {
+apple_canvas_init :: proc(h: ^Canvas_State) {
 	c := scope_new_in(Apple_Canvas)
 	h.extra = c
 	scope_on_dispose(apple_canvas_dispose, c)
@@ -478,7 +478,7 @@ apple_canvas_dispose :: proc(data: rawptr) {
 // drawRect: on both OSes. Its own callback bracket keeps `h` alive through the flush when on_draw
 // popped the page (the outermost callback_exit destroys the retired scope).
 @(private)
-apple_canvas_draw :: proc(h: ^Canvas_Handle, ctx: rawptr, width, height: f64) {
+apple_canvas_draw :: proc(h: ^Canvas_State, ctx: rawptr, width, height: f64) {
 	callback_enter()
 	defer callback_exit()
 	c := (^Apple_Canvas)(h.extra)
@@ -494,7 +494,7 @@ apple_canvas_draw :: proc(h: ^Canvas_Handle, ctx: rawptr, width, height: f64) {
 // True inside drawRect:, where CoreAnimation would drop the setNeedsDisplay; the request is
 // parked for apple_canvas_flush_redraw instead.
 @(private)
-apple_canvas_park_redraw :: proc(h: ^Canvas_Handle) -> bool {
+apple_canvas_park_redraw :: proc(h: ^Canvas_State) -> bool {
 	c := (^Apple_Canvas)(h.extra)
 	if c.drawing do c.redraw_queued = true
 	return c.drawing
@@ -503,7 +503,7 @@ apple_canvas_park_redraw :: proc(h: ^Canvas_Handle) -> bool {
 // Re-issues a parked redraw: on iOS the display link's next frame takes it, on macOS the next
 // turn of the main queue; one hop in flight is enough, since it invalidates the whole view.
 @(private)
-apple_canvas_flush_redraw :: proc(h: ^Canvas_Handle) {
+apple_canvas_flush_redraw :: proc(h: ^Canvas_State) {
 	c := (^Apple_Canvas)(h.extra)
 	if !c.redraw_queued do return
 	when IS_IOS {
@@ -794,7 +794,7 @@ _render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Paint
 		apple_canvas_dispose(c)
 		free(c, nv_heap())
 	}
-	h := Canvas_Handle{extra = c, ctx = context}
+	h := Canvas_State{extra = c, ctx = context}
 	p := Painter{h = &h, native = rawptr(ctx)}
 	saved := apple_offscreen_enter(ctx)
 	offscreen_draw(&p, draw, user)

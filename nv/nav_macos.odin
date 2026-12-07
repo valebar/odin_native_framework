@@ -16,7 +16,7 @@ import AK "vendor:darwin/AppKit"
 import OBJC "core:sys/darwin/ObjectiveC"
 
 @(private)
-_nav_push :: proc(e: ^Page_Handle) {
+_nav_push :: proc(e: ^Page_State) {
 	root := (^AK.View)(e.root)
 	view_set_translates_autoresizing_mask(root, false)
 	if len(g_nav) > 1 do ak_view_set_hidden((^AK.View)(g_nav[len(g_nav) - 2].root), true)
@@ -26,7 +26,7 @@ _nav_push :: proc(e: ^Page_Handle) {
 }
 
 @(private)
-_nav_pop :: proc(top, below: ^Page_Handle) -> bool {
+_nav_pop :: proc(top, below: ^Page_State) -> bool {
 	view_remove_from_superview((^AK.View)(top.root))
 	ak_view_set_hidden((^AK.View)(below.root), false)
 	nav_update_chrome(below)
@@ -37,43 +37,43 @@ _nav_pop :: proc(top, below: ^Page_Handle) -> bool {
 // page's views rather than releasing them, since when pop() runs from a button on the page itself
 // the button's action is still on the stack. The pool drains once the event is handled.
 @(private)
-_nav_release :: proc(e: ^Page_Handle) {
+_nav_release :: proc(e: ^Page_State) {
 	scope_retire(e.scope)
 }
 
 // The bar shows the top page only; a lower page's changes are picked up when it is shown again.
 @(private)
-_nav_title_changed :: proc(e: ^Page_Handle) {
+_nav_title_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do g_macos.window->setTitle(ns_string(e.bar_hidden ? "" : e.page.title))
 }
 
 @(private)
-_nav_actions_changed :: proc(e: ^Page_Handle) {
+_nav_actions_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do nav_rebuild_actions(e)
 }
 
 @(private)
-_nav_leading_changed :: proc(e: ^Page_Handle) {
+_nav_leading_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do nav_rebuild_leading(e)
 }
 
 @(private)
-_nav_trailing_changed :: proc(e: ^Page_Handle) {
+_nav_trailing_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do nav_rebuild_actions(e) // the trailing view shares the actions' accessory
 }
 
 @(private)
-_nav_menu_changed :: proc(e: ^Page_Handle) {
+_nav_menu_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do nav_update_chrome(e)
 }
 
 @(private)
-_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+_nav_bar_hidden_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do nav_update_chrome(e)
 }
 
 @(private)
-nav_update_chrome :: proc(e: ^Page_Handle) {
+nav_update_chrome :: proc(e: ^Page_State) {
 	g_macos.window->setTitle(ns_string(e.bar_hidden ? "" : e.page.title))
 	// AppKit's accessory `hidden` property only applies to Top/Bottom, not Leading.
 	// Detach on the root so both the button and its reserved titlebar space disappear.
@@ -103,7 +103,7 @@ nav_update_chrome :: proc(e: ^Page_Handle) {
 // Recreated like the actions, so it is always added after back / menu; the view itself belongs to
 // the page's scope and only moves between containers.
 @(private)
-nav_rebuild_leading :: proc(e: ^Page_Handle) {
+nav_rebuild_leading :: proc(e: ^Page_State) {
 	if g_macos.leading != nil {
 		container := send(^AK.View, g_macos.leading, "view")
 		send(nil, container, "retain")
@@ -137,7 +137,7 @@ nav_rebuild_leading :: proc(e: ^Page_Handle) {
 // is added. The old buttons may be inside their own action right now, so their container is
 // autoreleased before it is removed, like a popped page's root.
 @(private)
-nav_rebuild_actions :: proc(e: ^Page_Handle) {
+nav_rebuild_actions :: proc(e: ^Page_State) {
 	if g_macos.actions != nil {
 		container := send(^AK.View, g_macos.actions, "view")
 		send(nil, container, "retain")

@@ -569,7 +569,7 @@ g_object_class_of :: #force_inline proc "contextless" (obj: rawptr) -> rawptr {
 @(private = "file")
 nv_layout_allocate :: proc "c" (w: ^GtkWidget, a: ^GdkRectangle) {
 	gtk_widget_set_allocation(w, a)
-	if h := (^Layout_Handle)(g_object_get_data(w, "nv-layout")); h != nil {
+	if h := (^Layout_State)(g_object_get_data(w, "nv-layout")); h != nil {
 		context = h.ctx
 		layout_notify(h, f64(a.width), f64(a.height))
 	}
@@ -612,7 +612,7 @@ nv_container_draw :: proc "c" (w: ^GtkWidget, cr: ^cairo_t) -> gboolean {
 	gtk_render_background(ctx, cr, 0, 0, ww, hh)
 	gtk_render_frame(ctx, cr, 0, 0, ww, hh)
 	radius, border: f64
-	if h := (^Container_Handle)(g_object_get_data(w, "nv-container")); h != nil {
+	if h := (^Container_State)(g_object_get_data(w, "nv-container")); h != nil {
 		radius, border = f64(int(h.container.radius + 0.5)), f64(int(h.container.border_width + 0.5))
 	}
 	cairo_save(cr)
@@ -719,7 +719,7 @@ nv_image_area_type :: proc "contextless" () -> GType {
 
 @(private = "file")
 image_area_size :: proc "contextless" (w: ^GtkWidget) -> [2]i32 {
-	h := (^Image_Handle)(g_object_get_data(w, "nv-image"))
+	h := (^Image_State)(g_object_get_data(w, "nv-image"))
 	if h == nil do return {}
 	context = h.ctx
 	s := image_natural_size(h)

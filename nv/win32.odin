@@ -269,12 +269,12 @@ class_is :: proc "contextless" (hwnd: win.HWND, name: string) -> bool {
 background_brush_of :: proc "contextless" (hwnd: win.HWND) -> win.HBRUSH {
 	for p := hwnd; p != nil; p = win.GetParent(p) {
 		if class_is(p, CLASS_DIALOG) {
-			d := (^Dialog_Handle)(uintptr(win.GetWindowLongPtrW(p, win.GWLP_USERDATA)))
+			d := (^Dialog_State)(uintptr(win.GetWindowLongPtrW(p, win.GWLP_USERDATA)))
 			if d != nil && d.dialog.light do return g_theme_windows.light
 			break
 		}
 		if !class_is(p, CLASS_CONTAINER) do continue
-		h := (^Container_Handle)(uintptr(win.GetWindowLongPtrW(p, win.GWLP_USERDATA)))
+		h := (^Container_State)(uintptr(win.GetWindowLongPtrW(p, win.GWLP_USERDATA)))
 		if h != nil && h.box != nil && h.container.color.a > 0 do return win.HBRUSH(h.box)
 	}
 	return g_theme_windows.bg
@@ -285,7 +285,7 @@ background_brush_of :: proc "contextless" (hwnd: win.HWND) -> win.HBRUSH {
 in_light_dialog :: proc "contextless" (hwnd: win.HWND) -> bool {
 	for p := hwnd; p != nil; p = win.GetParent(p) {
 		if !class_is(p, CLASS_DIALOG) do continue
-		d := (^Dialog_Handle)(uintptr(win.GetWindowLongPtrW(p, win.GWLP_USERDATA)))
+		d := (^Dialog_State)(uintptr(win.GetWindowLongPtrW(p, win.GWLP_USERDATA)))
 		return d != nil && d.dialog.light
 	}
 	return false

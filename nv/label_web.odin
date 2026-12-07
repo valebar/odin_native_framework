@@ -7,7 +7,7 @@ package nv
 // the style inline over it.
 
 @(private)
-_label_init :: proc(h: ^Label_Handle) {
+_label_init :: proc(h: ^Label_State) {
 	label := js_label(h.label.heading ? "nv-label nv-heading" : "nv-label")
 	scope_on_dispose(web_release, rawptr(uintptr(label)))
 	js_text(label, h.label.text)
@@ -16,6 +16,6 @@ _label_init :: proc(h: ^Label_Handle) {
 }
 
 @(private)
-_label_set_text :: proc(h: ^Label_Handle, text: string) {
+_label_set_text :: proc(h: ^Label_State, text: string) {
 	js_text(web_id(h.root), text)
 }

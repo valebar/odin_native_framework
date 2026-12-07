@@ -5,7 +5,7 @@ import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 
-// Forwards ListView adapter + click callbacks to Odin; `handle` is a ^List_Handle.
+// Forwards ListView adapter + click callbacks to Odin; `handle` is a ^List_State.
 public final class NvListAdapter extends BaseAdapter implements AdapterView.OnItemClickListener {
     private final long handle;
 

@@ -22,7 +22,7 @@ win_tip :: proc() -> win.HWND {
 	return g_win_tip
 }
 
-_canvas_tooltip :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {
+_canvas_tooltip :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
 	tip := win_tip()
 	ti := win.TOOLINFOW{cbSize = size_of(win.TOOLINFOW), hwnd = win.HWND(h.view), uId = 1}
 	win.SendMessageW(tip, win.TTM_DELTOOLW, 0, win.LPARAM(uintptr(&ti)))
@@ -80,5 +80,5 @@ win_tip_views_dispose :: proc(data: rawptr) {
 	for w in (^Win_Tip_Views)(data).hwnds do win_tip_set(w, "")
 }
 
-_tip_bubble_show :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {}
+_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
 _tip_bubble_hide :: proc() {}

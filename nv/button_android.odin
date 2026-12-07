@@ -6,7 +6,7 @@ package nv
 // its OnClickListener callback.
 
 @(private)
-_button_init :: proc(h: ^Button_Handle) {
+_button_init :: proc(h: ^Button_State) {
 	env := g_android.env
 
 	b := button_new(env, g_android.activity)
@@ -27,13 +27,13 @@ _button_init :: proc(h: ^Button_Handle) {
 }
 
 @(private)
-_button_set_title :: proc(h: ^Button_Handle, title: string) {
+_button_set_title :: proc(h: ^Button_State, title: string) {
 	text_view_set_text(g_android.env, jobject(h.control), title)
 }
 
 @(export, link_name="Java_nv_NvClickListener_nativeOnClick")
 jni_button_on_click :: proc "c" (env: JNI_Env, _: jclass, handle: jlong) {
-	h := (^Button_Handle)(uintptr(handle))
+	h := (^Button_State)(uintptr(handle))
 	context = h.ctx
 	g_android.env = env
 	button_notify(h)

@@ -8,7 +8,7 @@ package nv
 import "core:strings"
 
 @(private)
-_input_init :: proc(h: ^Input_Handle) {
+_input_init :: proc(h: ^Input_State) {
 	entry := gx_entry_new()
 	gx_entry_set_text(entry, strings.clone_to_cstring(h.input.text, context.temp_allocator))
 	if h.input.placeholder != "" {
@@ -28,25 +28,25 @@ _input_init :: proc(h: ^Input_Handle) {
 }
 
 @(private)
-_input_text :: proc(h: ^Input_Handle, allocator := context.allocator) -> string {
+_input_text :: proc(h: ^Input_State, allocator := context.allocator) -> string {
 	return strings.clone_from_cstring(gx_entry_get_text((^GtkWidget)(h.field)), allocator)
 }
 
 @(private)
-_input_set_text :: proc(h: ^Input_Handle, text: string) {
+_input_set_text :: proc(h: ^Input_State, text: string) {
 	gx_entry_set_text((^GtkWidget)(h.field), strings.clone_to_cstring(text, context.temp_allocator))
 }
 
 @(private)
 on_input_changed :: proc "c" (_: ^GtkWidget, user: gpointer) {
-	h := (^Input_Handle)(user)
+	h := (^Input_State)(user)
 	context = h.ctx
 	input_notify(h, h.input.on_change)
 }
 
 @(private)
 on_input_activate :: proc "c" (_: ^GtkWidget, user: gpointer) {
-	h := (^Input_Handle)(user)
+	h := (^Input_State)(user)
 	context = h.ctx
 	input_notify(h, h.input.on_submit)
 }
@@ -69,7 +69,7 @@ input_keyboard :: proc(entry: ^GtkWidget, i: Input) {
 
 // A GtkEntry selects all on grab_focus; without select_all the caret goes to the end instead.
 @(private)
-_input_focus :: proc(h: ^Input_Handle, select_all: bool) {
+_input_focus :: proc(h: ^Input_State, select_all: bool) {
 	entry := (^GtkWidget)(h.field)
 	if select_all {
 		gtk_widget_grab_focus(entry)

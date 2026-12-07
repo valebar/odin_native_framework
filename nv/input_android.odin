@@ -34,7 +34,7 @@ android_input_type :: proc "contextless" (i: Input) -> int {
 }
 
 @(private)
-_input_init :: proc(h: ^Input_Handle) {
+_input_init :: proc(h: ^Input_State) {
 	env := g_android.env
 
 	et := edit_text_new(env, g_android.activity)
@@ -61,7 +61,7 @@ _input_init :: proc(h: ^Input_Handle) {
 }
 
 @(private)
-_input_text :: proc(h: ^Input_Handle, allocator := context.allocator) -> string {
+_input_text :: proc(h: ^Input_State, allocator := context.allocator) -> string {
 	env := g_android.env
 	editable := edit_text_get_text(env, jobject(h.field))
 	s := object_to_string(env, editable)
@@ -72,13 +72,13 @@ _input_text :: proc(h: ^Input_Handle, allocator := context.allocator) -> string 
 }
 
 @(private)
-_input_set_text :: proc(h: ^Input_Handle, text: string) {
+_input_set_text :: proc(h: ^Input_State, text: string) {
 	text_view_set_text(g_android.env, jobject(h.field), text)
 }
 
 @(export, link_name="Java_nv_NvInputListener_nativeOnChange")
 jni_input_on_change :: proc "c" (env: JNI_Env, _: jclass, handle: jlong) {
-	h := (^Input_Handle)(uintptr(handle))
+	h := (^Input_State)(uintptr(handle))
 	context = h.ctx
 	g_android.env = env
 	input_notify(h, h.input.on_change)
@@ -86,7 +86,7 @@ jni_input_on_change :: proc "c" (env: JNI_Env, _: jclass, handle: jlong) {
 
 @(export, link_name="Java_nv_NvInputListener_nativeOnSubmit")
 jni_input_on_submit :: proc "c" (env: JNI_Env, _: jclass, handle: jlong) {
-	h := (^Input_Handle)(uintptr(handle))
+	h := (^Input_State)(uintptr(handle))
 	context = h.ctx
 	g_android.env = env
 	input_notify(h, h.input.on_submit)
@@ -95,6 +95,6 @@ jni_input_on_submit :: proc "c" (env: JNI_Env, _: jclass, handle: jlong) {
 // NvInputListener.focus: requestFocus, the selection and showSoftInput, posted so that a field
 // added just now (a dialog's) is in the window first.
 @(private)
-_input_focus :: proc(h: ^Input_Handle, select_all: bool) {
+_input_focus :: proc(h: ^Input_State, select_all: bool) {
 	nv_input_listener_focus(g_android.env, jobject(h.field), select_all)
 }

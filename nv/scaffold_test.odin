@@ -11,8 +11,8 @@ Mock_Scaffold :: struct {
 	tab:      int,
 	fab:      bool,
 	drawer:   bool,
-	handle:   ^Scaffold_Handle,
-	page:     ^Page_Handle,
+	handle:   ^Scaffold_State,
+	page:     ^Page_State,
 	switched: [dynamic]int, // on_tab calls
 	actions:  int,          // on_action calls
 }
@@ -21,9 +21,9 @@ mock_scaffold_page :: proc(ms: ^Mock_Scaffold, title := "S") -> Page {
 	return {title = title, build = mock_scaffold_build, user = ms}
 }
 
-mock_scaffold_build :: proc(user: rawptr, page: ^Page_Handle) -> View {
+mock_scaffold_build :: proc(user: rawptr, page: Page_Handle) -> View {
 	ms := (^Mock_Scaffold)(user)
-	ms.page = page
+	ms.page = state(page)
 	s := Scaffold{tab = ms.tab, user = ms, on_tab = proc(user: rawptr, index: int) {
 		append(&(^Mock_Scaffold)(user).switched, index)
 	}}
@@ -36,8 +36,8 @@ mock_scaffold_build :: proc(user: rawptr, page: ^Page_Handle) -> View {
 	}
 	if ms.fab do s.fab = {icon = .Add, on_click = mock_action_clicked}
 	if ms.drawer do s.drawer = view(label_create({text = "drawer"}))
-	ms.handle = scaffold_create(s)
-	return view(ms.handle)
+	ms.handle = state(scaffold_create(s))
+	return ms.handle.root
 }
 
 mock_snack_action :: proc(user: rawptr) {
@@ -66,9 +66,9 @@ test_scaffold_tabs :: proc(t: ^testing.T) {
 	expect_log(t, "hide label B", "show label C")
 	tabbar_notify(h.tabbar, 2) // again: nothing
 	expect_log(t)
-	scaffold_set_tab(h, 0)
+	scaffold_set_tab(handle_of(h), 0)
 	expect_log(t, "hide label C", "show label A", "tabbar_select 0")
-	scaffold_set_tab(h, 3) // out of range
+	scaffold_set_tab(handle_of(h), 3) // out of range
 	expect_log(t)
 	testing.expect(t, len(ms.switched) == 2 && ms.switched[0] == 2 && ms.switched[1] == 0)
 	testing.expect(t, h.tab == 0 && h.tabbar.selected == 0)
@@ -84,14 +84,14 @@ test_snackbar_hides_after_its_time :: proc(t: ^testing.T) {
 	h := ms.handle
 
 	callback_enter()
-	scaffold_show_snackbar(h, {message = "Saved"})
+	scaffold_show_snackbar(handle_of(h), {message = "Saved"})
 	callback_exit()
 	expect_log(t, "label_set_text Saved", "button_set_title ", "hide button", "post_delayed 4000",
 		"show container", "overlay_place fab bottom 72")
 	mock_fire_timers()
 	expect_log(t, "hide container", "overlay_place fab bottom 16")
 	testing.expect(t, !h.snack_shown && h.snack_timer == nil)
-	scaffold_hide_snackbar(h) // already hidden
+	scaffold_hide_snackbar(handle_of(h)) // already hidden
 	expect_log(t)
 }
 
@@ -104,8 +104,8 @@ test_snackbar_replaces_the_shown_one :: proc(t: ^testing.T) {
 	mock_log_clear()
 	h := ms.handle
 
-	scaffold_show_snackbar(h, {message = "One"})
-	scaffold_show_snackbar(h, {message = "Two", action = "Undo", duration_ms = 1000})
+	scaffold_show_snackbar(handle_of(h), {message = "One"})
+	scaffold_show_snackbar(handle_of(h), {message = "Two", action = "Undo", duration_ms = 1000})
 	expect_log(t, "label_set_text One", "button_set_title ", "hide button", "post_delayed 4000", "show container",
 		"label_set_text Two", "button_set_title Undo", "show button Undo", "post_delayed 1000") // no FAB to move
 	testing.expect(t, len(mock.timers) == 2 && mock.timers[0].cancelled && !mock.timers[1].cancelled)
@@ -125,7 +125,7 @@ test_snackbar_action :: proc(t: ^testing.T) {
 	ms := Mock_Scaffold{fab = true}
 	run(mock_scaffold_page(&ms))
 	h := ms.handle
-	scaffold_show_snackbar(h, {message = "Deleted", action = "Undo", on_action = mock_snack_action, user = &ms})
+	scaffold_show_snackbar(handle_of(h), {message = "Deleted", action = "Undo", on_action = mock_snack_action, user = &ms})
 	mock_log_clear()
 
 	button_notify(h.snack_button)
@@ -145,7 +145,7 @@ test_snackbar_timer_outlives_page :: proc(t: ^testing.T) {
 	mock_launch(&root)
 	callback_enter()
 	push(mock_scaffold_page(&ms, "S"))
-	scaffold_show_snackbar(ms.handle, {message = "Hi"})
+	scaffold_show_snackbar(handle_of(ms.handle), {message = "Hi"})
 	callback_exit()
 	views := mock.views
 
@@ -174,10 +174,10 @@ test_drawer :: proc(t: ^testing.T) {
 	expect_log(t, "disable overlay", "show scrim", "show container")
 	overlay_scrim_notify(h.outer) // a tap beside the panel
 	expect_log(t, "hide container", "hide scrim", "enable overlay")
-	scaffold_close_drawer(h) // already closed
+	scaffold_close_drawer(handle_of(h)) // already closed
 	expect_log(t)
 
-	scaffold_open_drawer(h)
+	scaffold_open_drawer(handle_of(h))
 	mock_log_clear()
 	nav_back_notify() // the back button closes the drawer; the root page would not pop anyway
 	expect_log(t, "hide container", "hide scrim", "enable overlay")
@@ -192,15 +192,15 @@ test_drawer_hidden :: proc(t: ^testing.T) {
 	ms := Mock_Scaffold{drawer = true}
 	run(mock_scaffold_page(&ms))
 	h := ms.handle
-	scaffold_open_drawer(h)
+	scaffold_open_drawer(handle_of(h))
 	mock_log_clear()
-	scaffold_set_drawer_hidden(h, true)
+	scaffold_set_drawer_hidden(handle_of(h), true)
 	expect_log(t, "hide container", "hide scrim", "enable overlay", fmt.tprintf("nav_menu_changed %s false", ms.page.page.title))
 	testing.expect(t, !nav_shows_menu(ms.page))
 	nav_menu_notify()
-	scaffold_set_drawer_hidden(h, true) // unchanged
+	scaffold_set_drawer_hidden(handle_of(h), true) // unchanged
 	expect_log(t)
-	scaffold_set_drawer_hidden(h, false)
+	scaffold_set_drawer_hidden(handle_of(h), false)
 	expect_log(t, fmt.tprintf("nav_menu_changed %s true", ms.page.page.title))
 }
 
@@ -226,7 +226,7 @@ test_drawer_follows_theme :: proc(t: ^testing.T) {
 	ms := Mock_Scaffold{drawer = true}
 	run(mock_scaffold_page(&ms))
 	testing.expect(t, g_scaffolds == ms.handle)
-	scaffold_open_drawer(ms.handle)
+	scaffold_open_drawer(handle_of(ms.handle))
 	mock_log_clear()
 	mock.system_dark = true
 	theme_notify()
@@ -245,7 +245,7 @@ test_drawer_back_on_pushed_page :: proc(t: ^testing.T) {
 	push(mock_scaffold_page(&ms, "S"))
 	callback_exit()
 	testing.expect(t, !nav_shows_menu(ms.page) && !nav_shows_menu(g_nav[0]))
-	scaffold_open_drawer(ms.handle)
+	scaffold_open_drawer(handle_of(ms.handle))
 	mock_log_clear()
 
 	nav_back_notify()
@@ -287,28 +287,28 @@ test_fab_click :: proc(t: ^testing.T) {
 test_stack_create :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
-	Stack_Page :: struct { stack: ^Stack_Handle }
+	Stack_Page :: struct { stack: ^Stack_State }
 	sp: Stack_Page
-	run({title = "S", user = &sp, build = proc(user: rawptr, _: ^Page_Handle) -> View {
+	run({title = "S", user = &sp, build = proc(user: rawptr, _: Page_Handle) -> View {
 		back := view(label_create({text = "back"}))
 		badge := view(label_create({text = "badge"}))
-		(^Stack_Page)(user).stack = stack_create({
+		(^Stack_Page)(user).stack = state(stack_create({
 			{view = back, h = .Fill, v = .Fill},
 			{view = badge, h = .End, v = .Start, margin = {0, 8, 8, 0}, width = 40},
-		})
-		return view((^Stack_Page)(user).stack)
+		}))
+		return (^Stack_Page)(user).stack.root
 	}})
 	expect_log(t, "theme_apply_mode System", "label_init back", "label_init badge", "container_init", "overlay_init container",
 		"overlay_add label back Fill Fill sizes", "overlay_add label badge End Start sizes", "nav_push S")
-	testing.expect(t, mock_view_of(view(sp.stack)).kind == "overlay" && mock.views == 4) // two labels, the base, the overlay
+	testing.expect(t, mock_view_of(sp.stack.root).kind == "overlay" && mock.views == 4) // two labels, the base, the overlay
 
 	// stack_place moves a child through the overlay, as the FAB moves; a centered axis drops its margins.
 	badge := sp.stack.children[1]
-	stack_place(sp.stack, badge, {h = .Center, v = .End, margin = {5, 0, 5, 24}, width = 60})
+	stack_place(handle_of(sp.stack), badge, {h = .Center, v = .End, margin = {5, 0, 5, 24}, width = 60})
 	expect_log(t, "overlay_place label badge bottom 24")
 	o := sp.stack.overlay
 	place := stack_overlay_place({h = .Center, v = .End, margin = {5, 0, 5, 24}, width = 60})
-	testing.expect(t, place.margin == {0, 0, 0, 24} && place.width == 60 && place.sizes && o.root == view(sp.stack))
+	testing.expect(t, place.margin == {0, 0, 0, 24} && place.width == 60 && place.sizes && o.root == sp.stack.root)
 }
 
 // Each "\n" in the message makes the SnackBar 20 taller and the FAB moves with it; a one-line
@@ -322,16 +322,16 @@ test_snackbar_lines :: proc(t: ^testing.T) {
 	mock_log_clear()
 	h := ms.handle
 
-	scaffold_show_snackbar(h, {message = "Error setting the property\nOut of range"})
+	scaffold_show_snackbar(handle_of(h), {message = "Error setting the property\nOut of range"})
 	expect_log(t, "label_set_text Error setting the property\nOut of range", "button_set_title ", "hide button",
 		"container_set_size 0 68", "overlay_place container bottom 8", "post_delayed 4000", "show container", "overlay_place fab bottom 92")
-	scaffold_show_snackbar(h, {message = "Saved"}) // replaces it: one line again, the FAB follows
+	scaffold_show_snackbar(handle_of(h), {message = "Saved"}) // replaces it: one line again, the FAB follows
 	expect_log(t, "label_set_text Saved", "button_set_title ", "hide button",
 		"container_set_size 0 48", "overlay_place container bottom 8", "post_delayed 4000", "overlay_place fab bottom 72")
-	scaffold_show_snackbar(h, {message = "Again"})
+	scaffold_show_snackbar(handle_of(h), {message = "Again"})
 	expect_log(t, "label_set_text Again", "button_set_title ", "hide button", "post_delayed 4000")
-	scaffold_hide_snackbar(h)
-	scaffold_show_snackbar(h, {message = "A\nB\nC"}) // hidden: sized before it shows
+	scaffold_hide_snackbar(handle_of(h))
+	scaffold_show_snackbar(handle_of(h), {message = "A\nB\nC"}) // hidden: sized before it shows
 	expect_log(t, "hide container", "overlay_place fab bottom 16", "label_set_text A\nB\nC", "button_set_title ", "hide button",
 		"container_set_size 0 88", "overlay_place container bottom 8", "post_delayed 4000", "show container", "overlay_place fab bottom 112")
 }
@@ -345,9 +345,9 @@ test_snackbar_color :: proc(t: ^testing.T) {
 	run(mock_scaffold_page(&ms))
 	mock_log_clear()
 	h := ms.handle
-	scaffold_show_snackbar(h, {message = "Red", color = {1, 0, 0, 1}})
-	scaffold_show_snackbar(h, {message = "Again", color = {1, 0, 0, 1}})
-	scaffold_show_snackbar(h, {message = "Grey"})
+	scaffold_show_snackbar(handle_of(h), {message = "Red", color = {1, 0, 0, 1}})
+	scaffold_show_snackbar(handle_of(h), {message = "Again", color = {1, 0, 0, 1}})
+	scaffold_show_snackbar(handle_of(h), {message = "Grey"})
 	expect_log(t, "label_set_text Red", "button_set_title ", "container_set_color [1, 0, 0, 1]", "hide button", "post_delayed 4000", "show container",
 		"label_set_text Again", "button_set_title ", "hide button", "post_delayed 4000",
 		"label_set_text Grey", "button_set_title ", "container_set_color [0.2, 0.2, 0.2, 1]", "hide button", "post_delayed 4000")

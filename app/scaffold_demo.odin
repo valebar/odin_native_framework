@@ -9,9 +9,9 @@ import "core:fmt"
 import nv "../nv"
 
 Scaffold_Demo :: struct {
-	scaffold: ^nv.Scaffold_Handle,
+	scaffold: nv.Scaffold_Handle,
 	count:    int,
-	counter:  ^nv.Label_Handle,
+	counter:  nv.Label_Handle,
 	picks:    [3]Drawer_Pick, // what each drawer button selects
 }
 
@@ -26,7 +26,7 @@ push_scaffold_demo :: proc() {
 	}})
 }
 
-scaffold_demo_build :: proc(user: rawptr, page: ^nv.Page_Handle) -> nv.View {
+scaffold_demo_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	d := (^Scaffold_Demo)(user)
 	d.counter = nv.label_create({text = "Tapped 0 times", heading = true})
 	open := nv.button_create({title = "Open drawer", user = d, on_click = proc(user: rawptr) {

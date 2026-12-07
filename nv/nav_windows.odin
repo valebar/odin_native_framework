@@ -202,7 +202,7 @@ nav_draw_button :: proc(dis: ^DRAWITEMSTRUCT) {
 // input and button containers inside keep the parent their controls cached. It gets
 // WS_CLIPSIBLINGS so that its repaints stay under the dialog windows over it.
 @(private)
-_nav_push :: proc(e: ^Page_Handle) {
+_nav_push :: proc(e: ^Page_State) {
 	root := win.HWND(e.root)
 	win.SetWindowLongPtrW(root, win.GWL_STYLE, win.GetWindowLongPtrW(root, win.GWL_STYLE) | win.LONG_PTR(win.WS_CLIPSIBLINGS))
 	win.SetParent(root, g_windows.root)
@@ -212,7 +212,7 @@ _nav_push :: proc(e: ^Page_Handle) {
 }
 
 @(private)
-_nav_pop :: proc(top, below: ^Page_Handle) -> bool {
+_nav_pop :: proc(top, below: ^Page_State) -> bool {
 	win.ShowWindow(win.HWND(top.root), win.SW_HIDE)
 	win.ShowWindow(win.HWND(below.root), win.SW_SHOW)
 	dialog_apply_modal() // `below` may have been left disabled by a modal dialog closed while it was under `top`
@@ -223,35 +223,35 @@ _nav_pop :: proc(top, below: ^Page_Handle) -> bool {
 }
 
 @(private)
-_nav_release :: proc(e: ^Page_Handle) {
+_nav_release :: proc(e: ^Page_State) {
 	// The scope goes after the tree: DestroyWindow's WM_NCDESTROYs still read the widget handles.
 	win.PostMessageW(g_windows.root, WM_NV_DESTROY, win.WPARAM(uintptr(e.scope)), win.LPARAM(uintptr(e.root)))
 }
 
 // The bar shows the top page only; a lower page's changes are picked up when it is shown again.
 @(private)
-_nav_title_changed :: proc(e: ^Page_Handle) {
+_nav_title_changed :: proc(e: ^Page_State) {
 	if e != g_nav[len(g_nav) - 1] do return
 	nav_set_title(e)
 	nav_layout(g_windows.root) // the label is as wide as its text
 }
 
 @(private)
-_nav_actions_changed :: proc(e: ^Page_Handle) {
+_nav_actions_changed :: proc(e: ^Page_State) {
 	if e != g_nav[len(g_nav) - 1] do return
 	nav_rebuild_actions(e)
 	nav_layout(g_windows.root)
 }
 
 @(private)
-_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+_nav_bar_hidden_changed :: proc(e: ^Page_State) {
 	if e != g_nav[len(g_nav) - 1] do return
 	nav_update_chrome(e)
 	nav_layout(g_windows.root)
 }
 
 @(private)
-_nav_menu_changed :: proc(e: ^Page_Handle) {
+_nav_menu_changed :: proc(e: ^Page_State) {
 	if e != g_nav[len(g_nav) - 1] do return
 	win.ShowWindow(g_windows.nav_menu, nav_shows_menu(e) && !e.bar_hidden ? win.SW_SHOW : win.SW_HIDE)
 	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE)
@@ -259,7 +259,7 @@ _nav_menu_changed :: proc(e: ^Page_Handle) {
 }
 
 @(private)
-_nav_leading_changed :: proc(e: ^Page_Handle) {
+_nav_leading_changed :: proc(e: ^Page_State) {
 	if e != g_nav[len(g_nav) - 1] do return
 	nav_set_leading(e)
 	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE)
@@ -269,7 +269,7 @@ _nav_leading_changed :: proc(e: ^Page_Handle) {
 // The leading view moves into the bar while its page is on top; otherwise it is parked, hidden,
 // under its page's root, so it is destroyed with the page.
 @(private)
-nav_set_leading :: proc(e: ^Page_Handle) {
+nav_set_leading :: proc(e: ^Page_State) {
 	v := win.HWND(e.bar_leading)
 	if v == g_windows.nav_leading do return
 	if old := g_windows.nav_leading; old != nil {
@@ -284,7 +284,7 @@ nav_set_leading :: proc(e: ^Page_Handle) {
 }
 
 @(private)
-_nav_trailing_changed :: proc(e: ^Page_Handle) {
+_nav_trailing_changed :: proc(e: ^Page_State) {
 	if e != g_nav[len(g_nav) - 1] do return
 	nav_set_trailing(e)
 	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE)
@@ -293,7 +293,7 @@ _nav_trailing_changed :: proc(e: ^Page_Handle) {
 
 // The trailing view, by nav_set_leading's rules.
 @(private)
-nav_set_trailing :: proc(e: ^Page_Handle) {
+nav_set_trailing :: proc(e: ^Page_State) {
 	v := win.HWND(e.bar_trailing)
 	if v == g_windows.nav_trailing do return
 	if old := g_windows.nav_trailing; old != nil {
@@ -308,7 +308,7 @@ nav_set_trailing :: proc(e: ^Page_Handle) {
 }
 
 @(private)
-nav_update_chrome :: proc(e: ^Page_Handle) {
+nav_update_chrome :: proc(e: ^Page_State) {
 	hide := e.bar_hidden
 	if hide && nav_bar_focused() do win.SetFocus(g_windows.parking)
 	nav_set_title(e)
@@ -325,7 +325,7 @@ nav_update_chrome :: proc(e: ^Page_Handle) {
 
 // The window caption (unless set_window_title fixed it) and the bar title.
 @(private)
-nav_set_title :: proc(e: ^Page_Handle) {
+nav_set_title :: proc(e: ^Page_State) {
 	title := wstr(e.page.title)
 	if g_window_title == "" do win.SetWindowTextW(g_windows.parking, title)
 	win.SendMessageW(g_windows.nav_title, win.WM_SETFONT, win.WPARAM(uintptr(nav_title_font())), 0)
@@ -335,7 +335,7 @@ nav_set_title :: proc(e: ^Page_Handle) {
 // The old action buttons are hidden now and destroyed later: one of them may be inside its own
 // BN_CLICKED. The focus leaves them first, or it would die with them.
 @(private)
-nav_rebuild_actions :: proc(e: ^Page_Handle) {
+nav_rebuild_actions :: proc(e: ^Page_State) {
 	if slice.contains(g_windows.nav_actions[:], win.GetFocus()) do win.SetFocus(g_windows.parking)
 	for b in g_windows.nav_actions {
 		win_tip_set(b, "")

@@ -9,9 +9,9 @@ import "core:testing"
 // The fixture's window: a canvas at (10, 20) of 200 × 100 and a button over its right half's
 // bottom, hit tests answered from those rects.
 Auto_Fixture :: struct {
-	canvas:  ^Canvas_Handle,
-	button:  ^Button_Handle,
-	label:   ^Label_Handle,
+	canvas:  ^Canvas_State,
+	button:  ^Button_State,
+	label:   ^Label_State,
 	clicks:  int,
 	events:  [dynamic][3]f64, // kind, x, y
 	barrier: bool,
@@ -19,9 +19,9 @@ Auto_Fixture :: struct {
 
 @(private = "file") g_fix: ^Auto_Fixture
 
-auto_fixture_page :: proc(user: rawptr, _: ^Page_Handle) -> View {
+auto_fixture_page :: proc(user: rawptr, _: Page_Handle) -> View {
 	f := (^Auto_Fixture)(user)
-	f.canvas = canvas_create({
+	f.canvas = state(canvas_create({
 		on_draw = proc(user: rawptr, p: ^Painter, width, height: f64) {
 			f := (^Auto_Fixture)(user)
 			draw_text(p, "plain", 5, 6)
@@ -40,10 +40,10 @@ auto_fixture_page :: proc(user: rawptr, _: ^Page_Handle) -> View {
 			append(&f.events, [3]f64{f64(kind), x, y})
 		},
 		user = f,
-	})
-	f.button = button_create({title = "OK", on_click = proc(user: rawptr) { (^Auto_Fixture)(user).clicks += 1 }, user = f})
-	f.label = label_create({text = "Title"})
-	col := column_create({{view = view(f.label)}, {view = view(f.canvas), flex = 1}, {view = view(f.button)}})
+	}))
+	f.button = state(button_create({title = "OK", on_click = proc(user: rawptr) { (^Auto_Fixture)(user).clicks += 1 }, user = f}))
+	f.label = state(label_create({text = "Title"}))
+	col := column_create({{view = f.label.root}, {view = f.canvas.root, flex = 1}, {view = f.button.root}})
 	view_set_auto(col, "Page")
 	return col
 }
@@ -164,7 +164,7 @@ test_automation_registry :: proc(t: ^testing.T) {
 	f: Auto_Fixture
 	defer auto_test_end(&f)
 	auto_test_begin(&f)
-	run({title = "Root", build = proc(_: rawptr, _: ^Page_Handle) -> View { return view(label_create({text = "R"})) }})
+	run({title = "Root", build = proc(_: rawptr, _: Page_Handle) -> View { return view(label_create({text = "R"})) }})
 	push({title = "A", build = auto_fixture_page, user = &f})
 	canvas_draw_notify(f.canvas, nil, 200, 100)
 	testing.expect_value(t, len(g_auto.widgets), 4) // the root's label too

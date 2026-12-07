@@ -10,7 +10,7 @@ package nv
 @(private) ANDROID_ID_TEXT2                  :: 16908309
 
 @(private)
-_list_init :: proc(h: ^List_Handle) {
+_list_init :: proc(h: ^List_State) {
 	env := g_android.env
 
 	lv := list_view_new(env, g_android.activity)
@@ -26,13 +26,13 @@ _list_init :: proc(h: ^List_Handle) {
 }
 
 @(private)
-_list_reload :: proc(h: ^List_Handle) {
+_list_reload :: proc(h: ^List_State) {
 	base_adapter_notify_data_set_changed(g_android.env, jobject(h.data_source))
 }
 
 @(export, link_name="Java_nv_NvListAdapter_nativeCount")
 jni_list_count :: proc "c" (env: JNI_Env, _: jclass, handle: jlong) -> jint {
-	h := (^List_Handle)(uintptr(handle))
+	h := (^List_State)(uintptr(handle))
 	context = h.ctx
 	g_android.env = env
 	return jint(list_count(h))
@@ -40,7 +40,7 @@ jni_list_count :: proc "c" (env: JNI_Env, _: jclass, handle: jlong) -> jint {
 
 @(export, link_name="Java_nv_NvListAdapter_nativeOnSelect")
 jni_list_on_select :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, position: jint) {
-	h := (^List_Handle)(uintptr(handle))
+	h := (^List_State)(uintptr(handle))
 	context = h.ctx
 	callback_enter()
 	defer callback_exit()
@@ -50,7 +50,7 @@ jni_list_on_select :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, position
 
 @(export, link_name="Java_nv_NvListAdapter_nativeGetView")
 jni_list_get_view :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, position: jint, convert, parent: jobject) -> jobject {
-	h := (^List_Handle)(uintptr(handle))
+	h := (^List_State)(uintptr(handle))
 	context = h.ctx
 	callback_enter()
 	defer callback_exit()

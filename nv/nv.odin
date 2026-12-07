@@ -43,6 +43,13 @@ View :: distinct rawptr
 // A widget's view, to embed in a Row / Column / Stack / Container / Dialog / Scaffold.
 view :: proc{list_view, label_view, input_view, button_view, canvas_view, image_view, progress_view, container_view, layout_view, stack_view, scaffold_view}
 
+// A widget, page or dialog, as the app holds it: an index into a table and the generation it was made
+// in, so a handle kept past its page or dialog is told apart from whatever took its slot. Every proc
+// given a dead or zero handle (`{}`) does nothing; getters return zero values, `view` nil.
+Handle :: struct($T: typeid) {
+	index, gen: u32,
+}
+
 Item :: struct {
 	title:    string,
 	subtitle: string,
@@ -58,7 +65,10 @@ List :: struct {
 	subtitle_style: Text_Style,
 }
 
-List_Handle :: struct {
+List_Handle :: Handle(List_State)
+
+@(private) List_State :: struct {
+	slot: Slot_Id,
 	list:          List,
 	scope:         ^Scope,
 	count:         int, // what list.count said last: a detached list keeps showing that many rows
@@ -109,7 +119,7 @@ Page :: struct {
 	on_covered: proc(user: rawptr, covered: bool), // optional
 }
 
-Build_Proc :: proc(user: rawptr, page: ^Page_Handle) -> View
+Build_Proc :: proc(user: rawptr, page: Page_Handle) -> View
 
 // System icons every platform has (SF Symbols / android.R.drawable / GTK icon names / Segoe MDL2
 // Assets). A platform without a given icon shows the action's title as text instead.
@@ -151,16 +161,19 @@ Action :: struct {
 	ctx:    runtime.Context,
 }
 
-// A page on the stack, from `run` / `push` until its `on_pop` returned. Heap-allocated, so the
-// pointer is stable while the stack grows. The page's widgets live in its `scope`, which outlives
-// the handle: the backend retires it once the popped page's views are gone (`_nav_release`).
-Page_Handle :: struct {
+// A page on the stack, valid from `run` / `push` until its `on_pop` returned. Its widgets live in
+// its `scope`, which outlives the handle: the backend retires it once the popped page's views are
+// gone (`_nav_release`).
+Page_Handle :: Handle(Page_State)
+
+@(private) Page_State :: struct {
+	slot: Slot_Id,
 	page:    Page,                    // page.title is an owned copy; page.actions is not used past push
 	root:    View,                    // owned; nil while `build` runs and once released
 	actions: [dynamic]^Action_Handle, // owned; freed by nav_actions_free
 	native:  rawptr,                  // backend per-page object: the UIViewController on iOS
 	scope:   ^Scope,                  // the page's widgets; handed to the backend by _nav_release
-	scaffold: ^Scaffold_Handle,       // set by scaffold_create during `build`, nil without one
+	scaffold: ^Scaffold_State,       // set by scaffold_create during `build`, nil without one
 	bar_leading: View,                // page_set_bar_leading's view, nil for none
 	bar_trailing: View,               // page_set_bar_trailing's view, nil for none
 	bar_hidden: bool,                 // page_set_bar_hidden
@@ -181,12 +194,12 @@ Page_Handle :: struct {
 // already removed the native page calls nav_system_pop for the bookkeeping. Inside this package
 // `pop` shadows the builtin, hence builtin.pop. Dialogs add _dialog_show, _dialog_close and
 // _dialog_set_hidden (see Dialog).
-@(private) g_nav: [dynamic]^Page_Handle
+@(private) g_nav: [dynamic]^Page_State
 
 // A push from inside a page's `build` (a deep link from the root page, say) waits until that page
 // is shown, so the pages stack in call order.
 @(private) g_nav_building: int
-@(private) g_nav_pending:  [dynamic]^Page_Handle
+@(private) g_nav_pending:  [dynamic]^Page_State
 
 // Makes nv take all of its own memory from `allocator` instead of the heap: what outlives a
 // callback (nv_heap), the blocks of the pages' and dialogs' arenas, downloads, timers. Call it
@@ -214,19 +227,19 @@ run :: proc(p: Page) {
 // title, and a back button (or the platform's back gesture / key) pops it. Called from `build`,
 // the page is pushed once the page being built is shown. The handle stays valid until the page's
 // `on_pop` returned.
-push :: proc(p: Page) -> ^Page_Handle {
+push :: proc(p: Page) -> Page_Handle {
 	assert(len(g_nav) > 0, "nv.push before nv.run")
 	h := nav_page_new(p)
 	tip_hide_all()
 	if g_nav_building > 0 {
 		append(&g_nav_pending, h)
-		return h
+		return handle_of(h)
 	}
 	append(&g_nav, h) // on the stack before the build, so a nested push queues behind it
 	nav_build(h)
 	nav_present(h)
 	nav_flush_pending()
-	return h
+	return handle_of(h)
 }
 
 // Removes the top page and returns to the one below. Does nothing on the root page, or inside a
@@ -246,7 +259,7 @@ pop :: proc() {
 
 // The top page a refused pop is for (nil for none); nav_finish_pop clears it when the page goes
 // otherwise, so a freed handle is never compared.
-@(private) g_nav_pop_waiting: ^Page_Handle
+@(private) g_nav_pop_waiting: ^Page_State
 
 // Called by the backends when a push or pop transition finished: a pop the platform refused
 // meanwhile runs now.
@@ -305,8 +318,17 @@ post_after_start :: proc(user: rawptr) {
 // The context `run` was called with, on the main thread; post_main's callbacks run with it.
 @(private) g_main_ctx: runtime.Context
 
+// The title shown in the page's bar; "" for a dead handle. Valid until the next page_set_title or
+// the pop: clone it to keep it.
+page_title :: proc(handle: Page_Handle) -> string {
+	h, ok := handle_get(handle)
+	return ok ? h.page.title : ""
+}
+
 // Replaces the title shown in the page's bar; `title` is copied.
-page_set_title :: proc(h: ^Page_Handle, title: string) {
+page_set_title :: proc(handle: Page_Handle, title: string) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	old := h.page.title
 	h.page.title = strings.clone(title)
 	delete(old)
@@ -326,7 +348,9 @@ set_window_title :: proc(title: string) {
 
 // Replaces the page's actions. Frees the old ones, including the one whose `on_click` may be
 // making this call. The same actions again change nothing: a rebuilt bar loses a click in progress.
-page_set_actions :: proc(h: ^Page_Handle, actions: []Action) {
+page_set_actions :: proc(handle: Page_Handle, actions: []Action) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if nav_actions_same(h, actions) do return
 	nav_actions_assign(h, actions)
 	if h.root != nil do g_backend.nav_actions_changed(h)
@@ -338,7 +362,9 @@ page_set_actions :: proc(h: ^Page_Handle, actions: []Action) {
 // can switch between views it built once and nil. It keeps its natural size, centred vertically; a
 // bar lower than that gives it the bar's height (macOS's title bar: about 24 points). The title stays
 // centred over the whole bar and moves aside only as far as the leading view and the actions need.
-page_set_bar_leading :: proc(h: ^Page_Handle, view: View) {
+page_set_bar_leading :: proc(handle: Page_Handle, view: View) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	h.bar_leading = view
 	if h.root != nil do g_backend.nav_leading_changed(h) // nil while `build` runs: the _nav_push that follows shows it
 }
@@ -347,7 +373,9 @@ page_set_bar_leading :: proc(h: ^Page_Handle, view: View) {
 // actions hold besides icon buttons (status markers, say). The same rules as page_set_bar_leading:
 // settable any time, the bar shows the top page's, built in this page's scope and embedded nowhere
 // else, its natural size, centred vertically, at most the bar's height.
-page_set_bar_trailing :: proc(h: ^Page_Handle, view: View) {
+page_set_bar_trailing :: proc(handle: Page_Handle, view: View) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	h.bar_trailing = view
 	if h.root != nil do g_backend.nav_trailing_changed(h)
 }
@@ -357,7 +385,9 @@ page_set_bar_trailing :: proc(h: ^Page_Handle, view: View) {
 // any time; the bar shows the top page's state. macOS keeps the window's title bar (its title and
 // nv's accessories go), GTK the header bar while it is the window's titlebar (emptied: the window's
 // buttons stay); in fullscreen or a kiosk, where it sits atop the content, it goes.
-page_set_bar_hidden :: proc(h: ^Page_Handle, hidden: bool) {
+page_set_bar_hidden :: proc(handle: Page_Handle, hidden: bool) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if h.bar_hidden == hidden do return
 	h.bar_hidden = hidden
 	if h.root != nil do g_backend.nav_bar_hidden_changed(h)
@@ -386,9 +416,10 @@ back_handled :: proc() -> bool {
 }
 
 @(private)
-nav_page_new :: proc(p: Page) -> ^Page_Handle {
-	h := new(Page_Handle)
+nav_page_new :: proc(p: Page) -> ^Page_State {
+	h := new(Page_State)
 	h.page = p
+	h.slot = handle_make(h)
 	h.scope = scope_new()
 	h.page.title = strings.clone(p.title)
 	h.page.actions = nil // the app's slice; not kept
@@ -397,11 +428,11 @@ nav_page_new :: proc(p: Page) -> ^Page_Handle {
 }
 
 @(private)
-nav_build :: proc(h: ^Page_Handle) {
+nav_build :: proc(h: ^Page_State) {
 	callback_enter()
 	defer callback_exit()
 	g_nav_building += 1
-	h.root = h.page.build(h.page.user, h)
+	h.root = h.page.build(h.page.user, handle_of(h))
 	g_nav_building -= 1
 }
 
@@ -416,7 +447,7 @@ nav_show_root :: proc() {
 // Shows a built page that is already the top of g_nav: the dialogs of the page below hide under
 // it, and the dialogs its own `build` showed appear over it.
 @(private)
-nav_present :: proc(h: ^Page_Handle) {
+nav_present :: proc(h: ^Page_State) {
 	below := len(g_nav) > 1 ? g_nav[len(g_nav) - 2] : nil
 	if below != nil do dialog_set_page_hidden(below, true)
 	g_backend.nav_push(h)
@@ -427,7 +458,7 @@ nav_present :: proc(h: ^Page_Handle) {
 // Tells a page it went under another page or came back on top; `covered` tracks it, so a page
 // hears each change once.
 @(private)
-nav_covered_notify :: proc(e: ^Page_Handle, covered: bool) {
+nav_covered_notify :: proc(e: ^Page_State, covered: bool) {
 	e.covered = covered
 	if e.page.on_covered == nil do return
 	callback_enter()
@@ -460,7 +491,7 @@ nav_system_pop :: proc() {
 // The same for a page the platform names: iOS pops by controller, and a push queued behind the
 // pop may already sit above it in g_nav.
 @(private)
-nav_system_pop_page :: proc(e: ^Page_Handle) {
+nav_system_pop_page :: proc(e: ^Page_State) {
 	for p, i in g_nav[1:] do if p == e {
 		ordered_remove(&g_nav, i + 1)
 		nav_finish_pop(e)
@@ -471,7 +502,7 @@ nav_system_pop_page :: proc(e: ^Page_Handle) {
 // The page's dialogs close first (their on_close still sees a live page), and the dialogs of the
 // page below come back.
 @(private)
-nav_finish_pop :: proc(top: ^Page_Handle) {
+nav_finish_pop :: proc(top: ^Page_State) {
 	tip_hide_all()
 	dialog_close_page(top)
 	file_detach_page(top)
@@ -487,6 +518,7 @@ nav_finish_pop :: proc(top: ^Page_Handle) {
 	}
 	nav_actions_free(top)
 	delete(top.page.title)
+	slot_release(top.slot.index)
 	free(top)
 	now := g_nav[len(g_nav) - 1]
 	dialog_set_page_hidden(now, false)
@@ -496,12 +528,12 @@ nav_finish_pop :: proc(top: ^Page_Handle) {
 // The page's scaffold dies with its scope, which may outlive the page's views (and the handle):
 // called wherever a page gives up its scope, so nothing reads the scaffold through the page later.
 @(private)
-nav_detach_scaffold :: proc "contextless" (e: ^Page_Handle) {
+nav_detach_scaffold :: proc "contextless" (e: ^Page_State) {
 	e.scaffold = nil
 }
 
 @(private)
-nav_actions_assign :: proc(h: ^Page_Handle, actions: []Action) {
+nav_actions_assign :: proc(h: ^Page_State, actions: []Action) {
 	nav_actions_free(h)
 	for a in actions {
 		ah := new(Action_Handle)
@@ -513,7 +545,7 @@ nav_actions_assign :: proc(h: ^Page_Handle, actions: []Action) {
 }
 
 @(private)
-nav_actions_same :: proc(h: ^Page_Handle, actions: []Action) -> bool {
+nav_actions_same :: proc(h: ^Page_State, actions: []Action) -> bool {
 	if len(h.actions) != len(actions) do return false
 	for a, i in actions {
 		b := h.actions[i].action
@@ -523,7 +555,7 @@ nav_actions_same :: proc(h: ^Page_Handle, actions: []Action) -> bool {
 }
 
 @(private)
-nav_actions_free :: proc(h: ^Page_Handle) {
+nav_actions_free :: proc(h: ^Page_State) {
 	for ah in h.actions {
 		delete(ah.action.title)
 		free(ah)
@@ -541,7 +573,7 @@ nav_back_notify :: proc() {
 	if dialog_top_modal() != nil do return
 	callback_enter()
 	defer callback_exit()
-	if s := scaffold_top_drawer(); s != nil do scaffold_close_drawer(s)
+	if s := scaffold_top_drawer(); s != nil do scaffold_close_drawer(handle_of(s))
 	else if !back_handled() do pop()
 }
 
@@ -560,38 +592,50 @@ action_notify :: proc(h: ^Action_Handle) {
 // What the backends ask of a list's owner, always through these: a detached list (see Scope)
 // keeps its last count, shows empty rows and reports no selection.
 @(private)
-list_count :: proc(h: ^List_Handle) -> int {
+list_count :: proc(h: ^List_State) -> int {
 	if scope_live(h.scope) do h.count = h.list.count(h.list.user)
 	return h.count
 }
 
 @(private)
-list_item :: proc(h: ^List_Handle, row: int) -> Item {
+list_item :: proc(h: ^List_State, row: int) -> Item {
 	if !scope_live(h.scope) do return {}
 	return h.list.item(h.list.user, row)
 }
 
 @(private)
-list_select :: proc(h: ^List_Handle, row: int) {
+list_select :: proc(h: ^List_State, row: int) {
 	if h.list.on_select != nil && scope_live(h.scope) do h.list.on_select(h.list.user, row)
 }
 
-list_create :: proc(l: List) -> ^List_Handle {
-	h := scope_new_in(List_Handle)
+list_create :: proc(l: List) -> List_Handle {
+	h := handle_new(List_State)
 	h.list = l
 	if h.list.item_height <= 0 do h.list.item_height = 44
 	h.ctx = context
 	g_backend.list_init(h)
-	return h
+	return handle_of(h)
 }
 
 @(private)
-list_view :: proc(h: ^List_Handle) -> View {
+list_view :: proc(handle: List_Handle) -> View {
+	h, ok := handle_get(handle, "view")
+	if !ok do return nil
 	return h.root
 }
 
-list_reload :: proc(h: ^List_Handle) {
+list_reload :: proc(handle: List_Handle) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	g_backend.list_reload(h)
+}
+
+// Debug: the row views the list made so far, which shows they are reused (0 on Windows, whose
+// virtual ListView has none, and on GTK 3).
+list_cells_created :: proc(handle: List_Handle) -> int {
+	h, ok := handle_get(handle)
+	if !ok do return 0
+	return h.cells_created
 }
 
 // Main axis of a Row / Column. The values match GtkOrientation, NSUserInterfaceLayoutOrientation,
@@ -647,8 +691,8 @@ Stack_Child :: struct {
 // answers HTTRANSPARENT, let the pointer through). The
 // stack's natural size is the largest child's, margins included; a Row / Column stretches it like
 // any child. Children are fixed at creation, like Row / Column; `stack_place` moves or resizes one.
-stack_create :: proc(children: []Stack_Child) -> ^Stack_Handle {
-	h := scope_new_in(Stack_Handle)
+stack_create :: proc(children: []Stack_Child) -> Stack_Handle {
+	h := handle_new(Stack_State)
 	h.overlay = overlay_new(view(container_create({}))) // the base sizes nothing
 	h.children = make([]View, len(children), scope_allocator(scope_current()))
 	for c, i in children {
@@ -657,23 +701,30 @@ stack_create :: proc(children: []Stack_Child) -> ^Stack_Handle {
 		g_backend.overlay_add(h.overlay, c.view, stack_overlay_place(c))
 	}
 	h.root = h.overlay.root
-	return h
+	return handle_of(h)
 }
 
-Stack_Handle :: struct {
+Stack_Handle :: Handle(Stack_State)
+
+@(private) Stack_State :: struct {
+	slot: Slot_Id,
 	root:     View,   // embedded by the app
 	children: []View, // in order (the scope's arena)
 	overlay:  ^Overlay_Handle,
 }
 
 @(private)
-stack_view :: proc(h: ^Stack_Handle) -> View {
+stack_view :: proc(handle: Stack_Handle) -> View {
+	h, ok := handle_get(handle, "view")
+	if !ok do return nil
 	return h.root
 }
 
 // Gives `child`, one of the stack's children, a new place and size (`place.view` is ignored); its
 // paint order stays.
-stack_place :: proc(h: ^Stack_Handle, child: View, place: Stack_Child) {
+stack_place :: proc(handle: Stack_Handle, child: View, place: Stack_Child) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	_, found := slice.linear_search(h.children, child)
 	assert(found, "nv.stack_place: a child of this stack")
 	g_backend.overlay_place(h.overlay, child, stack_overlay_place(place))
@@ -691,6 +742,7 @@ stack_overlay_place :: proc "contextless" (c: Stack_Child) -> Overlay_Place {
 // takes no space, so a layout can swap between alternatives built once: Row / Column children are
 // fixed at creation. Views start shown.
 view_set_hidden :: proc(v: View, hidden: bool) {
+	if v == nil do return
 	if hidden do tip_hover_reset() // it may have been over the view
 	g_backend.view_set_hidden(v, hidden)
 }
@@ -725,34 +777,43 @@ Container :: struct {
 	height:       f64,
 }
 
-Container_Handle :: struct {
+Container_Handle :: Handle(Container_State)
+
+@(private) Container_State :: struct {
+	slot: Slot_Id,
 	container: Container,
 	ctx:       runtime.Context,
 	root:      View,   // the outer view, which includes the margin; embedded by the app
 	box:       rawptr, // backend: NSBox* / UIView* / GradientDrawable global ref / ^Linux_Container / HBRUSH
 }
 
-container_create :: proc(c: Container) -> ^Container_Handle {
-	h := scope_new_in(Container_Handle)
+container_create :: proc(c: Container) -> Container_Handle {
+	h := handle_new(Container_State)
 	h.container = c
 	h.ctx = context
 	g_backend.container_init(h)
-	return h
+	return handle_of(h)
 }
 
 @(private)
-container_view :: proc(h: ^Container_Handle) -> View {
+container_view :: proc(handle: Container_Handle) -> View {
+	h, ok := handle_get(handle, "view")
+	if !ok do return nil
 	return h.root
 }
 
 // Replaces the background color (alpha 0 removes it).
-container_set_color :: proc(h: ^Container_Handle, color: Color) {
+container_set_color :: proc(handle: Container_Handle, color: Color) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	h.container.color = color
 	g_backend.container_set_color(h)
 }
 
 // Replaces `width` / `height` (0 = from the child), as Container's.
-container_set_size :: proc(h: ^Container_Handle, width, height: f64) {
+container_set_size :: proc(handle: Container_Handle, width, height: f64) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if h.container.width == width && h.container.height == height do return
 	h.container.width, h.container.height = width, height
 	g_backend.container_set_size(h)
@@ -769,7 +830,10 @@ Layout :: struct {
 	user:      rawptr,
 }
 
-Layout_Handle :: struct {
+Layout_Handle :: Handle(Layout_State)
+
+@(private) Layout_State :: struct {
+	slot: Slot_Id,
 	layout:    Layout,
 	scope:     ^Scope,
 	ctx:       runtime.Context,
@@ -780,22 +844,26 @@ Layout_Handle :: struct {
 	again:     bool,   // a new size arrived during on_layout (Windows re-enters synchronously)
 }
 
-layout_create :: proc(l: Layout) -> ^Layout_Handle {
+layout_create :: proc(l: Layout) -> Layout_Handle {
 	assert(l.child != nil, "nv.layout_create: the child is a view")
-	h := scope_new_in(Layout_Handle)
+	h := handle_new(Layout_State)
 	h.layout = l
 	h.ctx = context
 	g_backend.layout_init(h)
-	return h
+	return handle_of(h)
 }
 
 @(private)
-layout_view :: proc(h: ^Layout_Handle) -> View {
+layout_view :: proc(handle: Layout_Handle) -> View {
+	h, ok := handle_get(handle, "view")
+	if !ok do return nil
 	return h.root
 }
 
 // The size last reported to on_layout (0, 0 before the first).
-layout_size :: proc(h: ^Layout_Handle) -> (width, height: f64) {
+layout_size :: proc(handle: Layout_Handle) -> (width, height: f64) {
+	h, ok := handle_get(handle)
+	if !ok do return 0, 0
 	return h.size.x, h.size.y
 }
 
@@ -804,7 +872,7 @@ layout_size :: proc(h: ^Layout_Handle) -> (width, height: f64) {
 
 // Called by the backends with the view's size, whenever it may have changed.
 @(private)
-layout_notify :: proc(h: ^Layout_Handle, width, height: f64) {
+layout_notify :: proc(h: ^Layout_State, width, height: f64) {
 	if width <= 0 || height <= 0 do return
 	s := [2]f64{width, height}
 	if s == h.size || h.layout.on_layout == nil || !scope_live(h.scope) do return
@@ -826,7 +894,7 @@ layout_notify :: proc(h: ^Layout_Handle, width, height: f64) {
 
 // The child's distance from the container's outer edge, per side.
 @(private)
-container_frame :: proc "contextless" (h: ^Container_Handle) -> Insets {
+container_frame :: proc "contextless" (h: ^Container_State) -> Insets {
 	c := &h.container
 	b := c.border_width
 	return {c.margin.left + b + c.padding.left, c.margin.top + b + c.padding.top,
@@ -842,13 +910,16 @@ Label :: struct {
 	style:   Text_Style,
 }
 
-Label_Handle :: struct {
+Label_Handle :: Handle(Label_State)
+
+@(private) Label_State :: struct {
+	slot: Slot_Id,
 	label: Label, // label.text is an owned copy, kept current by label_set_text
 	root:  View,  // the NSTextField* / UILabel* / TextView / GtkLabel* / Static HWND, embedded by the app
 }
 
-label_create :: proc(l: Label) -> ^Label_Handle {
-	h := scope_new_in(Label_Handle)
+label_create :: proc(l: Label) -> Label_Handle {
+	h := handle_new(Label_State)
 	h.label = l
 	h.label.text = strings.clone(l.text, nv_heap())
 	h.label.style = text_style_merge(l.style, l.heading ? g_theme.heading : g_theme.body)
@@ -856,23 +927,27 @@ label_create :: proc(l: Label) -> ^Label_Handle {
 	scope_on_dispose(label_dispose, h)
 	g_backend.label_init(h)
 	auto_register(.Label, h, h.root)
-	return h
+	return handle_of(h)
 }
 
 @(private)
 label_dispose :: proc(data: rawptr) {
-	h := (^Label_Handle)(data)
+	h := (^Label_State)(data)
 	delete(h.label.text, nv_heap())
 	font_free(h.label.style.font)
 }
 
 @(private)
-label_view :: proc(h: ^Label_Handle) -> View {
+label_view :: proc(handle: Label_Handle) -> View {
+	h, ok := handle_get(handle, "view")
+	if !ok do return nil
 	return h.root
 }
 
 // Replaces the text; `text` is copied. The size of a flex-0 label follows on the next layout.
-label_set_text :: proc(h: ^Label_Handle, text: string) {
+label_set_text :: proc(handle: Label_Handle, text: string) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	old := h.label.text
 	h.label.text = strings.clone(text, nv_heap())
 	delete(old, nv_heap())
@@ -897,7 +972,10 @@ Input :: struct {
 // Sentences capitalizes the first letter of each sentence.
 Keyboard :: enum { Text, Sentences, Number, Signed_Number, Decimal }
 
-Input_Handle :: struct {
+Input_Handle :: Handle(Input_State)
+
+@(private) Input_State :: struct {
+	slot: Slot_Id,
 	input:    Input,
 	scope:    ^Scope,
 	ctx:      runtime.Context,
@@ -909,8 +987,8 @@ Input_Handle :: struct {
 	brush:    rawptr, // Windows: the fill's HBRUSH
 }
 
-input_create :: proc(i: Input) -> ^Input_Handle {
-	h := scope_new_in(Input_Handle)
+input_create :: proc(i: Input) -> Input_Handle {
+	h := handle_new(Input_State)
 	h.input = i
 	h.input.style = text_style_merge(i.style, g_theme.body)
 	h.ctx = context
@@ -918,26 +996,32 @@ input_create :: proc(i: Input) -> ^Input_Handle {
 	scope_on_dispose(input_dispose, h)
 	g_backend.input_init(h)
 	auto_register(.Input, h, h.root, View(h.field))
-	return h
+	return handle_of(h)
 }
 
 @(private)
 input_dispose :: proc(data: rawptr) {
-	font_free((^Input_Handle)(data).input.style.font)
+	font_free((^Input_State)(data).input.style.font)
 }
 
 @(private)
-input_view :: proc(h: ^Input_Handle) -> View {
+input_view :: proc(handle: Input_Handle) -> View {
+	h, ok := handle_get(handle, "view")
+	if !ok do return nil
 	return h.root
 }
 
 // Returns a copy of the current text.
-input_text :: proc(h: ^Input_Handle, allocator := context.allocator) -> string {
+input_text :: proc(handle: Input_Handle, allocator := context.allocator) -> string {
+	h, ok := handle_get(handle)
+	if !ok do return ""
 	return g_backend.input_text(h, allocator)
 }
 
 // Replaces the text without calling `on_change`.
-input_set_text :: proc(h: ^Input_Handle, text: string) {
+input_set_text :: proc(handle: Input_Handle, text: string) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	h.silent = true
 	g_backend.input_set_text(h, text)
 	h.silent = false
@@ -945,7 +1029,9 @@ input_set_text :: proc(h: ^Input_Handle, text: string) {
 
 // What a plain input lies on. Windows paints it behind the text, as an edit can't show the canvas
 // under it; the other backends' plain fields are transparent and ignore it. Alpha 0: the parent's.
-input_set_fill :: proc(h: ^Input_Handle, color: Color) {
+input_set_fill :: proc(handle: Input_Handle, color: Color) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if !scope_live(h.scope) || h.fill == color do return
 	h.fill = color
 	when ODIN_OS == .Windows do input_fill_changed(h)
@@ -954,14 +1040,16 @@ input_set_fill :: proc(h: ^Input_Handle, color: Color) {
 // Gives the field the keyboard focus (and shows the soft keyboard on iOS / Android), selecting all
 // of its text with `select_all`. Call it once the field is shown: after `build` returned, or after
 // `dialog_show` for a field in the dialog.
-input_focus :: proc(h: ^Input_Handle, select_all := false) {
+input_focus :: proc(handle: Input_Handle, select_all := false) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if !scope_live(h.scope) do return
 	g_backend.input_focus(h, select_all)
 }
 
 // Called by the backends when the text changed or was submitted; `cb` is on_change or on_submit.
 @(private)
-input_notify :: proc(h: ^Input_Handle, cb: proc(user: rawptr, text: string)) {
+input_notify :: proc(h: ^Input_State, cb: proc(user: rawptr, text: string)) {
 	if h.silent || cb == nil || !scope_live(h.scope) do return
 	callback_enter()
 	defer callback_exit()
@@ -976,7 +1064,10 @@ Button :: struct {
 	style:    Text_Style, // over the theme's body style; the color is ignored on Windows
 }
 
-Button_Handle :: struct {
+Button_Handle :: Handle(Button_State)
+
+@(private) Button_State :: struct {
+	slot: Slot_Id,
 	button:  Button, // button.title is an owned copy, kept current by button_set_title
 	scope:   ^Scope,
 	ctx:     runtime.Context,
@@ -985,8 +1076,8 @@ Button_Handle :: struct {
 	target:  rawptr, // target / listener object, where the platform needs one
 }
 
-button_create :: proc(b: Button) -> ^Button_Handle {
-	h := scope_new_in(Button_Handle)
+button_create :: proc(b: Button) -> Button_Handle {
+	h := handle_new(Button_State)
 	h.button = b
 	h.button.title = strings.clone(b.title, nv_heap())
 	h.button.style = text_style_merge(b.style, g_theme.body)
@@ -995,23 +1086,27 @@ button_create :: proc(b: Button) -> ^Button_Handle {
 	scope_on_dispose(button_dispose, h)
 	g_backend.button_init(h)
 	auto_register(.Button, h, h.root, View(h.control))
-	return h
+	return handle_of(h)
 }
 
 @(private)
 button_dispose :: proc(data: rawptr) {
-	h := (^Button_Handle)(data)
+	h := (^Button_State)(data)
 	delete(h.button.title, nv_heap())
 	font_free(h.button.style.font)
 }
 
 @(private)
-button_view :: proc(h: ^Button_Handle) -> View {
+button_view :: proc(handle: Button_Handle) -> View {
+	h, ok := handle_get(handle, "view")
+	if !ok do return nil
 	return h.root
 }
 
 // Replaces the title; `title` is copied. The size of a flex-0 button follows on the next layout.
-button_set_title :: proc(h: ^Button_Handle, title: string) {
+button_set_title :: proc(handle: Button_Handle, title: string) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	old := h.button.title
 	h.button.title = strings.clone(title, nv_heap())
 	delete(old, nv_heap())
@@ -1020,7 +1115,7 @@ button_set_title :: proc(h: ^Button_Handle, title: string) {
 
 // Called by the backends when the button was clicked.
 @(private)
-button_notify :: proc(h: ^Button_Handle) {
+button_notify :: proc(h: ^Button_State) {
 	if h.button.on_click == nil || !scope_live(h.scope) do return
 	callback_enter()
 	defer callback_exit()
@@ -1095,7 +1190,10 @@ Scroll_Source :: struct {
 // in line mode, Android's mouse).
 SCROLL_LINE :: 40
 
-Canvas_Handle :: struct {
+Canvas_Handle :: Handle(Canvas_State)
+
+@(private) Canvas_State :: struct {
+	slot: Slot_Id,
 	canvas: Canvas,
 	scope:  ^Scope,
 	ctx:    runtime.Context,
@@ -1129,7 +1227,8 @@ Cursor :: enum u8 {
 
 // Drawing target, valid only during `on_draw`.
 Painter :: struct {
-	h:      ^Canvas_Handle,
+	canvas: Canvas_Handle, // the canvas being drawn: canvas_redraw(p.canvas) from on_draw animates it
+	h:      ^Canvas_State,
 	native: rawptr, // CGContextRef / android.graphics.Canvas / cairo_t* / GpGraphics*
 	dc:     rawptr, // Windows: the HDC behind `native`
 	clips:  int,    // clip_push + transform_push + alpha_push depth; what on_draw leaves pushed is popped after it
@@ -1145,42 +1244,50 @@ Painter :: struct {
 	parts: u8,                    // PINCH_ZOOM | PINCH_ROTATE running
 }
 
-canvas_create :: proc(c: Canvas) -> ^Canvas_Handle {
-	h := scope_new_in(Canvas_Handle)
+canvas_create :: proc(c: Canvas) -> Canvas_Handle {
+	h := handle_new(Canvas_State)
 	h.canvas = c
 	h.ctx = context
 	g_backend.canvas_init(h)
 	scope_on_dispose(tip_canvas_dispose, h)
 	auto_register(.Canvas, h, h.root)
-	return h
+	return handle_of(h)
 }
 
 @(private)
-canvas_view :: proc(h: ^Canvas_Handle) -> View {
+canvas_view :: proc(handle: Canvas_Handle) -> View {
+	h, ok := handle_get(handle, "view")
+	if !ok do return nil
 	return h.root
 }
 
 // Schedules a repaint; `on_draw` runs later from the event loop.
-canvas_redraw :: proc(h: ^Canvas_Handle) {
+canvas_redraw :: proc(handle: Canvas_Handle) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	g_backend.canvas_redraw(h)
 }
 
 // The mouse cursor over the whole canvas, winning over auto_region's (a drag in progress: Flutter's
 // full-size MouseRegion); .Default clears it. No mouse cursor on iOS and Android.
-canvas_set_cursor :: proc(h: ^Canvas_Handle, c: Cursor) {
+canvas_set_cursor :: proc(handle: Canvas_Handle, c: Cursor) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if h.cursor == c do return
 	h.cursor = c
 	if g_cursor.h == h do cursor_update()
 }
 
 // Gives the canvas the keyboard focus, as Flutter's autofocus; only a canvas with on_key takes it.
-canvas_focus :: proc(h: ^Canvas_Handle) {
+canvas_focus :: proc(handle: Canvas_Handle) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if h.canvas.on_key != nil && scope_live(h.scope) do g_backend.canvas_focus(h)
 }
 
 // Called by the backends for a key (see Canvas.on_key); an up whose down it never reported is dropped.
 @(private)
-canvas_key_notify :: proc(h: ^Canvas_Handle, key: Key, down: bool, mods := Modifiers{}) -> bool {
+canvas_key_notify :: proc(h: ^Canvas_State, key: Key, down: bool, mods := Modifiers{}) -> bool {
 	if h.canvas.on_key == nil || !scope_live(h.scope) do return false
 	if down do h.keys += {key}
 	else if key in h.keys do h.keys -= {key}
@@ -1195,7 +1302,7 @@ canvas_key_notify :: proc(h: ^Canvas_Handle, key: Key, down: bool, mods := Modif
 
 // Called by the backends when the canvas lost the focus: the keys still down go up.
 @(private)
-canvas_key_blur :: proc(h: ^Canvas_Handle) {
+canvas_key_blur :: proc(h: ^Canvas_State) {
 	keys := h.keys
 	for k in keys do canvas_key_notify(h, k, false)
 }
@@ -1318,14 +1425,16 @@ measure_text :: proc(p: ^Painter, text: string, style: Text_Style = {}) -> (widt
 }
 
 // Where the scroll on_scroll is reporting comes from (valid during on_scroll).
-canvas_scroll_source :: proc(h: ^Canvas_Handle) -> Scroll_Source {
+canvas_scroll_source :: proc(handle: Canvas_Handle) -> Scroll_Source {
+	h, ok := handle_get(handle)
+	if !ok do return {}
 	return h.scroll
 }
 
 // Called by the backends for the wheel / touchpad (see Canvas.on_scroll); `source` as far as the
 // platform tells.
 @(private)
-canvas_scroll_notify :: proc(h: ^Canvas_Handle, dx, dy: f64, source := Scroll_Source{}, mods := Modifiers{}) {
+canvas_scroll_notify :: proc(h: ^Canvas_State, dx, dy: f64, source := Scroll_Source{}, mods := Modifiers{}) {
 	if (dx == 0 && dy == 0) || !scope_live(h.scope) do return
 	tip_hover_block(h)
 	if h.canvas.on_scroll == nil do return
@@ -1341,7 +1450,7 @@ canvas_scroll_notify :: proc(h: ^Canvas_Handle, dx, dy: f64, source := Scroll_So
 // Called by the backends for a pinch (see Canvas.on_scale): Down sets `scaling`, which holds the
 // pointer back until the Up.
 @(private)
-canvas_scale_notify :: proc(h: ^Canvas_Handle, kind: Pointer, scale, vscale, fx, fy: f64, mods := Modifiers{}, rotation: f64 = 0) {
+canvas_scale_notify :: proc(h: ^Canvas_State, kind: Pointer, scale, vscale, fx, fy: f64, mods := Modifiers{}, rotation: f64 = 0) {
 	if h.canvas.on_scale == nil || !scope_live(h.scope) do return
 	if kind == .Down {
 		h.scaling = true
@@ -1363,7 +1472,7 @@ canvas_scale_notify :: proc(h: ^Canvas_Handle, kind: Pointer, scale, vscale, fx,
 // Windows): `part` began (Down), changed (Move, after the backend set h.pinch's value) or ended
 // (Up). The pinch is Down with the first part, moves with either and is Up with the last.
 @(private)
-canvas_pinch_part :: proc(h: ^Canvas_Handle, part: u8, kind: Pointer, fx, fy: f64, mods := Modifiers{}) {
+canvas_pinch_part :: proc(h: ^Canvas_State, part: u8, kind: Pointer, fx, fy: f64, mods := Modifiers{}) {
 	s := &h.pinch
 	switch kind {
 	case .Down:
@@ -1387,11 +1496,11 @@ canvas_pinch_part :: proc(h: ^Canvas_Handle, part: u8, kind: Pointer, fx, fy: f6
 
 // Called by the backends on repaint; `native` / `dc` as in Painter.
 @(private)
-canvas_draw_notify :: proc(h: ^Canvas_Handle, native: rawptr, width, height: f64, dc: rawptr = nil) {
+canvas_draw_notify :: proc(h: ^Canvas_State, native: rawptr, width, height: f64, dc: rawptr = nil) {
 	if h.canvas.on_draw == nil || !scope_live(h.scope) do return // a sliding page's canvas stays as it was drawn
 	callback_enter()
 	defer callback_exit()
-	p := Painter{h = h, native = native, dc = dc}
+	p := Painter{canvas = handle_of(h), h = h, native = native, dc = dc}
 	tracking := tip_draw_begin(h, width, height)
 	rec := g_auto.on && auto_draw_begin(h)
 	h.canvas.on_draw(h.canvas.user, &p, width, height)
@@ -1403,7 +1512,7 @@ canvas_draw_notify :: proc(h: ^Canvas_Handle, native: rawptr, width, height: f64
 // Called by the backends for a press (see Pointer); `touch`: a finger's, which can long-press a
 // tooltip. A Cancelled press's Moves and Up are dropped.
 @(private)
-canvas_pointer_notify :: proc(h: ^Canvas_Handle, kind: Pointer, x, y: f64, mods := Modifiers{}, touch := TOUCH_POINTER) {
+canvas_pointer_notify :: proc(h: ^Canvas_State, kind: Pointer, x, y: f64, mods := Modifiers{}, touch := TOUCH_POINTER) {
 	if !scope_live(h.scope) do return
 	tip_pointer(h, kind, x, y, touch)
 	if h.cancelled {
@@ -1417,7 +1526,7 @@ canvas_pointer_notify :: proc(h: ^Canvas_Handle, kind: Pointer, x, y: f64, mods 
 }
 
 @(private)
-canvas_pointer_deliver :: proc(h: ^Canvas_Handle, kind: Pointer, x, y: f64, mods: Modifiers) {
+canvas_pointer_deliver :: proc(h: ^Canvas_State, kind: Pointer, x, y: f64, mods: Modifiers) {
 	if h.canvas.on_pointer == nil || h.scaling do return
 	callback_enter()
 	defer callback_exit()
@@ -2158,7 +2267,7 @@ file_save :: proc(s: File_Save) {
 	on_save:    proc(user: rawptr, status: File_Status, name: string),
 	on_folder:  proc(user: rawptr, status: File_Status, path: string),
 	user:       rawptr,
-	page:       ^Page_Handle, // nil once detached
+	page:       ^Page_State, // nil once detached
 	ctx:        runtime.Context,
 	native:     rawptr, // backend: the panel / picker / chooser
 	extra:      rawptr, // backend
@@ -2220,7 +2329,7 @@ file_detach :: proc(r: ^File_Request) {
 }
 
 @(private)
-file_detach_page :: proc(e: ^Page_Handle) {
+file_detach_page :: proc(e: ^Page_State) {
 	if g_file_request != nil && g_file_request.page == e do file_detach(g_file_request)
 }
 
@@ -2264,7 +2373,10 @@ Image :: struct {
 	height: f64,
 }
 
-Image_Handle :: struct {
+Image_Handle :: Handle(Image_State)
+
+@(private) Image_State :: struct {
+	slot: Slot_Id,
 	image:  Image,   // image.bitmap and image.url are not used past image_create (see bitmap)
 	ctx:    runtime.Context,
 	root:   View,    // view embedded by the app
@@ -2274,8 +2386,8 @@ Image_Handle :: struct {
 	fetch:  ^Image_Fetch, // the download of `url` in flight; the handle's death detaches it
 }
 
-image_create :: proc(i: Image) -> ^Image_Handle {
-	h := scope_new_in(Image_Handle)
+image_create :: proc(i: Image) -> Image_Handle {
+	h := handle_new(Image_State)
 	h.image = i
 	h.image.bitmap, h.image.url = nil, ""
 	h.ctx = context
@@ -2289,23 +2401,27 @@ image_create :: proc(i: Image) -> ^Image_Handle {
 		h.fetch = t
 		bitmap_fetch(i.url, image_fetched, t)
 	}
-	return h
+	return handle_of(h)
 }
 
 @(private)
 image_dispose :: proc(data: rawptr) {
-	h := (^Image_Handle)(data)
+	h := (^Image_State)(data)
 	if h.fetch != nil do h.fetch.h = nil // the download lands on nothing
 	bitmap_free(h.bitmap)
 }
 
 @(private)
-image_view :: proc(h: ^Image_Handle) -> View {
+image_view :: proc(handle: Image_Handle) -> View {
+	h, ok := handle_get(handle, "view")
+	if !ok do return nil
 	return h.root
 }
 
 // Shows `b` (nil for nothing) instead of the current bitmap, or of the one still downloading.
-image_set_bitmap :: proc(h: ^Image_Handle, b: ^Bitmap) {
+image_set_bitmap :: proc(handle: Image_Handle, b: ^Bitmap) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	h.seq += 1
 	old := h.bitmap
 	h.bitmap = bitmap_retain(b)
@@ -2314,7 +2430,7 @@ image_set_bitmap :: proc(h: ^Image_Handle, b: ^Bitmap) {
 }
 
 @(private) Image_Fetch :: struct {
-	h:   ^Image_Handle, // nil once the handle's scope died
+	h:   ^Image_State, // nil once the handle's scope died
 	seq: int,
 }
 
@@ -2324,14 +2440,14 @@ image_fetched :: proc(user: rawptr, b: ^Bitmap) {
 	defer free(t, nv_heap())
 	if t.h != nil {
 		t.h.fetch = nil
-		if t.h.seq == t.seq && b != nil do image_set_bitmap(t.h, b)
+		if t.h.seq == t.seq && b != nil do image_set_bitmap(handle_of(t.h), b)
 	}
 	bitmap_free(b)
 }
 
 // Natural size in points / dp.
 @(private)
-image_natural_size :: proc "contextless" (h: ^Image_Handle) -> [2]f64 {
+image_natural_size :: proc "contextless" (h: ^Image_State) -> [2]f64 {
 	s := [2]f64{h.image.width, h.image.height}
 	if h.bitmap == nil do return s
 	bw, bh := f64(h.bitmap.width), f64(h.bitmap.height)
@@ -2365,58 +2481,65 @@ Progress :: struct {
 	size:        f64,        // the diameter including the stroke; 36 when 0
 }
 
-Progress_Handle :: struct {
+Progress_Handle :: Handle(Progress_State)
+
+@(private) Progress_State :: struct {
+	slot: Slot_Id,
 	progress:   Progress,
 	root:       View, // the container's root; embedded by the app
-	container:  ^Container_Handle,
-	canvas:     ^Canvas_Handle,
+	container:  ^Container_State,
+	canvas:     ^Canvas_State,
 	start:      time.Tick, // origin of the indeterminate motion
-	prev, next: ^Progress_Handle, // g_progress
+	prev, next: ^Progress_State, // g_progress
 }
 
 // Every live progress, so theme_notify can repaint them (their default color is the palette's).
 // Linked through the handles, which live in their scopes' arenas; progress_dispose unlinks.
-@(private) g_progress: ^Progress_Handle
+@(private) g_progress: ^Progress_State
 
-progress_create :: proc(p: Progress) -> ^Progress_Handle {
-	h := scope_new_in(Progress_Handle)
+progress_create :: proc(p: Progress) -> Progress_Handle {
+	h := handle_new(Progress_State)
 	h.progress = p
 	if h.progress.stroke <= 0 do h.progress.stroke = 4
 	if h.progress.size <= 0 do h.progress.size = 36
 	h.start = time.tick_now()
-	h.canvas = canvas_create({on_draw = progress_draw, user = h})
+	h.canvas = state(canvas_create({on_draw = progress_draw, user = h}))
 	size := h.progress.size
-	h.container = container_create({child = view(h.canvas), width = size, height = size})
-	h.root = view(h.container)
+	h.container = state(container_create({child = h.canvas.root, width = size, height = size}))
+	h.root = h.container.root
 	h.next = g_progress
 	if g_progress != nil do g_progress.prev = h
 	g_progress = h
 	scope_on_dispose(progress_dispose, h)
-	return h
+	return handle_of(h)
 }
 
 @(private)
 progress_dispose :: proc(data: rawptr) {
-	h := (^Progress_Handle)(data)
+	h := (^Progress_State)(data)
 	if h.prev != nil do h.prev.next = h.next
 	else do g_progress = h.next
 	if h.next != nil do h.next.prev = h.prev
 }
 
 @(private)
-progress_view :: proc(h: ^Progress_Handle) -> View {
+progress_view :: proc(handle: Progress_Handle) -> View {
+	h, ok := handle_get(handle, "view")
+	if !ok do return nil
 	return h.root
 }
 
 // nil switches to indeterminate (the motion continues where it was), a number to determinate.
-progress_set_value :: proc(h: ^Progress_Handle, value: Maybe(f64)) {
+progress_set_value :: proc(handle: Progress_Handle, value: Maybe(f64)) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	h.progress.value = value
-	canvas_redraw(h.canvas)
+	canvas_redraw(handle_of(h.canvas))
 }
 
 @(private)
 progress_draw :: proc(user: rawptr, p: ^Painter, w, h: f64) {
-	ph := (^Progress_Handle)(user)
+	ph := (^Progress_State)(user)
 	pr := ph.progress
 	r := (min(w, h, pr.size) - pr.stroke) / 2
 	if r <= 0 do return
@@ -2428,7 +2551,7 @@ progress_draw :: proc(user: rawptr, p: ^Painter, w, h: f64) {
 		start, sweep = -90, clamp(v, 0, 1) * 360
 	} else {
 		start, sweep = progress_arc(time.duration_milliseconds(time.tick_since(ph.start)))
-		canvas_redraw(ph.canvas) // the next frame
+		canvas_redraw(handle_of(ph.canvas)) // the next frame
 	}
 	if sweep > 0 do stroke_arc(p, cx, cy, r, start, sweep, color, pr.stroke)
 }
@@ -2483,7 +2606,7 @@ Dialog :: struct {
 	modal:    bool,
 	on_close: proc(user: rawptr),  // optional; after the dialog is gone (the last call the handle is valid for)
 	user:     rawptr,
-	build:    proc(user: rawptr, h: ^Dialog_Handle) -> View, // optional; replaces `content`
+	build:    proc(user: rawptr, h: Dialog_Handle) -> View, // optional; replaces `content`
 	width:    f64,                 // the card's width in points / dp; 0 = 320; at most the window's less 32
 	radius:   f64,                 // the card's corner radius; 0 = the platform's
 	light:    bool,                // a white card in the light appearance (its controls too), whatever the theme
@@ -2498,32 +2621,35 @@ Dialog :: struct {
 
 // The card's width before the window clamps it.
 @(private)
-dialog_width :: proc "contextless" (h: ^Dialog_Handle) -> f64 {
+dialog_width :: proc "contextless" (h: ^Dialog_State) -> f64 {
 	return h.dialog.width > 0 ? h.dialog.width : DIALOG_WIDTH
 }
 
 @(private)
-dialog_radius :: proc "contextless" (h: ^Dialog_Handle, platform: f64) -> f64 {
+dialog_radius :: proc "contextless" (h: ^Dialog_State, platform: f64) -> f64 {
 	return h.dialog.radius > 0 ? h.dialog.radius : platform
 }
 
 @(private)
-dialog_scrim :: proc "contextless" (h: ^Dialog_Handle) -> Color {
+dialog_scrim :: proc "contextless" (h: ^Dialog_State) -> Color {
 	return h.dialog.scrim.a > 0 ? h.dialog.scrim : DIALOG_SCRIM
 }
 
 Dialog_Button :: struct {
 	title:    string, // copied
-	on_click: proc(user: rawptr, dialog: ^Dialog_Handle), // optional
+	on_click: proc(user: rawptr, dialog: Dialog_Handle), // optional
 	user:     rawptr,
 }
 
-Dialog_Handle :: struct {
+Dialog_Handle :: Handle(Dialog_State)
+
+@(private) Dialog_State :: struct {
+	slot: Slot_Id,
 	dialog:  Dialog,               // dialog.title is an owned copy; dialog.buttons is not kept (see buttons)
 	ctx:     runtime.Context,
-	page:    ^Page_Handle,         // the page it was shown on
+	page:    ^Page_State,         // the page it was shown on
 	body:    View,                 // Column [title label, content, Row of buttons]; owned by the card
-	title:   ^Label_Handle,        // nil without a title
+	title:   ^Label_State,        // nil without a title
 	buttons: []^Dialog_Button_Handle,
 	card:    rawptr,               // NSBox* / UIView* / FrameLayout global ref / GtkBox* / NVDialog HWND
 	scrim:   rawptr,               // the dimming layer, modal only
@@ -2532,22 +2658,23 @@ Dialog_Handle :: struct {
 }
 
 @(private) Dialog_Button_Handle :: struct {
-	dialog: ^Dialog_Handle,
+	dialog: ^Dialog_State,
 	button: Dialog_Button, // button.title is an owned copy
-	handle: ^Button_Handle,
+	handle: ^Button_State,
 }
 
 // Shown dialogs in show order, and dialogs shown from inside a `build`, which appear once the
 // page is shown (nav_present).
-@(private) g_dialogs:         [dynamic]^Dialog_Handle
-@(private) g_dialogs_pending: [dynamic]^Dialog_Handle
+@(private) g_dialogs:         [dynamic]^Dialog_State
+@(private) g_dialogs_pending: [dynamic]^Dialog_State
 
 // Shows a dialog over the top page. From inside a `build`, it appears once that page is shown.
-dialog_show :: proc(d: Dialog) -> ^Dialog_Handle {
+dialog_show :: proc(d: Dialog) -> Dialog_Handle {
 	assert(len(g_nav) > 0, "nv.dialog_show before nv.run")
 	tip_hide_all()
-	h := new(Dialog_Handle)
+	h := new(Dialog_State)
 	h.dialog = d
+	h.slot = handle_make(h)
 	h.dialog.title = strings.clone(d.title)
 	h.dialog.buttons = nil // the app's slice; not kept
 	h.ctx = context
@@ -2562,15 +2689,17 @@ dialog_show :: proc(d: Dialog) -> ^Dialog_Handle {
 	}
 	if g_nav_building > 0 {
 		append(&g_dialogs_pending, h)
-		return h
+		return handle_of(h)
 	}
 	dialog_present(h)
-	return h
+	return handle_of(h)
 }
 
 // Removes the dialog, calls `on_close` and frees the handle. The title and the buttons live in the
 // dialog's own scope, which the backend retires once the card is gone.
-dialog_close :: proc(h: ^Dialog_Handle) {
+dialog_close :: proc(handle: Dialog_Handle) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if i, found := slice.linear_search(g_dialogs_pending[:], h); found {
 		ordered_remove(&g_dialogs_pending, i) // never shown: nothing to take down
 	} else {
@@ -2594,26 +2723,26 @@ dialog_close :: proc(h: ^Dialog_Handle) {
 // These belong to the dialog's scope, as does what `build` makes; the app's `content` stays in the
 // page's.
 @(private)
-dialog_present :: proc(h: ^Dialog_Handle) {
+dialog_present :: proc(h: ^Dialog_State) {
 	h.scope = scope_new()
 	outer := g_scope_override
 	g_scope_override = h.scope
 	defer g_scope_override = outer
 	content := h.dialog.content
-	if h.dialog.build != nil do content = h.dialog.build(h.dialog.user, h)
+	if h.dialog.build != nil do content = h.dialog.build(h.dialog.user, handle_of(h))
 	children := make([dynamic]Flex_Child, context.temp_allocator)
 	if h.dialog.title != "" {
 		style: Text_Style
 		if h.dialog.light do style.color = DIALOG_LIGHT_TEXT
-		h.title = label_create({text = h.dialog.title, heading = true, style = style})
-		append(&children, Flex_Child{view(h.title), 0})
+		h.title = state(label_create({text = h.dialog.title, heading = true, style = style}))
+		append(&children, Flex_Child{h.title.root, 0})
 	}
 	if content != nil do append(&children, Flex_Child{content, 0})
 	if len(h.buttons) > 0 {
 		row := make([]Flex_Child, len(h.buttons), context.temp_allocator)
 		for bh, i in h.buttons {
-			bh.handle = button_create({title = bh.button.title, on_click = dialog_button_clicked, user = bh})
-			row[i] = {view(bh.handle), 1}
+			bh.handle = state(button_create({title = bh.button.title, on_click = dialog_button_clicked, user = bh}))
+			row[i] = {bh.handle.root, 1}
 		}
 		append(&children, Flex_Child{row_create(row, spacing = 8), 0})
 	}
@@ -2626,17 +2755,18 @@ dialog_present :: proc(h: ^Dialog_Handle) {
 @(private)
 dialog_button_clicked :: proc(user: rawptr) {
 	bh := (^Dialog_Button_Handle)(user)
-	if bh.button.on_click != nil do bh.button.on_click(bh.button.user, bh.dialog)
+	if bh.button.on_click != nil do bh.button.on_click(bh.button.user, handle_of(bh.dialog))
 }
 
 @(private)
-dialog_free :: proc(h: ^Dialog_Handle) {
+dialog_free :: proc(h: ^Dialog_State) {
 	for bh in h.buttons {
 		delete(bh.button.title)
 		free(bh)
 	}
 	delete(h.buttons)
 	delete(h.dialog.title)
+	slot_release(h.slot.index)
 	free(h)
 }
 
@@ -2651,20 +2781,20 @@ dialog_scrim_notify :: proc "contextless" (scrim: rawptr) {
 		context = d.ctx
 		callback_enter()
 		defer callback_exit()
-		dialog_close(d)
+		dialog_close(handle_of(d))
 		return
 	}
 }
 
 // The visible modal dialog of the top page, or nil. Contextless for the Win32 layout code.
 @(private)
-dialog_top_modal :: proc "contextless" () -> ^Dialog_Handle {
+dialog_top_modal :: proc "contextless" () -> ^Dialog_State {
 	if len(g_nav) == 0 do return nil
 	return dialog_page_modal(g_nav[len(g_nav) - 1])
 }
 
 @(private)
-dialog_page_modal :: proc "contextless" (page: ^Page_Handle) -> ^Dialog_Handle {
+dialog_page_modal :: proc "contextless" (page: ^Page_State) -> ^Dialog_State {
 	#reverse for d in g_dialogs {
 		if d.page == page && d.dialog.modal && !d.hidden do return d
 	}
@@ -2672,17 +2802,17 @@ dialog_page_modal :: proc "contextless" (page: ^Page_Handle) -> ^Dialog_Handle {
 }
 
 @(private)
-dialog_close_page :: proc(page: ^Page_Handle) {
+dialog_close_page :: proc(page: ^Page_State) {
 	for i := len(g_dialogs) - 1; i >= 0; i -= 1 {
-		if i < len(g_dialogs) && g_dialogs[i].page == page do dialog_close(g_dialogs[i]) // on_close may close others
+		if i < len(g_dialogs) && g_dialogs[i].page == page do dialog_close(handle_of(g_dialogs[i])) // on_close may close others
 	}
 	for i := len(g_dialogs_pending) - 1; i >= 0; i -= 1 {
-		if i < len(g_dialogs_pending) && g_dialogs_pending[i].page == page do dialog_close(g_dialogs_pending[i])
+		if i < len(g_dialogs_pending) && g_dialogs_pending[i].page == page do dialog_close(handle_of(g_dialogs_pending[i]))
 	}
 }
 
 @(private)
-dialog_set_page_hidden :: proc(page: ^Page_Handle, hidden: bool) {
+dialog_set_page_hidden :: proc(page: ^Page_State, hidden: bool) {
 	for d in g_dialogs {
 		if d.page != page || d.hidden == hidden do continue
 		d.hidden = hidden
@@ -2831,7 +2961,7 @@ theme_notify :: proc() {
 	if dark == g_dark do return
 	g_dark = dark
 	g_backend.theme_recolor()
-	for p := g_progress; p != nil; p = p.next do canvas_redraw(p.canvas)
+	for p := g_progress; p != nil; p = p.next do canvas_redraw(handle_of(p.canvas))
 	scaffold_recolor()
 	if g_theme.on_change != nil {
 		callback_enter()
@@ -2905,7 +3035,7 @@ Auto_Element :: struct {
 	rect:        [4]f64, // x, y, width, height in window points, cut to what is shown
 	hit:         bool,   // a tap at the rect's centre reaches it; a label: nothing covers it there
 	view:        View,   // the native view it is in
-	canvas:      rawptr, // its canvas (^Canvas_Handle) for canvas elements, else nil
+	canvas:      rawptr, // its canvas (^Canvas_State) for canvas elements, else nil
 	seq:         int,    // draw order on its canvas
 }
 
@@ -2965,19 +3095,19 @@ automation_snapshot :: proc(allocator := context.allocator) -> []Auto_Element {
 		if !shown do continue
 		switch w.kind {
 		case .Label:
-			h := (^Label_Handle)(w.ptr)
+			h := (^Label_State)(w.ptr)
 			append(&out, Auto_Element{kind = .Label, text = strings.clone(h.label.text, allocator), rect = r, view = w.root})
 		case .Button:
-			h := (^Button_Handle)(w.ptr)
+			h := (^Button_State)(w.ptr)
 			if !scope_live(h.scope) do continue
 			append(&out, Auto_Element{kind = .Button, type = "ElevatedButton", text = strings.clone(h.button.title, allocator), rect = r, view = w.root})
 		case .Input:
-			h := (^Input_Handle)(w.ptr)
+			h := (^Input_State)(w.ptr)
 			if !scope_live(h.scope) do continue
-			text := h.input.secure ? strings.clone("<hidden>", allocator) : input_text(h, allocator)
+			text := h.input.secure ? strings.clone("<hidden>", allocator) : input_text(handle_of(h), allocator)
 			append(&out, Auto_Element{kind = .Field, type = "TextField", text = text, placeholder = strings.clone(h.input.placeholder, allocator), rect = r, view = w.root})
 		case .Canvas:
-			h := (^Canvas_Handle)(w.ptr)
+			h := (^Canvas_State)(w.ptr)
 			if !scope_live(h.scope) do continue
 			c := h.auto
 			for it, i in c.items {
@@ -3030,15 +3160,15 @@ automation_tap :: proc(x, y: f64) -> bool {
 	if !ok do return false
 	switch w.kind {
 	case .Canvas:
-		h := (^Canvas_Handle)(w.ptr)
+		h := (^Canvas_State)(w.ptr)
 		if h.canvas.on_pointer == nil do return false
 		r, _ := g_auto_backend.rect(w.root)
 		canvas_pointer_notify(h, .Down, x - r[0], y - r[1])
 		canvas_pointer_notify(h, .Up, x - r[0], y - r[1])
 	case .Button:
-		button_notify((^Button_Handle)(w.ptr))
+		button_notify((^Button_State)(w.ptr))
 	case .Input:
-		input_focus((^Input_Handle)(w.ptr))
+		input_focus(handle_of((^Input_State)(w.ptr)))
 	case .Label:
 		return false
 	}
@@ -3053,7 +3183,7 @@ automation_drag :: proc(x, y, dx, dy: f64, ms: int) -> bool {
 	if !g_auto.on do return false
 	w, ok := auto_widget_above(g_auto_backend.hit(x, y, true))
 	if !ok || w.kind != .Canvas do return false
-	h := (^Canvas_Handle)(w.ptr)
+	h := (^Canvas_State)(w.ptr)
 	r, _ := g_auto_backend.rect(w.root)
 	steps := max(1, ms * 60 / 1000)
 	d := new(Auto_Drag, nv_heap())
@@ -3069,9 +3199,9 @@ automation_enter_text :: proc(text: string) -> bool {
 	if !g_auto.on do return false
 	w, ok := auto_widget_of(g_auto_backend.focused())
 	if !ok || w.kind != .Input do return false
-	h := (^Input_Handle)(w.ptr)
+	h := (^Input_State)(w.ptr)
 	if !scope_live(h.scope) do return false
-	input_set_text(h, text)
+	input_set_text(handle_of(h), text)
 	input_notify(h, h.input.on_change)
 	return true
 }

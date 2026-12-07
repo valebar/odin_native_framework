@@ -13,7 +13,7 @@ import AK "vendor:darwin/AppKit"
 @(private) list_class: NS.Class
 
 @(private)
-_list_init :: proc(h: ^List_Handle) {
+_list_init :: proc(h: ^List_State) {
 	frame := NS.Rect{{0, 0}, {400, 600}}
 	scroll := objc_own(scroll_view_new(frame))
 	scroll_view_set_has_vertical_scroller(scroll, true)
@@ -44,12 +44,12 @@ _list_init :: proc(h: ^List_Handle) {
 }
 
 @(private)
-_list_reload :: proc(h: ^List_Handle) {
+_list_reload :: proc(h: ^List_State) {
 	table_view_reload_data((^Table_View)(h.table))
 }
 
 @(private)
-list_data_source_alloc :: proc(h: ^List_Handle) -> NS.id {
+list_data_source_alloc :: proc(h: ^List_State) -> NS.id {
 	cls := objc_class(&list_class, "NVListDataSource", "NSObject", {
 		{"numberOfRowsInTableView:", auto_cast number_of_rows, "q@:@"},
 		{"tableView:viewForTableColumn:row:", auto_cast view_for_row, "@@:@@q"},
@@ -61,19 +61,19 @@ list_data_source_alloc :: proc(h: ^List_Handle) -> NS.id {
 
 @(private)
 number_of_rows :: proc "c" (self: NS.id, _: NS.SEL, _: ^Table_View) -> NS.Integer {
-	h := objc_handle(self, List_Handle)
+	h := objc_handle(self, List_State)
 	context = h.ctx
 	return NS.Integer(list_count(h))
 }
 
 @(private)
 height_of_row :: proc "c" (self: NS.id, _: NS.SEL, _: ^Table_View, _: NS.Integer) -> NS.Float {
-	return NS.Float(objc_handle(self, List_Handle).list.item_height)
+	return NS.Float(objc_handle(self, List_State).list.item_height)
 }
 
 @(private)
 selection_did_change :: proc "c" (self: NS.id, _: NS.SEL, _: ^NS.Notification) {
-	h := objc_handle(self, List_Handle)
+	h := objc_handle(self, List_State)
 	context = h.ctx
 	callback_enter()
 	defer callback_exit()
@@ -84,7 +84,7 @@ selection_did_change :: proc "c" (self: NS.id, _: NS.SEL, _: ^NS.Notification) {
 
 @(private)
 view_for_row :: proc "c" (self: NS.id, _: NS.SEL, tv: ^Table_View, _: ^Table_Column, row: NS.Integer) -> ^AK.View {
-	h := objc_handle(self, List_Handle)
+	h := objc_handle(self, List_State)
 	context = h.ctx
 	callback_enter()
 	defer callback_exit()
@@ -102,7 +102,7 @@ view_for_row :: proc "c" (self: NS.id, _: NS.SEL, tv: ^Table_View, _: ^Table_Col
 
 // Autoreleased cell: title on top, subtitle below.
 @(private)
-make_row_cell :: proc(h: ^List_Handle) -> ^AK.View {
+make_row_cell :: proc(h: ^List_State) -> ^AK.View {
 	h.cells_created += 1
 	width := NS.Float(400)
 	height := NS.Float(h.list.item_height)

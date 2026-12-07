@@ -12,7 +12,7 @@ import OBJC "core:sys/darwin/ObjectiveC"
 @(private) layout_class: NS.Class
 
 @(private)
-_layout_init :: proc(h: ^Layout_Handle) {
+_layout_init :: proc(h: ^Layout_State) {
 	cls := objc_class(&layout_class, "NVLayoutView", "UIView", {
 		{"layoutSubviews", auto_cast layout_layout_subviews, "v@:"},
 	})
@@ -28,7 +28,7 @@ _layout_init :: proc(h: ^Layout_Handle) {
 
 @(private)
 layout_layout_subviews :: proc "c" (self: NS.id, cmd: NS.SEL) {
-	h := objc_handle(self, Layout_Handle)
+	h := objc_handle(self, Layout_State)
 	context = h.ctx
 	bounds := send(NS.Rect, (^NS.Object)(self), "bounds")
 	layout_notify(h, f64(bounds.size.width), f64(bounds.size.height))
@@ -39,7 +39,7 @@ layout_layout_subviews :: proc "c" (self: NS.id, cmd: NS.SEL) {
 @(private)
 layout_forward_hugging :: proc "c" (v: ^UI_View, priority: f32, axis: Axis) -> bool {
 	if layout_class == nil || OBJC.object_getClass(NS.id(v)) != layout_class do return false
-	h := objc_handle(NS.id(v), Layout_Handle)
+	h := objc_handle(NS.id(v), Layout_State)
 	child := (^UI_View)(h.layout.child)
 	ui_view_set_content_hugging_priority(child, priority, NS.Integer(axis))
 	container_forward_hugging(child, priority, axis)

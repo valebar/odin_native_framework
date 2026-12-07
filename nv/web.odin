@@ -59,14 +59,14 @@ foreign nv_js {
 	js_show_page      :: proc() --- // a page below came back: draws its canvases
 
 	// List and canvas
-	js_list_create    :: proc(h: ^List_Handle, row_height: f64) -> Web_Id ---
+	js_list_create    :: proc(h: ^List_State, row_height: f64) -> Web_Id ---
 	js_list_count     :: proc(id: Web_Id, count: i32) ---
-	js_canvas_create  :: proc(h: ^Canvas_Handle, keys: b32) -> Web_Id ---
+	js_canvas_create  :: proc(h: ^Canvas_State, keys: b32) -> Web_Id ---
 	js_canvas_focus   :: proc(id: Web_Id) ---
 	js_tip_bubble_show :: proc(canvas: Web_Id, text: string, x, y, w, h: f64, fill, ink: u32) ---
 	js_tip_bubble_hide :: proc() ---
 	js_canvas_redraw  :: proc(id: Web_Id) ---
-	js_layout_create  :: proc(h: ^Layout_Handle) -> Web_Id ---
+	js_layout_create  :: proc(h: ^Layout_State) -> Web_Id ---
 	js_fill_rect      :: proc(x, y, w, h: f64, argb: u32) ---
 	js_stroke_rect    :: proc(x, y, w, h: f64, argb: u32, width: f64) ---
 	js_line           :: proc(x0, y0, x1, y1: f64, argb: u32, width: f64) ---
@@ -206,15 +206,15 @@ nv_web_event :: proc "c" (kind: Web_Event, h: rawptr, arg: i32) {
 	defer callback_exit()
 	switch kind {
 	case .Button:
-		b := (^Button_Handle)(h)
+		b := (^Button_State)(h)
 		context = b.ctx
 		button_notify(b)
 	case .Input_Change:
-		i := (^Input_Handle)(h)
+		i := (^Input_State)(h)
 		context = i.ctx
 		input_notify(i, i.input.on_change)
 	case .Input_Submit:
-		i := (^Input_Handle)(h)
+		i := (^Input_State)(h)
 		context = i.ctx
 		input_notify(i, i.input.on_submit)
 	case .Action:
@@ -238,7 +238,7 @@ nv_web_event :: proc "c" (kind: Web_Event, h: rawptr, arg: i32) {
 		context = t.ctx
 		web_tab_clicked(t, int(arg))
 	case .List_Select:
-		l := (^List_Handle)(h)
+		l := (^List_State)(h)
 		context = l.ctx
 		if l.list.on_select != nil do list_select(l, int(arg))
 	case .Theme:
@@ -253,7 +253,7 @@ nv_web_event :: proc "c" (kind: Web_Event, h: rawptr, arg: i32) {
 
 // A list row came into view; `fresh` when nv.js made its elements just now.
 @(private, export)
-nv_web_list_bind :: proc "c" (h: ^List_Handle, index: i32, title, subtitle: Web_Id, fresh: b32) {
+nv_web_list_bind :: proc "c" (h: ^List_State, index: i32, title, subtitle: Web_Id, fresh: b32) {
 	context = h.ctx
 	callback_enter()
 	defer callback_exit()
@@ -268,20 +268,20 @@ nv_web_list_bind :: proc "c" (h: ^List_Handle, index: i32, title, subtitle: Web_
 }
 
 @(private, export)
-nv_web_draw :: proc "c" (h: ^Canvas_Handle, width, height: f64) {
+nv_web_draw :: proc "c" (h: ^Canvas_State, width, height: f64) {
 	context = h.ctx
 	canvas_draw_notify(h, nil, width, height)
 }
 
 // A Layout's size changed (layoutObserver in nv.js).
 @(private, export)
-nv_web_layout :: proc "c" (h: ^Layout_Handle, width, height: f64) {
+nv_web_layout :: proc "c" (h: ^Layout_State, width, height: f64) {
 	context = h.ctx
 	layout_notify(h, width, height)
 }
 
 @(private, export)
-nv_web_pointer :: proc "c" (h: ^Canvas_Handle, kind: i32, x, y: f64, mods: i32, touch: b32) {
+nv_web_pointer :: proc "c" (h: ^Canvas_State, kind: i32, x, y: f64, mods: i32, touch: b32) {
 	context = h.ctx
 	if kind < 0 || kind > i32(max(Pointer)) do return
 	canvas_pointer_notify(h, Pointer(kind), x, y, transmute(Modifiers)u8(mods), bool(touch))
@@ -289,21 +289,21 @@ nv_web_pointer :: proc "c" (h: ^Canvas_Handle, kind: i32, x, y: f64, mods: i32, 
 
 // A mouse over the canvas with no button down, or (inside 0) gone from it.
 @(private, export)
-nv_web_hover :: proc "c" (h: ^Canvas_Handle, x, y: f64, inside: b32) {
+nv_web_hover :: proc "c" (h: ^Canvas_State, x, y: f64, inside: b32) {
 	context = h.ctx
 	canvas_hover_notify(h, x, y, bool(inside))
 }
 
 // A mouse over the canvas, a button held or not, or (inside 0) gone from it: the cursor.
 @(private, export)
-nv_web_cursor :: proc "c" (h: ^Canvas_Handle, x, y: f64, inside: b32) {
+nv_web_cursor :: proc "c" (h: ^Canvas_State, x, y: f64, inside: b32) {
 	context = h.ctx
 	canvas_cursor_notify(h, x, y, bool(inside))
 }
 
 // A wheel event in points at (x, y); false without on_scroll, so the page scrolls instead.
 @(private, export)
-nv_web_scroll :: proc "c" (h: ^Canvas_Handle, dx, dy, x, y: f64, pixels, mods: i32) -> b32 {
+nv_web_scroll :: proc "c" (h: ^Canvas_State, dx, dy, x, y: f64, pixels, mods: i32) -> b32 {
 	context = h.ctx
 	if h.canvas.on_scroll == nil do return false
 	canvas_scroll_notify(h, dx, dy, {x, y, true, pixels != 0}, transmute(Modifiers)u8(mods))
@@ -312,7 +312,7 @@ nv_web_scroll :: proc "c" (h: ^Canvas_Handle, dx, dy, x, y: f64, pixels, mods: i
 
 // A key (Key's value) while the canvas has the focus; true when on_key took it (prevented).
 @(private, export)
-nv_web_key :: proc "c" (h: ^Canvas_Handle, key: i32, down: b32, mods: i32) -> b32 {
+nv_web_key :: proc "c" (h: ^Canvas_State, key: i32, down: b32, mods: i32) -> b32 {
 	context = h.ctx
 	if key < 0 || key > i32(max(Key)) do return false
 	return b32(canvas_key_notify(h, Key(key), bool(down), transmute(Modifiers)u8(mods)))
@@ -320,14 +320,14 @@ nv_web_key :: proc "c" (h: ^Canvas_Handle, key: i32, down: b32, mods: i32) -> b3
 
 // The canvas lost the focus.
 @(private, export)
-nv_web_key_blur :: proc "c" (h: ^Canvas_Handle) {
+nv_web_key_blur :: proc "c" (h: ^Canvas_State) {
 	context = h.ctx
 	canvas_key_blur(h)
 }
 
 // Two touches' pinch: kind 0 begin, 1 change, 2 end; the turn in degrees since the begin.
 @(private, export)
-nv_web_scale :: proc "c" (h: ^Canvas_Handle, kind: i32, scale, vscale, fx, fy: f64, mods: i32, rotation: f64) {
+nv_web_scale :: proc "c" (h: ^Canvas_State, kind: i32, scale, vscale, fx, fy: f64, mods: i32, rotation: f64) {
 	context = h.ctx
 	canvas_scale_notify(h, Pointer(kind), scale, vscale, fx, fy, transmute(Modifiers)u8(mods), rotation)
 }

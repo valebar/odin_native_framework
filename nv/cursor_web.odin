@@ -5,7 +5,7 @@ package nv
 // Web cursors: the canvas element's style.cursor by its CSS name, from nv.js's mouse pointermove
 // (a held button's too: the canvas has the pointer captured) and pointerleave (nv_web_cursor).
 
-_canvas_cursor :: proc(h: ^Canvas_Handle, c: Cursor, over: bool) {
+_canvas_cursor :: proc(h: ^Canvas_State, c: Cursor, over: bool) {
 	css := ""
 	switch c {
 	case .Default:       css = ""

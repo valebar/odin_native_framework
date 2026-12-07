@@ -9,7 +9,7 @@ package nv
 
 when NV_GTK == 3 {
 
-canvas_area_new :: proc(h: ^Canvas_Handle) -> ^GtkWidget {
+canvas_area_new :: proc(h: ^Canvas_State) -> ^GtkWidget {
 	area := gtk_drawing_area_new()
 	gtk_widget_show(area)
 	g_signal_connect(area, "draw", rawptr(on_canvas_draw), h)
@@ -17,7 +17,7 @@ canvas_area_new :: proc(h: ^Canvas_Handle) -> ^GtkWidget {
 }
 
 // The drag (pointer), the wheel and a pinch, for the cairo and the GL canvas.
-canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
+canvas_add_controllers :: proc(h: ^Canvas_State, area: ^GtkWidget) {
 	c := (^Linux_Canvas)(h.extra)
 	events := GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_BUTTON_MOTION_MASK | GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK | GDK_TOUCH_MASK
 	if h.canvas.on_scale != nil do events |= GDK_TOUCHPAD_GESTURE_MASK
@@ -64,7 +64,7 @@ canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
 
 // GDK_KEY_PRESS 8, GDK_KEY_RELEASE 9.
 on_canvas_key_event :: proc "c" (_: ^GtkWidget, ev: ^GdkEvent, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	keyval, state: u32
 	if !gdk_event_get_keyval(ev, &keyval) do return false
@@ -75,14 +75,14 @@ on_canvas_key_event :: proc "c" (_: ^GtkWidget, ev: ^GdkEvent, user: gpointer) -
 }
 
 on_canvas_focus_out :: proc "c" (_: ^GtkWidget, _: ^GdkEvent, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	canvas_key_blur(h)
 	return false
 }
 
 on_canvas_draw :: proc "c" (area: ^GtkWidget, cr: ^cairo_t, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	c := (^Linux_Canvas)(h.extra)
 	c.drawing = true
@@ -108,7 +108,7 @@ canvas_mod_bits :: proc "contextless" (f: u32) -> Modifiers {
 }
 
 on_canvas_motion :: proc "c" (_: ^GtkWidget, ev: ^GdkEvent, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	x, y: f64
 	gdk_event_get_coords(ev, &x, &y)
@@ -117,7 +117,7 @@ on_canvas_motion :: proc "c" (_: ^GtkWidget, ev: ^GdkEvent, user: gpointer) -> g
 }
 
 on_canvas_leave :: proc "c" (_: ^GtkWidget, _: ^GdkEvent, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	canvas_cursor_notify(h, 0, 0, inside = false)
 	return false
@@ -128,7 +128,7 @@ on_canvas_leave :: proc "c" (_: ^GtkWidget, _: ^GdkEvent, user: gpointer) -> gbo
 // compositor sends by 10, so they are multiplied back to GTK 4's surface units; on X11 every
 // smooth delta counts in notches, as GTK 4 reports there.
 on_canvas_scroll :: proc "c" (_: ^GtkWidget, ev: ^GdkEvent, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	if h.canvas.on_scroll == nil do return false
 	dx, dy: f64

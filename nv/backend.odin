@@ -21,43 +21,43 @@ package nv
 @(private) Backend :: struct {
 	// The app and its pages (see g_nav)
 	run:                 proc(),
-	nav_push:            proc(e: ^Page_Handle),
-	nav_pop:             proc(top, below: ^Page_Handle) -> bool,
-	nav_release:         proc(e: ^Page_Handle),
-	nav_title_changed:   proc(e: ^Page_Handle),
-	nav_actions_changed: proc(e: ^Page_Handle),
-	nav_leading_changed: proc(e: ^Page_Handle),
-	nav_trailing_changed: proc(e: ^Page_Handle),
-	nav_bar_hidden_changed: proc(e: ^Page_Handle), // page_set_bar_hidden; any shown page, as the others
-	nav_menu_changed:    proc(e: ^Page_Handle), // nav_shows_menu changed (scaffold_set_drawer_hidden)
+	nav_push:            proc(e: ^Page_State),
+	nav_pop:             proc(top, below: ^Page_State) -> bool,
+	nav_release:         proc(e: ^Page_State),
+	nav_title_changed:   proc(e: ^Page_State),
+	nav_actions_changed: proc(e: ^Page_State),
+	nav_leading_changed: proc(e: ^Page_State),
+	nav_trailing_changed: proc(e: ^Page_State),
+	nav_bar_hidden_changed: proc(e: ^Page_State), // page_set_bar_hidden; any shown page, as the others
+	nav_menu_changed:    proc(e: ^Page_State), // nav_shows_menu changed (scaffold_set_drawer_hidden)
 
 	// Widgets: *_init makes h.root (and whatever else the handle holds) in the current scope
-	list_init:           proc(h: ^List_Handle),
-	list_reload:         proc(h: ^List_Handle),
+	list_init:           proc(h: ^List_State),
+	list_reload:         proc(h: ^List_State),
 	flex_create:         proc(f: Flex) -> View,
-	container_init:      proc(h: ^Container_Handle),
-	container_set_color: proc(h: ^Container_Handle),
-	container_set_size:  proc(h: ^Container_Handle),
-	layout_init:         proc(h: ^Layout_Handle),
-	label_init:          proc(h: ^Label_Handle),
-	label_set_text:      proc(h: ^Label_Handle, text: string),
-	input_init:          proc(h: ^Input_Handle),
-	input_text:          proc(h: ^Input_Handle, allocator := context.allocator) -> string,
-	input_set_text:      proc(h: ^Input_Handle, text: string),
-	input_focus:         proc(h: ^Input_Handle, select_all: bool), // keyboard focus (+ the soft keyboard), all text selected
-	button_init:         proc(h: ^Button_Handle),
-	button_set_title:    proc(h: ^Button_Handle, title: string),
-	canvas_init:         proc(h: ^Canvas_Handle),
-	canvas_redraw:       proc(h: ^Canvas_Handle),
-	canvas_focus:        proc(h: ^Canvas_Handle), // keyboard focus to a canvas with on_key
-	canvas_tooltip:      proc(h: ^Canvas_Handle, text: string, rect: [4]f64), // hover: the native tooltip for rect (canvas points) shows text after the platform's delay; "" takes it away (see tooltip.odin)
-	canvas_cursor:       proc(h: ^Canvas_Handle, c: Cursor, over: bool), // the mouse cursor over h is now c (over); over false: the mouse left, the platform's own again (see cursor.odin)
-	tip_bubble_show:     proc(h: ^Canvas_Handle, text: string, rect: [4]f64), // the long press's bubble for h's area (tip_bubble_box), over everything; replaces a shown one
+	container_init:      proc(h: ^Container_State),
+	container_set_color: proc(h: ^Container_State),
+	container_set_size:  proc(h: ^Container_State),
+	layout_init:         proc(h: ^Layout_State),
+	label_init:          proc(h: ^Label_State),
+	label_set_text:      proc(h: ^Label_State, text: string),
+	input_init:          proc(h: ^Input_State),
+	input_text:          proc(h: ^Input_State, allocator := context.allocator) -> string,
+	input_set_text:      proc(h: ^Input_State, text: string),
+	input_focus:         proc(h: ^Input_State, select_all: bool), // keyboard focus (+ the soft keyboard), all text selected
+	button_init:         proc(h: ^Button_State),
+	button_set_title:    proc(h: ^Button_State, title: string),
+	canvas_init:         proc(h: ^Canvas_State),
+	canvas_redraw:       proc(h: ^Canvas_State),
+	canvas_focus:        proc(h: ^Canvas_State), // keyboard focus to a canvas with on_key
+	canvas_tooltip:      proc(h: ^Canvas_State, text: string, rect: [4]f64), // hover: the native tooltip for rect (canvas points) shows text after the platform's delay; "" takes it away (see tooltip.odin)
+	canvas_cursor:       proc(h: ^Canvas_State, c: Cursor, over: bool), // the mouse cursor over h is now c (over); over false: the mouse left, the platform's own again (see cursor.odin)
+	tip_bubble_show:     proc(h: ^Canvas_State, text: string, rect: [4]f64), // the long press's bubble for h's area (tip_bubble_box), over everything; replaces a shown one
 	tip_bubble_hide:     proc(),
 	view_set_tooltip:    proc(v: View, text: string), // a native view's own tooltip (view_set_auto)
 	render_offscreen:    proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool, // see render_offscreen
-	image_init:          proc(h: ^Image_Handle),
-	image_set_bitmap:    proc(h: ^Image_Handle),
+	image_init:          proc(h: ^Image_State),
+	image_set_bitmap:    proc(h: ^Image_State),
 
 	// Bitmaps, fonts, assets and downloads
 	bitmap_decode:       proc(b: ^Bitmap, data: []u8) -> bool,
@@ -78,9 +78,9 @@ package nv
 	folder_open:         proc(r: ^File_Request), // File_Request.folder: report the full path in `name`
 
 	// Dialogs (see Dialog)
-	dialog_show:         proc(h: ^Dialog_Handle),
-	dialog_close:        proc(h: ^Dialog_Handle),
-	dialog_set_hidden:   proc(h: ^Dialog_Handle, hidden: bool),
+	dialog_show:         proc(h: ^Dialog_State),
+	dialog_close:        proc(h: ^Dialog_State),
+	dialog_set_hidden:   proc(h: ^Dialog_State, hidden: bool),
 
 	// The scaffold's pieces (see Scaffold): any view's visibility (a hidden child of a Row / Column
 	// takes no space), the overlay, the FAB, the tab bar and a one-shot timer

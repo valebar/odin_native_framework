@@ -86,7 +86,7 @@ foreign fc_gl {
 	FcPatternDestroy     :: proc(p: ^Fc_Pattern) ---
 }
 
-// Per-canvas GL state (Canvas_Handle.extra for a gpu canvas); Painter.native points at it.
+// Per-canvas GL state (Canvas_State.extra for a gpu canvas); Painter.native points at it.
 Gl_Canvas :: struct {
 	using base: Linux_Canvas,
 	vg:         ^nvg.Context,
@@ -134,7 +134,7 @@ Gl_Image :: struct {
 // of a family that cairo's toy API would select by name.
 g_gl_font_list: [dynamic]^Font
 
-gl_canvas_init :: proc(h: ^Canvas_Handle) {
+gl_canvas_init :: proc(h: ^Canvas_State) {
 	h.extra = scope_new_in(Gl_Canvas)
 	if wl_gl_init(h) do return
 	area := gtk_gl_area_new()
@@ -168,7 +168,7 @@ gl_canvas_init :: proc(h: ^Canvas_Handle) {
 }
 
 gl_canvas_dispose :: proc(data: rawptr) {
-	h := (^Canvas_Handle)(data)
+	h := (^Canvas_State)(data)
 	c := (^Gl_Canvas)(h.extra)
 	if c.tick != 0 do gtk_widget_remove_tick_callback((^GtkWidget)(h.view), c.tick)
 	canvas_release_gestures(c)
@@ -178,7 +178,7 @@ gl_canvas_dispose :: proc(data: rawptr) {
 
 @(private = "file")
 on_gl_realize :: proc "c" (area: ^GtkWidget, user: gpointer) {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	c := (^Gl_Canvas)(h.extra)
 	gtk_gl_area_make_current(area)
@@ -283,7 +283,7 @@ gl_atlas_resized :: proc(data: rawptr, w, h: int) {
 
 @(private = "file")
 on_gl_unrealize :: proc "c" (area: ^GtkWidget, user: gpointer) {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	gtk_gl_area_make_current(area)
 	gl_release((^Gl_Canvas)(h.extra))
@@ -315,7 +315,7 @@ gl_release :: proc(c: ^Gl_Canvas) {
 
 @(private = "file")
 on_gl_render :: proc "c" (area: ^GtkWidget, _: rawptr, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	c := (^Gl_Canvas)(h.extra)
 	vp: [4]i32
@@ -363,7 +363,7 @@ gl_retarget :: proc(c: ^Gl_Canvas, vp: [4]i32) {
 
 // One frame of the canvas into the current framebuffer (fb_w × fb_h pixels for w × ht points),
 // cleared to `clear` first.
-gl_frame :: proc(h: ^Canvas_Handle, c: ^Gl_Canvas, w, ht, fb_w, fb_h: i32, clear: Color) {
+gl_frame :: proc(h: ^Canvas_State, c: ^Gl_Canvas, w, ht, fb_w, fb_h: i32, clear: Color) {
 	gl.ClearColor(clear.r, clear.g, clear.b, clear.a)
 	gl.Clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
 	if c.vg == nil || w <= 0 || ht <= 0 do return

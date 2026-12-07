@@ -19,7 +19,7 @@ import NS "core:sys/darwin/Foundation"
 @(private) g_dialog_scrim_target: ^NS.Object // the recognizers' target, kept for the app's life
 
 @(private)
-_dialog_show :: proc(h: ^Dialog_Handle) {
+_dialog_show :: proc(h: ^Dialog_State) {
 	host := ui_view_controller_view(g_app.nav)
 	if h.dialog.modal {
 		scrim := ui_view_new()
@@ -65,7 +65,7 @@ _dialog_show :: proc(h: ^Dialog_Handle) {
 // The card and the scrim are autoreleased, since the close often runs from one of the body's
 // buttons; the body's views go with the dialog's scope.
 @(private)
-_dialog_close :: proc(h: ^Dialog_Handle) {
+_dialog_close :: proc(h: ^Dialog_State) {
 	for v in ([]rawptr{h.card, h.scrim}) {
 		if v == nil do continue
 		send(nil, (^NS.Object)(v), "retain")
@@ -84,7 +84,7 @@ dialog_scrim_tapped :: proc "c" (_: NS.id, _: NS.SEL, tap: NS.id) {
 // The navigation controller may raise its bar above later subviews during a transition, so a
 // dialog coming back is brought to the front again.
 @(private)
-_dialog_set_hidden :: proc(h: ^Dialog_Handle, hidden: bool) {
+_dialog_set_hidden :: proc(h: ^Dialog_State, hidden: bool) {
 	host := ui_view_controller_view(g_app.nav)
 	for v in ([]rawptr{h.scrim, h.card}) {
 		if v == nil do continue

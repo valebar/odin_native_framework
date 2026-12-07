@@ -6,7 +6,7 @@ package nv
 // (android_style_text, theme_android.odin).
 
 @(private)
-_label_init :: proc(h: ^Label_Handle) {
+_label_init :: proc(h: ^Label_State) {
 	env := g_android.env
 
 	tv := text_view_new(env, g_android.activity)
@@ -18,6 +18,6 @@ _label_init :: proc(h: ^Label_Handle) {
 }
 
 @(private)
-_label_set_text :: proc(h: ^Label_Handle, text: string) {
+_label_set_text :: proc(h: ^Label_State, text: string) {
 	text_view_set_text(g_android.env, jobject(h.root), text)
 }

@@ -9,7 +9,7 @@ package nv
 
 when NV_GTK == 3 {
 
-_layout_init :: proc(h: ^Layout_Handle) {
+_layout_init :: proc(h: ^Layout_State) {
 	box := (^GtkWidget)(g_object_new(nv_layout_type(), nil))
 	gtk_widget_show(box)
 	gtk_widget_set_hexpand(box, false)

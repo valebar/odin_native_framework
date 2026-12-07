@@ -13,7 +13,7 @@ import "core:math"
 
 @(private) ANDROID_ANTI_ALIAS_FLAG :: 1 // Paint.ANTI_ALIAS_FLAG
 
-// Per-canvas draw state (Canvas_Handle.extra, in the page's arena).
+// Per-canvas draw state (Canvas_State.extra, in the page's arena).
 @(private) Android_Canvas :: struct {
 	color:    [2]int,  // last ARGB set on the fill / stroke Paint ..
 	color_ok: [2]bool, // .. and whether it is known
@@ -34,7 +34,7 @@ import "core:math"
 @(private) ANDROID_ACTION_CANCEL :: 3
 
 @(private)
-_canvas_init :: proc(h: ^Canvas_Handle) {
+_canvas_init :: proc(h: ^Canvas_State) {
 	env := g_android.env
 
 	v := nv_canvas_view_new(env, g_android.activity, i64(uintptr(h)), h.canvas.on_key != nil)
@@ -60,7 +60,7 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 }
 
 @(private)
-_canvas_redraw :: proc(h: ^Canvas_Handle) {
+_canvas_redraw :: proc(h: ^Canvas_State) {
 	view_invalidate(g_android.env, jobject(h.view))
 }
 
@@ -169,7 +169,7 @@ text_paint :: proc(p: ^Painter, style: Text_Style) -> jobject {
 
 @(export, link_name="Java_nv_NvCanvasView_nativeOnDraw")
 jni_canvas_on_draw :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, canvas: jobject, width, height: jint) {
-	h := (^Canvas_Handle)(uintptr(handle))
+	h := (^Canvas_State)(uintptr(handle))
 	context = h.ctx
 	g_android.env = env
 	c := (^Android_Canvas)(h.extra)
@@ -192,7 +192,7 @@ canvas_mods :: proc "contextless" (meta: jint) -> Modifiers {
 
 @(export, link_name="Java_nv_NvCanvasView_nativeOnTouch")
 jni_canvas_on_touch :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, action: jint, x, y: f32, meta: jint) {
-	h := (^Canvas_Handle)(uintptr(handle))
+	h := (^Canvas_State)(uintptr(handle))
 	context = h.ctx
 	g_android.env = env
 	kind: Pointer
@@ -211,7 +211,7 @@ jni_canvas_on_touch :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, action:
 // begin, the focus in px.
 @(export, link_name="Java_nv_NvCanvasView_nativeOnScale")
 jni_canvas_on_scale :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, phase: jint, scale, vscale, fx, fy, rotation: f32) {
-	h := (^Canvas_Handle)(uintptr(handle))
+	h := (^Canvas_State)(uintptr(handle))
 	context = h.ctx
 	g_android.env = env
 	kind := phase == 0 ? Pointer.Down : (phase == 1 ? Pointer.Move : Pointer.Up)
@@ -223,7 +223,7 @@ jni_canvas_on_scale :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, phase: 
 // towards the right, in notches. False without on_scroll, so the view passes it on.
 @(export, link_name="Java_nv_NvCanvasView_nativeOnScroll")
 jni_canvas_on_scroll :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, h_axis, v_axis, x, y: f32, meta: jint) -> jboolean {
-	h := (^Canvas_Handle)(uintptr(handle))
+	h := (^Canvas_State)(uintptr(handle))
 	context = h.ctx
 	g_android.env = env
 	if h.canvas.on_scroll == nil do return 0
@@ -233,7 +233,7 @@ jni_canvas_on_scroll :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, h_axis
 }
 
 @(private)
-_canvas_focus :: proc(h: ^Canvas_Handle) {
+_canvas_focus :: proc(h: ^Canvas_State) {
 	nv_canvas_view_focus(g_android.env, jobject(h.view)) // once attached, if it isn't yet
 }
 
@@ -260,7 +260,7 @@ canvas_keycode :: proc "contextless" (code: jint) -> (Key, bool) {
 // onKeyDown / onKeyUp of a canvas with on_key; false leaves the key to the view.
 @(export, link_name="Java_nv_NvCanvasView_nativeOnKey")
 jni_canvas_on_key :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, code: jint, down: jboolean, meta: jint) -> jboolean {
-	h := (^Canvas_Handle)(uintptr(handle))
+	h := (^Canvas_State)(uintptr(handle))
 	context = h.ctx
 	g_android.env = env
 	k, ok := canvas_keycode(code)
@@ -269,7 +269,7 @@ jni_canvas_on_key :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, code: jin
 
 @(export, link_name="Java_nv_NvCanvasView_nativeOnKeyBlur")
 jni_canvas_on_key_blur :: proc "c" (env: JNI_Env, _: jclass, handle: jlong) {
-	h := (^Canvas_Handle)(uintptr(handle))
+	h := (^Canvas_State)(uintptr(handle))
 	context = h.ctx
 	g_android.env = env
 	canvas_key_blur(h)
@@ -394,7 +394,7 @@ _render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Paint
 		jni_delete_local_ref(env, fill)
 	}
 	c := Android_Canvas{rect = rect}
-	h := Canvas_Handle{fill = rawptr(fill), stroke = rawptr(stroke), extra = &c, ctx = context}
+	h := Canvas_State{fill = rawptr(fill), stroke = rawptr(stroke), extra = &c, ctx = context}
 	p := Painter{h = &h, native = rawptr(cv)}
 	offscreen_draw(&p, draw, user)
 	info: Android_Bitmap_Info

@@ -4,7 +4,7 @@ import android.content.Context;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 
-// FrameLayout that reports its size to Odin (`handle` is a ^Layout_Handle) before a frame at that
+// FrameLayout that reports its size to Odin (`handle` is a ^Layout_State) before a frame at that
 // size is drawn: a new size cancels the draw (onPreDraw returns false), so the traversal Odin's
 // answer asks for runs first. Reporting from onLayout would request a layout during layout.
 public final class NvLayoutView extends FrameLayout implements ViewTreeObserver.OnPreDrawListener {

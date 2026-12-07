@@ -22,7 +22,7 @@ win_cursor :: proc "contextless" (c: Cursor) -> win.HCURSOR {
 }
 
 // Left: the window under the mouse sets its own. A stale hover (hidden, no WM_MOUSELEAVE) sets nothing.
-_canvas_cursor :: proc(h: ^Canvas_Handle, c: Cursor, over: bool) {
+_canvas_cursor :: proc(h: ^Canvas_State, c: Cursor, over: bool) {
 	if !over do return
 	hwnd := win.HWND(h.view)
 	if win.GetCapture() != hwnd {
@@ -34,7 +34,7 @@ _canvas_cursor :: proc(h: ^Canvas_Handle, c: Cursor, over: bool) {
 }
 
 // WM_SETCURSOR over the client area: the cursor at the mouse.
-canvas_set_cursor_msg :: proc(hwnd: win.HWND, h: ^Canvas_Handle) {
+canvas_set_cursor_msg :: proc(hwnd: win.HWND, h: ^Canvas_State) {
 	pt: win.POINT
 	win.GetCursorPos(&pt)
 	win.ScreenToClient(hwnd, &pt)

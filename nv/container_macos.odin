@@ -15,7 +15,7 @@ import OBJC "core:sys/darwin/ObjectiveC"
 @(private) container_class: NS.Class
 
 @(private)
-_container_init :: proc(h: ^Container_Handle) {
+_container_init :: proc(h: ^Container_State) {
 	cls := objc_class(&container_class, "NVContainerView", "NSView", {
 		{"intrinsicContentSize", auto_cast container_intrinsic_size, "{CGSize=dd}@:"},
 	})
@@ -48,7 +48,7 @@ _container_init :: proc(h: ^Container_Handle) {
 }
 
 @(private)
-_container_set_color :: proc(h: ^Container_Handle) {
+_container_set_color :: proc(h: ^Container_State) {
 	box := (^Box)(h.box)
 	c := h.container.color
 	box_set_fill_color(box, (^AK.Color)(canvas_color(c.a > 0 ? c : {0, 0, 0, 0})))
@@ -63,7 +63,7 @@ _container_set_color :: proc(h: ^Container_Handle) {
 container_forward_hugging :: proc "c" (v: ^AK.View, priority: f32, axis: Axis) {
 	if layout_forward_hugging(v, priority, axis) do return
 	if container_class == nil || OBJC.object_getClass(NS.id(v)) != container_class do return
-	h := objc_handle(NS.id(v), Container_Handle)
+	h := objc_handle(NS.id(v), Container_State)
 	if h.container.child == nil do return
 	if (axis == .Horizontal ? h.container.width : h.container.height) > 0 do return
 	child := (^AK.View)(h.container.child)
@@ -73,14 +73,14 @@ container_forward_hugging :: proc "c" (v: ^AK.View, priority: f32, axis: Axis) {
 
 @(private)
 container_intrinsic_size :: proc "c" (self: NS.id, _: NS.SEL) -> NS.Size {
-	h := objc_handle(self, Container_Handle)
+	h := objc_handle(self, Container_State)
 	return container_intrinsic(h)
 }
 
 // A fixed axis holds at LAYOUT_PRIORITY_FIXED and leaves the stretching to the root's intrinsic
 // size; a free one passes the root's hugging on to the child again (container_forward_hugging).
 @(private)
-_container_set_size :: proc(h: ^Container_Handle) {
+_container_set_size :: proc(h: ^Container_State) {
 	root := (^AK.View)(h.root)
 	c := &h.container
 	for axis in Axis {

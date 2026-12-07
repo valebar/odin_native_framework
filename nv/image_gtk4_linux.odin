@@ -27,7 +27,7 @@ _bitmap_decode :: proc(b: ^Bitmap, data: []u8) -> bool {
 	return true
 }
 
-_image_init :: proc(h: ^Image_Handle) {
+_image_init :: proc(h: ^Image_State) {
 	area := gtk_drawing_area_new()
 	gtk_drawing_area_set_draw_func(area, rawptr(on_image_draw), h, nil)
 	h.root = View(area)
@@ -35,14 +35,14 @@ _image_init :: proc(h: ^Image_Handle) {
 	image_update_size(h)
 }
 
-image_update_size :: proc(h: ^Image_Handle) {
+image_update_size :: proc(h: ^Image_State) {
 	s := image_natural_size(h)
 	gtk_drawing_area_set_content_width((^GtkWidget)(h.view), i32(s.x + 0.5))
 	gtk_drawing_area_set_content_height((^GtkWidget)(h.view), i32(s.y + 0.5))
 }
 
 on_image_draw :: proc "c" (_: ^GtkWidget, cr: ^cairo_t, width, height: i32, user: gpointer) {
-	h := (^Image_Handle)(user)
+	h := (^Image_State)(user)
 	if h.bitmap == nil do return
 	context = h.ctx
 	r := image_fit_rect(h.image.fit, h.bitmap, f64(width), f64(height))

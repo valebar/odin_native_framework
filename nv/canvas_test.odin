@@ -6,15 +6,15 @@ import "core:fmt"
 import "core:testing"
 
 Mock_Scroll :: struct {
-	canvas: ^Canvas_Handle,
+	canvas: ^Canvas_State,
 	calls:  int,
 	dx, dy: f64,
 	depth:  int,
 }
 
-mock_scroll_page :: proc(user: rawptr, page: ^Page_Handle) -> View {
+mock_scroll_page :: proc(user: rawptr, page: Page_Handle) -> View {
 	ms := (^Mock_Scroll)(user)
-	ms.canvas = canvas_create({
+	ms.canvas = state(canvas_create({
 		on_draw = proc(user: rawptr, p: ^Painter, width, height: f64) {},
 		on_scroll = proc(user: rawptr, dx, dy: f64) {
 			ms := (^Mock_Scroll)(user)
@@ -24,8 +24,8 @@ mock_scroll_page :: proc(user: rawptr, page: ^Page_Handle) -> View {
 			ms.depth = g_callback_depth
 		},
 		user = ms,
-	})
-	return view(ms.canvas)
+	}))
+	return ms.canvas.root
 }
 
 @(test)
@@ -49,7 +49,7 @@ test_canvas_scroll :: proc(t: ^testing.T) {
 }
 
 Mock_Gestures :: struct {
-	canvas:   ^Canvas_Handle,
+	canvas:   ^Canvas_State,
 	pointers: int,
 	scales:   [dynamic]Pointer,
 	scale:    f64,
@@ -66,9 +66,9 @@ test_canvas_scale_and_modifiers :: proc(t: ^testing.T) {
 	defer mock_end(t)
 	mg: Mock_Gestures
 	defer delete(mg.scales)
-	run({title = "G", user = &mg, build = proc(user: rawptr, _: ^Page_Handle) -> View {
+	run({title = "G", user = &mg, build = proc(user: rawptr, _: Page_Handle) -> View {
 		mg := (^Mock_Gestures)(user)
-		mg.canvas = canvas_create({
+		mg.canvas = state(canvas_create({
 			on_draw = proc(_: rawptr, _: ^Painter, _, _: f64) {},
 			on_pointer = proc(user: rawptr, kind: Pointer, x, y: f64) {
 				mg := (^Mock_Gestures)(user)
@@ -77,7 +77,7 @@ test_canvas_scale_and_modifiers :: proc(t: ^testing.T) {
 			},
 			on_scroll = proc(user: rawptr, dx, dy: f64) {
 				mg := (^Mock_Gestures)(user)
-				mg.source = canvas_scroll_source(mg.canvas)
+				mg.source = canvas_scroll_source(handle_of(mg.canvas))
 				mg.mods = modifiers()
 			},
 			on_scale = proc(user: rawptr, kind: Pointer, scale, vscale, fx, fy, rotation: f64) {
@@ -87,8 +87,8 @@ test_canvas_scale_and_modifiers :: proc(t: ^testing.T) {
 				mg.rotation = rotation
 			},
 			user = mg,
-		})
-		return view(mg.canvas)
+		}))
+		return mg.canvas.root
 	}})
 	h := mg.canvas
 	canvas_pointer_notify(h, .Down, 1, 1, {.Ctrl})
@@ -113,7 +113,7 @@ test_canvas_scale_and_modifiers :: proc(t: ^testing.T) {
 test_view_set_hidden :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
-	run({title = "H", build = proc(user: rawptr, page: ^Page_Handle) -> View {
+	run({title = "H", build = proc(user: rawptr, page: Page_Handle) -> View {
 		return view(label_create({text = "a"}))
 	}})
 	mock_log_clear()
@@ -129,9 +129,9 @@ test_view_set_hidden :: proc(t: ^testing.T) {
 test_polyline_and_clips :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
-	h: ^Canvas_Handle
-	run({title = "C", user = &h, build = proc(user: rawptr, _: ^Page_Handle) -> View {
-		(^^Canvas_Handle)(user)^ = canvas_create({on_draw = proc(_: rawptr, p: ^Painter, w, h: f64) {
+	h: ^Canvas_State
+	run({title = "C", user = &h, build = proc(user: rawptr, _: Page_Handle) -> View {
+		(^^Canvas_State)(user)^ = state(canvas_create({on_draw = proc(_: rawptr, p: ^Painter, w, h: f64) {
 			clip_pop(p) // none pushed
 			stroke_polyline(p, {{0, 0}}, {1, 0, 0, 1}) // one point
 			clip_push(p, 0, 0, w, h)
@@ -139,8 +139,8 @@ test_polyline_and_clips :: proc(t: ^testing.T) {
 			stroke_polyline(p, {{0, 0}, {5, 5}, {10, 0}}, {1, 0, 0, 1}, 2)
 			clip_pop(p)
 			clip_push(p, 5, 5, 1, 1) // left pushed with the outer one
-		}})
-		return view((^^Canvas_Handle)(user)^)
+		}}))
+		return (^^Canvas_State)(user)^.root
 	}})
 	mock_log_clear()
 	canvas_draw_notify(h, nil, 100, 50)
@@ -153,9 +153,9 @@ test_polyline_and_clips :: proc(t: ^testing.T) {
 test_transforms_nest_with_clips :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
-	h: ^Canvas_Handle
-	run({title = "C", user = &h, build = proc(user: rawptr, _: ^Page_Handle) -> View {
-		(^^Canvas_Handle)(user)^ = canvas_create({on_draw = proc(_: rawptr, p: ^Painter, w, h: f64) {
+	h: ^Canvas_State
+	run({title = "C", user = &h, build = proc(user: rawptr, _: Page_Handle) -> View {
+		(^^Canvas_State)(user)^ = state(canvas_create({on_draw = proc(_: rawptr, p: ^Painter, w, h: f64) {
 			transform_pop(p) // none pushed
 			clip_push(p, 0, 0, w, h)
 			transform_push(p, 50, 25, 1)
@@ -163,8 +163,8 @@ test_transforms_nest_with_clips :: proc(t: ^testing.T) {
 			transform_pop(p)
 			transform_push(p, 1, 2, 0.5, -1)
 			clip_push(p, 1, 1, 2, 2) // both left pushed
-		}})
-		return view((^^Canvas_Handle)(user)^)
+		}}))
+		return (^^Canvas_State)(user)^.root
 	}})
 	mock_log_clear()
 	canvas_draw_notify(h, nil, 100, 50)
@@ -178,9 +178,9 @@ test_transforms_nest_with_clips :: proc(t: ^testing.T) {
 test_alpha_layers_nest :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
-	h: ^Canvas_Handle
-	run({title = "C", user = &h, build = proc(user: rawptr, _: ^Page_Handle) -> View {
-		(^^Canvas_Handle)(user)^ = canvas_create({on_draw = proc(_: rawptr, p: ^Painter, w, h: f64) {
+	h: ^Canvas_State
+	run({title = "C", user = &h, build = proc(user: rawptr, _: Page_Handle) -> View {
+		(^^Canvas_State)(user)^ = state(canvas_create({on_draw = proc(_: rawptr, p: ^Painter, w, h: f64) {
 			alpha_pop(p) // none pushed
 			alpha_push(p, 1.5) // clamped
 			clip_push(p, 0, 0, w, h)
@@ -193,8 +193,8 @@ test_alpha_layers_nest :: proc(t: ^testing.T) {
 			draw_image(p, &b, 0, 0, 2, 2, true, 0) // nothing
 			transform_push(p, 1, 1, 0)
 			alpha_push(p, 0.25) // both left pushed
-		}})
-		return view((^^Canvas_Handle)(user)^)
+		}}))
+		return (^^Canvas_State)(user)^.root
 	}})
 	mock_log_clear()
 	canvas_draw_notify(h, nil, 100, 50)
@@ -210,9 +210,9 @@ test_pinch_parts :: proc(t: ^testing.T) {
 	defer mock_end(t)
 	mg: Mock_Gestures
 	defer delete(mg.scales)
-	run({title = "C", user = &mg, build = proc(user: rawptr, _: ^Page_Handle) -> View {
+	run({title = "C", user = &mg, build = proc(user: rawptr, _: Page_Handle) -> View {
 		mg := (^Mock_Gestures)(user)
-		mg.canvas = canvas_create({on_draw = proc(_: rawptr, _: ^Painter, _, _: f64) {},
+		mg.canvas = state(canvas_create({on_draw = proc(_: rawptr, _: ^Painter, _, _: f64) {},
 			on_scale = proc(user: rawptr, kind: Pointer, scale, vscale, fx, fy, rotation: f64) {
 				mg := (^Mock_Gestures)(user)
 				append(&mg.scales, kind)
@@ -220,8 +220,8 @@ test_pinch_parts :: proc(t: ^testing.T) {
 				mg.rotation = rotation
 			},
 			user = mg,
-		})
-		return view(mg.canvas)
+		}))
+		return mg.canvas.root
 	}})
 	h := mg.canvas
 	canvas_pinch_part(h, PINCH_ROTATE, .Down, 5, 5)
@@ -244,13 +244,13 @@ test_pinch_parts :: proc(t: ^testing.T) {
 test_fill_polygon :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
-	h: ^Canvas_Handle
-	run({title = "P", user = &h, build = proc(user: rawptr, _: ^Page_Handle) -> View {
-		(^^Canvas_Handle)(user)^ = canvas_create({on_draw = proc(_: rawptr, p: ^Painter, w, h: f64) {
+	h: ^Canvas_State
+	run({title = "P", user = &h, build = proc(user: rawptr, _: Page_Handle) -> View {
+		(^^Canvas_State)(user)^ = state(canvas_create({on_draw = proc(_: rawptr, p: ^Painter, w, h: f64) {
 			fill_polygon(p, {{0, 0}, {5, 5}}, {1, 0, 0, 1}) // two points
 			fill_polygon(p, {{0, 0}, {5, 5}, {10, 0}}, {1, 0, 0, 1})
-		}})
-		return view((^^Canvas_Handle)(user)^)
+		}}))
+		return (^^Canvas_State)(user)^.root
 	}})
 	mock_log_clear()
 	canvas_draw_notify(h, nil, 100, 50)
@@ -262,12 +262,12 @@ test_fill_polygon :: proc(t: ^testing.T) {
 test_draw_text_rotated :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
-	h: ^Canvas_Handle
-	run({title = "R", user = &h, build = proc(user: rawptr, _: ^Page_Handle) -> View {
-		(^^Canvas_Handle)(user)^ = canvas_create({on_draw = proc(_: rawptr, p: ^Painter, w, h: f64) {
+	h: ^Canvas_State
+	run({title = "R", user = &h, build = proc(user: rawptr, _: Page_Handle) -> View {
+		(^^Canvas_State)(user)^ = state(canvas_create({on_draw = proc(_: rawptr, p: ^Painter, w, h: f64) {
 			draw_text_rotated(p, "Y", 3, 40, -1.5)
-		}})
-		return view((^^Canvas_Handle)(user)^)
+		}}))
+		return (^^Canvas_State)(user)^.root
 	}})
 	mock_log_clear()
 	canvas_draw_notify(h, nil, 100, 50)
@@ -281,8 +281,8 @@ Mock_Key :: struct {
 }
 
 Mock_Keys :: struct {
-	canvas: ^Canvas_Handle,
-	plain:  ^Canvas_Handle, // no on_key
+	canvas: ^Canvas_State,
+	plain:  ^Canvas_State, // no on_key
 	keys:   [dynamic]Mock_Key,
 }
 
@@ -294,22 +294,22 @@ test_canvas_keys :: proc(t: ^testing.T) {
 	defer mock_end(t)
 	mk: Mock_Keys
 	defer delete(mk.keys)
-	run({title = "K", user = &mk, build = proc(user: rawptr, _: ^Page_Handle) -> View {
+	run({title = "K", user = &mk, build = proc(user: rawptr, _: Page_Handle) -> View {
 		mk := (^Mock_Keys)(user)
-		mk.canvas = canvas_create({
+		mk.canvas = state(canvas_create({
 			on_draw = proc(_: rawptr, _: ^Painter, _, _: f64) {},
 			on_key = proc(user: rawptr, key: Key, down: bool) -> bool {
 				append(&(^Mock_Keys)(user).keys, Mock_Key{key, down, modifiers()})
 				return key != .Tab
 			},
 			user = mk,
-		})
-		mk.plain = canvas_create({on_draw = proc(_: rawptr, _: ^Painter, _, _: f64) {}})
-		return view(mk.canvas)
+		}))
+		mk.plain = state(canvas_create({on_draw = proc(_: rawptr, _: ^Painter, _, _: f64) {}}))
+		return mk.canvas.root
 	}})
 	mock_log_clear()
-	canvas_focus(mk.canvas)
-	canvas_focus(mk.plain)
+	canvas_focus(handle_of(mk.canvas))
+	canvas_focus(handle_of(mk.plain))
 	expect_log(t, "canvas_focus")
 
 	testing.expect(t, canvas_key_notify(mk.canvas, .Left, true, {.Shift}))

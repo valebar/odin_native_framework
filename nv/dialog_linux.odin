@@ -18,7 +18,7 @@ import "core:fmt"
 import "core:strings"
 
 @(private)
-_dialog_show :: proc(h: ^Dialog_Handle) {
+_dialog_show :: proc(h: ^Dialog_State) {
 	if h.dialog.modal {
 		scrim := gx_scrim_new()
 		gtk_widget_set_hexpand(scrim, true)
@@ -61,7 +61,7 @@ on_dialog_scrim_pressed :: proc "c" (_: ^GtkEventController, _: i32, _, _: f64, 
 // keep the default (they fill the window).
 @(private)
 on_dialog_position :: proc "c" (overlay, widget: ^GtkWidget, alloc: ^GdkRectangle, _: gpointer) -> gboolean {
-	h: ^Dialog_Handle
+	h: ^Dialog_State
 	for d in g_dialogs do if d.card == rawptr(widget) do h = d
 	if h == nil do return false
 	ow, oh := gx_widget_width(overlay), gx_widget_height(overlay)
@@ -78,7 +78,7 @@ on_dialog_position :: proc "c" (overlay, widget: ^GtkWidget, alloc: ^GdkRectangl
 // A dialog with its own radius or scrim colour: a class "nv-d<N>" on the card and the scrim and a
 // provider holding its rules, removed when the dialog's scope dies (after both widgets went).
 @(private)
-dialog_load_css :: proc(h: ^Dialog_Handle, card, scrim: ^GtkWidget) {
+dialog_load_css :: proc(h: ^Dialog_State, card, scrim: ^GtkWidget) {
 	if h.dialog.radius <= 0 && (scrim == nil || h.dialog.scrim.a == 0) do return
 	g_dialog_seq += 1
 	lc := new(Linux_Container, scope_allocator(h.scope))
@@ -97,7 +97,7 @@ dialog_load_css :: proc(h: ^Dialog_Handle, card, scrim: ^GtkWidget) {
 }
 
 @(private)
-_dialog_close :: proc(h: ^Dialog_Handle) {
+_dialog_close :: proc(h: ^Dialog_State) {
 	// GTK's Wayland input method binds its protocol after the first focus, asynchronously; a
 	// focus-out before that keeps the entry's context as its current one, which the protocol's next
 	// event uses after the card is gone. The sync (a roundtrip) binds it, so the focus-out clears it.
@@ -122,7 +122,7 @@ dialog_retire_idle :: proc "c" (data: gpointer) -> gboolean {
 }
 
 @(private)
-_dialog_set_hidden :: proc(h: ^Dialog_Handle, hidden: bool) {
+_dialog_set_hidden :: proc(h: ^Dialog_State, hidden: bool) {
 	gtk_widget_set_visible((^GtkWidget)(h.card), !hidden)
 	if h.scrim != nil do gtk_widget_set_visible((^GtkWidget)(h.scrim), !hidden)
 	linux_dialog_apply_modal()

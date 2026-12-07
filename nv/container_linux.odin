@@ -13,14 +13,14 @@ import "core:strings"
 
 @(private) g_container_seq: int
 
-// What the handle keeps per container (Container_Handle.box).
+// What the handle keeps per container (Container_State.box).
 @(private) Linux_Container :: struct {
 	provider: ^GtkCssProvider,
 	seq:      int, // the number in the widget's "nv-c<N>" class
 }
 
 @(private)
-_container_init :: proc(h: ^Container_Handle) {
+_container_init :: proc(h: ^Container_State) {
 	c := &h.container
 	box := gx_clip_box_new() // clips the child to the corners
 	g_object_set_data(box, "nv-container", h) // GTK 3's clip reads the radius and border
@@ -60,13 +60,13 @@ container_dispose :: proc(data: rawptr) {
 }
 
 @(private)
-_container_set_color :: proc(h: ^Container_Handle) {
+_container_set_color :: proc(h: ^Container_State) {
 	container_load_css(h)
 }
 
 // Loads the container's decoration as the one rule of its provider (a reload replaces it).
 @(private)
-container_load_css :: proc(h: ^Container_Handle) {
+container_load_css :: proc(h: ^Container_State) {
 	c := &h.container
 	lc := (^Linux_Container)(h.box)
 	rgba :: proc(col: Color) -> string {
@@ -82,7 +82,7 @@ container_load_css :: proc(h: ^Container_Handle) {
 }
 
 @(private)
-_container_set_size :: proc(h: ^Container_Handle) {
+_container_set_size :: proc(h: ^Container_State) {
 	c := &h.container
 	gtk_widget_set_size_request((^GtkWidget)(h.root), c.width > 0 ? i32(c.width + 0.5) : -1, c.height > 0 ? i32(c.height + 0.5) : -1)
 }

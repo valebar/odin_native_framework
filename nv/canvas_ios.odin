@@ -17,7 +17,7 @@ import NS "core:sys/darwin/Foundation"
 @(private) canvas_class: NS.Class
 
 @(private)
-_canvas_init :: proc(h: ^Canvas_Handle) {
+_canvas_init :: proc(h: ^Canvas_State) {
 	cls := objc_class(&canvas_class, "NVCanvasView", "UIView", {
 		{"drawRect:", auto_cast canvas_draw_rect, "v@:{CGRect={CGPoint=dd}{CGSize=dd}}"},
 		{"nvFrame:", auto_cast canvas_link_frame, "v@:@"},
@@ -65,7 +65,7 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 }
 
 @(private)
-_canvas_redraw :: proc(h: ^Canvas_Handle) {
+_canvas_redraw :: proc(h: ^Canvas_State) {
 	if apple_canvas_park_redraw(h) do return
 	send(nil, (^UI_View)(h.view), "setNeedsDisplay")
 }
@@ -74,7 +74,7 @@ _canvas_redraw :: proc(h: ^Canvas_Handle) {
 // a ProMotion display for 120 Hz (UIKit alone commits at 60). The run loop owns the link until
 // apple_canvas_dispose invalidates it.
 @(private)
-canvas_link_resume :: proc "c" (h: ^Canvas_Handle) {
+canvas_link_resume :: proc "c" (h: ^Canvas_State) {
 	c := (^Apple_Canvas)(h.extra)
 	if c.link != nil {
 		send(nil, c.link, "setPaused:", NS.BOOL(false))
@@ -90,7 +90,7 @@ canvas_link_resume :: proc "c" (h: ^Canvas_Handle) {
 // unseen: its redraw is held until canvas_wake_hidden shows the subtree again.
 @(private)
 canvas_link_frame :: proc "c" (self: NS.id, _: NS.SEL, link: NS.id) {
-	c := (^Apple_Canvas)(objc_handle(self, Canvas_Handle).extra)
+	c := (^Apple_Canvas)(objc_handle(self, Canvas_State).extra)
 	if c.redraw_queued {
 		c.redraw_queued = false
 		if canvas_in_hidden((^NS.Object)(self)) {
@@ -115,7 +115,7 @@ canvas_in_hidden :: proc "c" (v: ^NS.Object) -> bool {
 @(private)
 canvas_wake_hidden :: proc "c" (v: ^NS.Object) {
 	if canvas_class != nil && send(NS.BOOL, v, "isKindOfClass:", canvas_class) {
-		h := objc_handle(v, Canvas_Handle)
+		h := objc_handle(v, Canvas_State)
 		c := (^Apple_Canvas)(h.extra)
 		if c.hidden_held {
 			c.hidden_held = false
@@ -136,7 +136,7 @@ canvas_color :: proc "c" (c: Color) -> ^NS.Object {
 
 @(private)
 canvas_draw_rect :: proc "c" (self: NS.id, _: NS.SEL, _: NS.Rect) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	NS.scoped_autoreleasepool() // the frame's strings, colors and fonts go with the frame
 	bounds := send(NS.Rect, (^NS.Object)(self), "bounds")
@@ -146,7 +146,7 @@ canvas_draw_rect :: proc "c" (self: NS.id, _: NS.SEL, _: NS.Rect) {
 // The first touch down is the pointer; the others are a pinch's.
 @(private)
 canvas_touch :: proc "c" (self: NS.id, touches: NS.id, kind: Pointer) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	c := (^Apple_Canvas)(h.extra)
 	set := (^NS.Object)(touches)
@@ -169,7 +169,7 @@ canvas_touch :: proc "c" (self: NS.id, touches: NS.id, kind: Pointer) {
 // from its two touches' span against the one it began with.
 @(private)
 canvas_pinch :: proc "c" (self: NS.id, _: NS.SEL, rec: NS.id) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	r := (^NS.Object)(rec)
 	state := send(NS.Integer, r, "state")
@@ -198,7 +198,7 @@ canvas_pinch :: proc "c" (self: NS.id, _: NS.SEL, rec: NS.id) {
 // UIRotationGestureRecognizer: radians since it began, clockwise positive.
 @(private)
 canvas_rotation :: proc "c" (self: NS.id, _: NS.SEL, rec: NS.id) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	r := (^NS.Object)(rec)
 	state := send(NS.Integer, r, "state")
@@ -240,7 +240,7 @@ apple_offscreen_leave :: proc(_: rawptr) {
 }
 
 @(private)
-_canvas_focus :: proc(h: ^Canvas_Handle) {
+_canvas_focus :: proc(h: ^Canvas_State) {
 	if !canvas_take_focus(NS.id(h.view)) do (^Apple_Canvas)(h.extra).focus_wanted = true
 }
 
@@ -248,24 +248,24 @@ _canvas_focus :: proc(h: ^Canvas_Handle) {
 @(private)
 canvas_take_focus :: proc "c" (self: NS.id) -> bool {
 	v := (^NS.Object)(self)
-	if objc_handle(self, Canvas_Handle).canvas.on_key == nil || send(^NS.Object, v, "window") == nil do return false
+	if objc_handle(self, Canvas_State).canvas.on_key == nil || send(^NS.Object, v, "window") == nil do return false
 	return bool(send(NS.BOOL, v, "isFirstResponder")) || bool(send(NS.BOOL, v, "becomeFirstResponder"))
 }
 
 @(private)
 canvas_moved_to_window :: proc "c" (self: NS.id, _: NS.SEL) {
-	c := (^Apple_Canvas)(objc_handle(self, Canvas_Handle).extra)
+	c := (^Apple_Canvas)(objc_handle(self, Canvas_State).extra)
 	if c.focus_wanted && canvas_take_focus(self) do c.focus_wanted = false
 }
 
 @(private)
 canvas_can_become_first_responder :: proc "c" (self: NS.id, _: NS.SEL) -> NS.BOOL {
-	return NS.BOOL(objc_handle(self, Canvas_Handle).canvas.on_key != nil)
+	return NS.BOOL(objc_handle(self, Canvas_State).canvas.on_key != nil)
 }
 
 @(private)
 canvas_resign_first_responder :: proc "c" (self: NS.id, cmd: NS.SEL) -> NS.BOOL {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	canvas_key_blur(h)
 	return objc_send_super_bool(self, canvas_class, cmd)
@@ -294,7 +294,7 @@ canvas_key_of :: proc "c" (code: NS.Integer) -> (Key, bool) {
 // Each press with a UIKey to on_key; the presses it left (or all, without a key) go to super.
 @(private)
 canvas_presses :: proc "c" (self: NS.id, cmd: NS.SEL, presses, event: NS.id, down: bool) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	left := send(^NS.Object, objc_class_object("NSMutableSet"), "set")
 	all := send(^NS.Array, (^NS.Object)(presses), "allObjects")

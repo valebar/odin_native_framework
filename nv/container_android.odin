@@ -9,7 +9,7 @@ package nv
 // insets. The child fills the padded area with MATCH_PARENT params.
 
 @(private)
-_container_init :: proc(h: ^Container_Handle) {
+_container_init :: proc(h: ^Container_State) {
 	env := g_android.env
 	c := &h.container
 	view := nv_container_view_new(env, g_android.activity)
@@ -40,18 +40,18 @@ _container_init :: proc(h: ^Container_Handle) {
 }
 
 @(private)
-_container_set_color :: proc(h: ^Container_Handle) {
+_container_set_color :: proc(h: ^Container_State) {
 	gradient_drawable_set_color(g_android.env, jobject(h.box), android_argb(h.container.color)) // the drawable invalidates itself
 }
 
 @(private)
-_container_set_size :: proc(h: ^Container_Handle) {
+_container_set_size :: proc(h: ^Container_State) {
 	container_natural_size(g_android.env, jobject(h.root), h) // requests a layout
 }
 
 // A fixed width / height plus the margin in px, 0 for an axis that follows the child.
 @(private)
-container_natural_size :: proc(env: JNI_Env, view: jobject, h: ^Container_Handle) {
+container_natural_size :: proc(env: JNI_Env, view: jobject, h: ^Container_State) {
 	c := &h.container
 	m := c.margin
 	w := c.width > 0 ? android_dp(c.width) + android_dp(m.left) + android_dp(m.right) : 0

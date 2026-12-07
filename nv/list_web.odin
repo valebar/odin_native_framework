@@ -8,7 +8,7 @@ package nv
 // which asks the app for the item; a click selects the row and reports on_select.
 
 @(private)
-_list_init :: proc(h: ^List_Handle) {
+_list_init :: proc(h: ^List_State) {
 	list := js_list_create(h, h.list.item_height)
 	scope_on_dispose(web_release, rawptr(uintptr(list)))
 	h.root = web_view(list)
@@ -17,6 +17,6 @@ _list_init :: proc(h: ^List_Handle) {
 }
 
 @(private)
-_list_reload :: proc(h: ^List_Handle) {
+_list_reload :: proc(h: ^List_State) {
 	js_list_count(Web_Id(uintptr(h.table)), i32(list_count(h)))
 }

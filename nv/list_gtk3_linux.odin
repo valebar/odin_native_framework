@@ -60,7 +60,7 @@ GtkTreeIter :: struct {
 
 // After the GObject fields of a model instance.
 Tree_Data :: struct {
-	h:               ^List_Handle,
+	h:               ^List_State,
 	known:           i32, // the row count last reported to the tree
 	tree:            ^GtkWidget,
 	selection:       rawptr,
@@ -74,7 +74,7 @@ tree_data :: #force_inline proc "contextless" (model: rawptr) -> ^Tree_Data {
 	return (^Tree_Data)(uintptr(model) + uintptr(g_tree_offset))
 }
 
-_list_init :: proc(h: ^List_Handle) {
+_list_init :: proc(h: ^List_State) {
 	model := tree_model_new()
 	scope_on_dispose(unref_widget, model) // ours: the tree drops its own as it goes
 	d := tree_data(model)
@@ -127,7 +127,7 @@ _list_init :: proc(h: ^List_Handle) {
 // The rows that stay are drawn again; the count moves one signal per row added or removed, with
 // selection off meanwhile: a tree that loses its cursor row puts the cursor on another and would
 // select it. From no rows, the model goes back in whole (one pass instead of a signal per row).
-_list_reload :: proc(h: ^List_Handle) {
+_list_reload :: proc(h: ^List_State) {
 	d := tree_data(h.data_source)
 	n := i32(list_count(h))
 	gtk_tree_selection_set_mode(d.selection, GTK_SELECTION_NONE) // unselects too, as GTK 4's reload does

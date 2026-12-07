@@ -38,7 +38,7 @@ import "core:strings"
 }
 
 @(private)
-_nav_push :: proc(e: ^Page_Handle) {
+_nav_push :: proc(e: ^Page_State) {
 	root := (^GtkWidget)(e.root)
 	gx_show(root) // GTK 3: a stack ignores a hidden child as its visible one
 	gx_stack_add(g_linux.stack, root) // the stack owns the page from here on
@@ -47,7 +47,7 @@ _nav_push :: proc(e: ^Page_Handle) {
 }
 
 @(private)
-_nav_pop :: proc(top, below: ^Page_Handle) -> bool {
+_nav_pop :: proc(top, below: ^Page_State) -> bool {
 	gtk_stack_set_visible_child(g_linux.stack, (^GtkWidget)(below.root)) // an earlier child: slides right
 	nav_update_chrome(below)
 	return true
@@ -63,7 +63,7 @@ _nav_pop :: proc(top, below: ^Page_Handle) -> bool {
 // finalize a button inside its own "clicked" emission), so it waits for the transition to end; the
 // sliding page still draws and lays out, so its scope waits with it.
 @(private)
-_nav_release :: proc(e: ^Page_Handle) {
+_nav_release :: proc(e: ^Page_State) {
 	root := (^GtkWidget)(e.root)
 	if gtk_stack_get_transition_running(g_linux.stack) {
 		append(&g_linux.dying, Linux_Dying{root, e.scope})
@@ -75,37 +75,37 @@ _nav_release :: proc(e: ^Page_Handle) {
 
 // The header bar shows the top page only; a lower page's changes are picked up when it is shown again.
 @(private)
-_nav_title_changed :: proc(e: ^Page_Handle) {
+_nav_title_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do nav_set_title(e)
 }
 
 @(private)
-_nav_actions_changed :: proc(e: ^Page_Handle) {
+_nav_actions_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do nav_rebuild_actions(e)
 }
 
 @(private)
-_nav_leading_changed :: proc(e: ^Page_Handle) {
+_nav_leading_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do nav_set_leading(e)
 }
 
 @(private)
-_nav_trailing_changed :: proc(e: ^Page_Handle) {
+_nav_trailing_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do nav_set_trailing(e)
 }
 
 @(private)
-_nav_menu_changed :: proc(e: ^Page_Handle) {
+_nav_menu_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do gtk_widget_set_visible(g_linux.menu, gboolean(nav_shows_menu(e) && !e.bar_hidden))
 }
 
 @(private)
-_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+_nav_bar_hidden_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do nav_update_chrome(e)
 }
 
 @(private)
-nav_update_chrome :: proc(e: ^Page_Handle) {
+nav_update_chrome :: proc(e: ^Page_State) {
 	nav_set_title(e)
 	gtk_widget_set_visible(g_linux.back, len(g_nav) > 1 && !e.bar_hidden)
 	gtk_widget_set_visible(g_linux.menu, gboolean(nav_shows_menu(e) && !e.bar_hidden))
@@ -129,7 +129,7 @@ linux_header_visibility :: proc() {
 // holder's reference, so the first time a view is shown it gets one of its own, released with its
 // page's scope.
 @(private)
-nav_set_leading :: proc(e: ^Page_Handle) {
+nav_set_leading :: proc(e: ^Page_State) {
 	v := (^GtkWidget)(e.bar_leading)
 	if v == g_linux.leading_view do return
 	if g_linux.leading_view != nil do gx_box_remove(g_linux.leading, g_linux.leading_view)
@@ -145,7 +145,7 @@ nav_set_leading :: proc(e: ^Page_Handle) {
 
 // The holder before the actions shows the page's bar_trailing, by nav_set_leading's rules.
 @(private)
-nav_set_trailing :: proc(e: ^Page_Handle) {
+nav_set_trailing :: proc(e: ^Page_State) {
 	v := (^GtkWidget)(e.bar_trailing)
 	if v == g_linux.trailing_view do return
 	if g_linux.trailing_view != nil do gx_box_remove(g_linux.trailing, g_linux.trailing_view)
@@ -165,12 +165,12 @@ unref_widget :: proc(data: rawptr) {
 }
 
 @(private)
-nav_set_title :: proc(e: ^Page_Handle) {
+nav_set_title :: proc(e: ^Page_State) {
 	gx_set_title(strings.clone_to_cstring(e.bar_hidden ? "" : e.page.title, context.temp_allocator))
 }
 
 @(private)
-nav_rebuild_actions :: proc(e: ^Page_Handle) {
+nav_rebuild_actions :: proc(e: ^Page_State) {
 	// The header bar drops its reference on remove, so each button holds one of its own (ref_sink at
 	// creation) until an idle callback: this often runs inside one of these buttons' own "clicked"
 	// emission, and a finalized button is not allowed there.

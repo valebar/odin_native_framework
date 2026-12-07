@@ -288,7 +288,7 @@ flex_link_sizes :: proc(children: []Flex_Child, axis: Axis) {
 // The root's intrinsic size: a fixed width / height plus the margin, or -1 (NSViewNoIntrinsicMetric,
 // UIViewNoIntrinsicMetric) for an axis that follows the child.
 @(private)
-container_intrinsic :: proc "c" (h: ^Container_Handle) -> NS.Size {
+container_intrinsic :: proc "c" (h: ^Container_State) -> NS.Size {
 	c := &h.container
 	return {
 		c.width > 0 ? NS.Float(c.width + c.margin.left + c.margin.right) : -1,

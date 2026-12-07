@@ -22,7 +22,7 @@ import NS "core:sys/darwin/Foundation"
 }
 
 @(private)
-_input_init :: proc(h: ^Input_Handle) {
+_input_init :: proc(h: ^Input_State) {
 	field := objc_own(ui_text_field_new())
 	ui_text_field_set_border_style(field, h.input.plain ? UI_TEXT_BORDER_STYLE_NONE : UI_TEXT_BORDER_STYLE_ROUNDED_RECT)
 	ui_text_field_set_return_key_type(field, UI_RETURN_KEY_DONE)
@@ -46,18 +46,18 @@ _input_init :: proc(h: ^Input_Handle) {
 }
 
 @(private)
-_input_text :: proc(h: ^Input_Handle, allocator := context.allocator) -> string {
+_input_text :: proc(h: ^Input_State, allocator := context.allocator) -> string {
 	s := ui_text_field_text((^UI_Text_Field)(h.field))
 	return s == nil ? "" : strings.clone(s->odinString(), allocator)
 }
 
 @(private)
-_input_set_text :: proc(h: ^Input_Handle, text: string) {
+_input_set_text :: proc(h: ^Input_State, text: string) {
 	ui_text_field_set_text((^UI_Text_Field)(h.field), ns_string(text))
 }
 
 @(private)
-input_target_alloc :: proc(h: ^Input_Handle) -> NS.id {
+input_target_alloc :: proc(h: ^Input_State) -> NS.id {
 	cls := objc_class(&input_class, "NVInputTarget", "NSObject", {
 		{"nvChanged:", auto_cast input_changed, "v@:@"},
 		{"nvSubmit:", auto_cast input_submit, "v@:@"},
@@ -67,14 +67,14 @@ input_target_alloc :: proc(h: ^Input_Handle) -> NS.id {
 
 @(private)
 input_changed :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
-	h := objc_handle(self, Input_Handle)
+	h := objc_handle(self, Input_State)
 	context = h.ctx
 	input_notify(h, h.input.on_change)
 }
 
 @(private)
 input_submit :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
-	h := objc_handle(self, Input_Handle)
+	h := objc_handle(self, Input_State)
 	context = h.ctx
 	input_notify(h, h.input.on_submit)
 }
@@ -82,7 +82,7 @@ input_submit :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
 // The caret lands at the end. A selectAll: right after becomeFirstResponder may be dropped while
 // the keyboard comes up, so it runs from the next turn of the main queue (the field retained).
 @(private)
-_input_focus :: proc(h: ^Input_Handle, select_all: bool) {
+_input_focus :: proc(h: ^Input_State, select_all: bool) {
 	field := (^NS.Object)(h.field)
 	if !send(NS.BOOL, field, "becomeFirstResponder") || !select_all do return
 	send(nil, field, "retain")

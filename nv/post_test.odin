@@ -22,7 +22,7 @@ mock_post_worker :: proc(data: rawptr) {
 test_post_main_from_worker :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
-	run({title = "P", build = proc(user: rawptr, page: ^Page_Handle) -> View {
+	run({title = "P", build = proc(user: rawptr, page: Page_Handle) -> View {
 		return view(label_create({text = "body"}))
 	}})
 	mock_log_clear()

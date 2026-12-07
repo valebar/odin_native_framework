@@ -12,7 +12,7 @@ package nv
 import win "core:sys/windows"
 
 @(private)
-_input_init :: proc(h: ^Input_Handle) {
+_input_init :: proc(h: ^Input_State) {
 	container := win.CreateWindowExW(0, wstr(CLASS_INPUT), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 
@@ -31,7 +31,7 @@ _input_init :: proc(h: ^Input_Handle) {
 }
 
 @(private)
-_input_text :: proc(h: ^Input_Handle, allocator := context.allocator) -> string {
+_input_text :: proc(h: ^Input_State, allocator := context.allocator) -> string {
 	edit := win.HWND(h.field)
 	buf := make([]u16, win.GetWindowTextLengthW(edit) + 1, context.temp_allocator)
 	n := win.GetWindowTextW(edit, raw_data(buf), i32(len(buf)))
@@ -40,7 +40,7 @@ _input_text :: proc(h: ^Input_Handle, allocator := context.allocator) -> string 
 }
 
 @(private)
-_input_set_text :: proc(h: ^Input_Handle, text: string) {
+_input_set_text :: proc(h: ^Input_State, text: string) {
 	win.SetWindowTextW(win.HWND(h.field), wstr(text)) // sends EN_CHANGE, muted by h.silent
 }
 
@@ -48,7 +48,7 @@ _input_set_text :: proc(h: ^Input_Handle, text: string) {
 // of a dialog edit box. The width is just a sensible default for a flex-0 input.
 @(private)
 input_measure :: proc "contextless" (container: win.HWND) -> [2]i32 {
-	h := (^Input_Handle)(uintptr(win.GetWindowLongPtrW(container, win.GWLP_USERDATA)))
+	h := (^Input_State)(uintptr(win.GetWindowLongPtrW(container, win.GWLP_USERDATA)))
 	return {px(200), font_height(control_font(win.HWND(h.field))) + px(7)}
 }
 
@@ -58,7 +58,7 @@ input_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, 
 		cs := (^win.CREATESTRUCTW)(uintptr(lparam))
 		win.SetWindowLongPtrW(hwnd, win.GWLP_USERDATA, win.LONG_PTR(uintptr(cs.lpCreateParams)))
 	}
-	h := (^Input_Handle)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
+	h := (^Input_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
 	if h == nil || h.field == nil do return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 	context = h.ctx
 
@@ -115,13 +115,13 @@ edit_subclass_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.
 	switch msg {
 	case win.WM_CHAR:
 		if wparam == win.VK_RETURN {
-			h := (^Input_Handle)(uintptr(ref))
+			h := (^Input_State)(uintptr(ref))
 			context = h.ctx
 			input_notify(h, h.input.on_submit)
 			return 0 // the Edit would beep
 		}
 	case win.WM_PAINT: // a plain field's hint: the cue banner's grey is lost on a dark field
-		h := (^Input_Handle)(uintptr(ref))
+		h := (^Input_State)(uintptr(ref))
 		if !h.input.plain || h.input.placeholder == "" || win.GetWindowTextLengthW(hwnd) > 0 do break
 		r := win.DefSubclassProc(hwnd, msg, wparam, lparam)
 		context = h.ctx
@@ -151,7 +151,7 @@ edit_subclass_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.
 
 // The caret goes to the end unless everything is selected.
 @(private)
-_input_focus :: proc(h: ^Input_Handle, select_all: bool) {
+_input_focus :: proc(h: ^Input_State, select_all: bool) {
 	edit := win.HWND(h.field)
 	win.SetFocus(edit)
 	if select_all {
@@ -164,7 +164,7 @@ _input_focus :: proc(h: ^Input_Handle, select_all: bool) {
 
 // input_set_fill: a new brush, the box and the edit repainted on it.
 @(private)
-input_fill_changed :: proc(h: ^Input_Handle) {
+input_fill_changed :: proc(h: ^Input_State) {
 	if h.brush != nil do win.DeleteObject(win.HGDIOBJ(h.brush))
 	h.brush = h.fill.a > 0 ? rawptr(win.CreateSolidBrush(colorref(h.fill))) : nil
 	win.InvalidateRect(win.HWND(h.root), nil, true)

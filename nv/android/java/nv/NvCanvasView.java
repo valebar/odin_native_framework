@@ -11,7 +11,7 @@ import android.view.ScaleGestureDetector;
 import android.view.View;
 
 // Custom-drawn view; onDraw, touches, two fingers' pinch (with their turn) and the mouse wheel go to
-// Odin. `handle` is a ^Canvas_Handle. With `keys` (on_key) it is focusable, takes the focus on a
+// Odin. `handle` is a ^Canvas_State. With `keys` (on_key) it is focusable, takes the focus on a
 // touch or focus(), and hands its keys to Odin; the ones Odin leaves go on as usual.
 public final class NvCanvasView extends View {
     private final long handle;

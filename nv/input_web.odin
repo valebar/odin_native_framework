@@ -9,7 +9,7 @@ package nv
 import "core:strings"
 
 @(private)
-_input_init :: proc(h: ^Input_Handle) {
+_input_init :: proc(h: ^Input_State) {
 	field := web_create("input", "nv-input")
 	js_attr(field, "type", "text")
 	js_attr(field, "enterkeyhint", "done")
@@ -30,7 +30,7 @@ _input_init :: proc(h: ^Input_Handle) {
 }
 
 @(private)
-_input_text :: proc(h: ^Input_Handle, allocator := context.allocator) -> string {
+_input_text :: proc(h: ^Input_State, allocator := context.allocator) -> string {
 	field := Web_Id(uintptr(h.field))
 	buf: [256]u8
 	n := js_value(field, buf[:])
@@ -41,12 +41,12 @@ _input_text :: proc(h: ^Input_Handle, allocator := context.allocator) -> string 
 }
 
 @(private)
-_input_set_text :: proc(h: ^Input_Handle, text: string) {
+_input_set_text :: proc(h: ^Input_State, text: string) {
 	js_set_value(Web_Id(uintptr(h.field)), text)
 }
 
 // focus() (the soft keyboard follows when called from a tap), then the selection.
 @(private)
-_input_focus :: proc(h: ^Input_Handle, select_all: bool) {
+_input_focus :: proc(h: ^Input_State, select_all: bool) {
 	js_input_focus(Web_Id(uintptr(h.field)), b32(select_all))
 }

@@ -40,7 +40,7 @@ _bitmap_decode :: proc(b: ^Bitmap, data: []u8) -> bool {
 	return true
 }
 
-_image_init :: proc(h: ^Image_Handle) {
+_image_init :: proc(h: ^Image_State) {
 	area := (^GtkWidget)(g_object_new(nv_image_area_type(), nil))
 	gtk_widget_show(area)
 	g_object_set_data(area, "nv-image", h)
@@ -49,12 +49,12 @@ _image_init :: proc(h: ^Image_Handle) {
 	h.view = area // owned by the tree; a download that lands after the scope died is dropped (image_dispose)
 }
 
-image_update_size :: proc(h: ^Image_Handle) {
+image_update_size :: proc(h: ^Image_State) {
 	gtk_widget_queue_resize((^GtkWidget)(h.view))
 }
 
 on_image_draw :: proc "c" (area: ^GtkWidget, cr: ^cairo_t, user: gpointer) -> gboolean {
-	h := (^Image_Handle)(user)
+	h := (^Image_State)(user)
 	if h.bitmap == nil do return false
 	context = h.ctx
 	width, height := f64(gtk_widget_get_allocated_width(area)), f64(gtk_widget_get_allocated_height(area))

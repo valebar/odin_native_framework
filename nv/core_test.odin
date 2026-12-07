@@ -21,13 +21,13 @@ test_text_is_copied :: proc(t: ^testing.T) {
 	l := label_create({text = string(buf[:])})
 	b := button_create({title = string(buf[:])})
 	buf[0] = 'j'
-	testing.expect_value(t, l.label.text, "hello")
-	testing.expect_value(t, b.button.title, "hello")
+	testing.expect_value(t, state(l).label.text, "hello")
+	testing.expect_value(t, state(b).button.title, "hello")
 	label_set_text(l, string(buf[:]))
 	button_set_title(b, string(buf[:]))
 	buf[0] = 'y'
-	testing.expect_value(t, l.label.text, "jello")
-	testing.expect_value(t, b.button.title, "jello")
+	testing.expect_value(t, state(l).label.text, "jello")
+	testing.expect_value(t, state(b).button.title, "jello")
 	callback_exit()
 	expect_log(t, "label_init hello", "button_init hello", "label_set_text jello", "button_set_title jello")
 }
@@ -50,8 +50,8 @@ test_input_set_text_is_silent :: proc(t: ^testing.T) {
 	f := input_create({text = "a", on_change = on_change, on_submit = on_submit})
 	input_set_text(f, "abc")
 	callback_exit()
-	mock_type(f, "abcd")
-	mock_type(f, "abcd", submit = true)
+	mock_type(state(f), "abcd")
+	mock_type(state(f), "abcd", submit = true)
 	text := input_text(f)
 	testing.expect_value(t, text, "abcd")
 	delete(text)
@@ -77,7 +77,7 @@ test_bitmap_reference_counts :: proc(t: ^testing.T) {
 	testing.expect_value(t, bm.refs, 2)
 	bitmap_free(bm) // the app's reference; the image keeps the bitmap
 	testing.expect_value(t, bm.refs, 1)
-	testing.expect_value(t, image_natural_size(img), [2]f64{40, 20})
+	testing.expect_value(t, image_natural_size(state(img)), [2]f64{40, 20})
 	image_set_bitmap(img, nil)
 	callback_exit()
 	expect_log(t, "bitmap_decode 40x20", "image_init", "image_set_bitmap false", "bitmap_free 40x20")
@@ -101,7 +101,7 @@ test_font_reference_counts :: proc(t: ^testing.T) {
 	testing.expect(t, f != nil && f.family == "Tuffy" && f.weight == 700 && !f.italic && f.refs == 1)
 	push(mock_page(&b))
 	l := label_create({text = "x", style = {font = f}})
-	testing.expect(t, l.label.style.font == f && f.refs == 2)
+	testing.expect(t, state(l).label.style.font == f && f.refs == 2)
 	font_free(f) // the app's reference; the label keeps the font
 	testing.expect_value(t, f.refs, 1)
 	pop()
@@ -152,7 +152,7 @@ test_image_drops_stale_downloads :: proc(t: ^testing.T) {
 	bitmap_free(b2)
 	callback_exit()
 	mock_fetch_finish(0, {8, 8})
-	testing.expect(t, img.bitmap == b2 && img.fetch == nil)
+	testing.expect(t, state(img).bitmap == b2 && state(img).fetch == nil)
 
 	callback_enter()
 	push(mock_page(&b))
@@ -221,7 +221,7 @@ test_image_fit_rect :: proc(t: ^testing.T) {
 
 @(test)
 test_image_natural_size :: proc(t: ^testing.T) {
-	h := Image_Handle{image = {width = 30, height = 10}}
+	h := Image_State{image = {width = 30, height = 10}}
 	testing.expect_value(t, image_natural_size(&h), [2]f64{30, 10}) // no bitmap: as given
 	b := Bitmap{width = 40, height = 20}
 	h.bitmap = &b
@@ -237,7 +237,7 @@ test_image_natural_size :: proc(t: ^testing.T) {
 
 @(test)
 test_container_frame :: proc(t: ^testing.T) {
-	h := Container_Handle{container = {margin = {1, 2, 3, 4}, border_width = 5, padding = {10, 20, 30, 40}}}
+	h := Container_State{container = {margin = {1, 2, 3, 4}, border_width = 5, padding = {10, 20, 30, 40}}}
 	testing.expect_value(t, container_frame(&h), Insets{16, 27, 38, 49})
 }
 
@@ -250,11 +250,11 @@ test_progress_create :: proc(t: ^testing.T) {
 	mock_launch(&root)
 	callback_enter()
 	p := progress_create({value = 0.3})
-	testing.expect_value(t, p.progress.stroke, 4)
-	testing.expect_value(t, p.progress.size, 36)
-	testing.expect_value(t, p.container.container.width, 36)
-	testing.expect_value(t, p.container.container.child, p.canvas.root)
-	testing.expect_value(t, view(p), p.container.root)
+	testing.expect_value(t, state(p).progress.stroke, 4)
+	testing.expect_value(t, state(p).progress.size, 36)
+	testing.expect_value(t, state(p).container.container.width, 36)
+	testing.expect_value(t, state(p).container.container.child, state(p).canvas.root)
+	testing.expect_value(t, view(p), state(p).container.root)
 	progress_set_value(p, nil)
 	callback_exit()
 	expect_log(t, "canvas_init", "container_init", "canvas_redraw")
@@ -272,7 +272,7 @@ test_progress_follows_theme :: proc(t: ^testing.T) {
 	a := progress_create({})
 	b := progress_create({value = 0.5})
 	callback_exit()
-	testing.expect(t, g_progress == b && b.next == a && a.prev == b)
+	testing.expect(t, g_progress == state(b) && state(b).next == state(a) && state(a).prev == state(b))
 	expect_log(t, "canvas_init", "container_init", "canvas_init", "container_init")
 	mock.system_dark = true
 	theme_notify()

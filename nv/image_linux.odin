@@ -60,7 +60,7 @@ _draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alph
 }
 
 @(private)
-_image_set_bitmap :: proc(h: ^Image_Handle) {
+_image_set_bitmap :: proc(h: ^Image_State) {
 	image_update_size(h)
 	gtk_widget_queue_draw((^GtkWidget)(h.view))
 }

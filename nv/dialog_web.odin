@@ -12,7 +12,7 @@ package nv
 // inline; a light card (.nv-light) sets the light palette's variables for everything inside.
 
 @(private)
-_dialog_show :: proc(h: ^Dialog_Handle) {
+_dialog_show :: proc(h: ^Dialog_State) {
 	if h.dialog.modal {
 		scrim := js_create("div", "nv-dscrim")
 		js_style(scrim, "background", web_color(dialog_scrim(h)))
@@ -34,7 +34,7 @@ _dialog_show :: proc(h: ^Dialog_Handle) {
 }
 
 @(private)
-_dialog_close :: proc(h: ^Dialog_Handle) {
+_dialog_close :: proc(h: ^Dialog_State) {
 	js_release(Web_Id(uintptr(h.card)))
 	if h.scrim != nil do js_release(Web_Id(uintptr(h.scrim)))
 	scope_retire(h.scope)
@@ -42,7 +42,7 @@ _dialog_close :: proc(h: ^Dialog_Handle) {
 }
 
 @(private)
-_dialog_set_hidden :: proc(h: ^Dialog_Handle, hidden: bool) {
+_dialog_set_hidden :: proc(h: ^Dialog_State, hidden: bool) {
 	js_hidden(Web_Id(uintptr(h.card)), b32(hidden))
 	if h.scrim != nil do js_hidden(Web_Id(uintptr(h.scrim)), b32(hidden))
 	web_apply_modal()

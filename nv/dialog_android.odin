@@ -18,7 +18,7 @@ package nv
 @(private) ANDROID_SCRIM_ARGB :: 0x66000000
 
 @(private)
-_dialog_show :: proc(h: ^Dialog_Handle) {
+_dialog_show :: proc(h: ^Dialog_State) {
 	env := g_android.env
 	activity := g_android.activity
 	window := activity_get_window(env, activity)
@@ -69,7 +69,7 @@ _dialog_show :: proc(h: ^Dialog_Handle) {
 }
 
 @(private)
-_dialog_close :: proc(h: ^Dialog_Handle) {
+_dialog_close :: proc(h: ^Dialog_State) {
 	env := g_android.env
 	if h.card != nil do nv_input_listener_blur(env, jobject(h.card)) // a field's keyboard goes with it
 	for v in ([]rawptr{h.card, h.scrim}) {
@@ -85,7 +85,7 @@ _dialog_close :: proc(h: ^Dialog_Handle) {
 }
 
 @(private)
-_dialog_set_hidden :: proc(h: ^Dialog_Handle, hidden: bool) {
+_dialog_set_hidden :: proc(h: ^Dialog_State, hidden: bool) {
 	env := g_android.env
 	for v in ([]rawptr{h.card, h.scrim}) {
 		if v == nil do continue

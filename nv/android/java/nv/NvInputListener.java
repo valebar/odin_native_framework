@@ -9,7 +9,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.TextView;
 
-// Forwards EditText edits and the keyboard's action key to Odin; `handle` is a ^Input_Handle.
+// Forwards EditText edits and the keyboard's action key to Odin; `handle` is a ^Input_State.
 public final class NvInputListener implements TextWatcher, TextView.OnEditorActionListener {
     private final long handle;
 

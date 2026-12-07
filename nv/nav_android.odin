@@ -39,23 +39,23 @@ package nv
 @(private) MENU_SHOW_AS_ACTION_IF_ROOM :: 1
 
 @(private)
-_nav_push :: proc(e: ^Page_Handle) {
+_nav_push :: proc(e: ^Page_State) {
 	android_show(e)
 }
 
 @(private)
-_nav_pop :: proc(top, below: ^Page_Handle) -> bool {
+_nav_pop :: proc(top, below: ^Page_State) -> bool {
 	android_show(below)
 	return true
 }
 
 @(private)
-_nav_release :: proc(e: ^Page_Handle) {
+_nav_release :: proc(e: ^Page_State) {
 	scope_retire(e.scope) // setContentView already detached it; the scope holds the global refs
 }
 
 @(private)
-android_show :: proc(e: ^Page_Handle) {
+android_show :: proc(e: ^Page_State) {
 	activity_set_content_view(g_android.env, g_android.activity, jobject(e.root))
 	android_chrome(e)
 }
@@ -63,7 +63,7 @@ android_show :: proc(e: ^Page_Handle) {
 // Title, up arrow and (deferred by the framework, so an item can replace the menu from inside its
 // own click) the options menu.
 @(private)
-android_chrome :: proc(e: ^Page_Handle) {
+android_chrome :: proc(e: ^Page_State) {
 	env := g_android.env
 	activity := g_android.activity
 	if bar := activity_get_action_bar(env, activity); bar != nil {
@@ -89,12 +89,12 @@ android_chrome :: proc(e: ^Page_Handle) {
 }
 
 @(private)
-_nav_menu_changed :: proc(e: ^Page_Handle) {
+_nav_menu_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do android_chrome(e)
 }
 
 @(private)
-_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+_nav_bar_hidden_changed :: proc(e: ^Page_State) {
 	if e != g_nav[len(g_nav) - 1] do return
 	env := g_android.env
 	if bar := activity_get_action_bar(env, g_android.activity); bar != nil {
@@ -105,13 +105,13 @@ _nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
 }
 
 @(private)
-_nav_leading_changed :: proc(e: ^Page_Handle) {
+_nav_leading_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do android_set_leading(g_android.env, e)
 }
 
 // The page's leading view in the bar's holder; the view's reference belongs to its page's scope.
 @(private)
-android_set_leading :: proc(env: JNI_Env, e: ^Page_Handle) {
+android_set_leading :: proc(env: JNI_Env, e: ^Page_State) {
 	holder := g_android.bar_leading
 	if holder == nil do return
 	view_group_remove_all_views(env, holder)
@@ -122,13 +122,13 @@ android_set_leading :: proc(env: JNI_Env, e: ^Page_Handle) {
 }
 
 @(private)
-_nav_trailing_changed :: proc(e: ^Page_Handle) {
+_nav_trailing_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do android_set_trailing(g_android.env, e)
 }
 
 // The page's trailing view in the bar's right holder, as android_set_leading.
 @(private)
-android_set_trailing :: proc(env: JNI_Env, e: ^Page_Handle) {
+android_set_trailing :: proc(env: JNI_Env, e: ^Page_State) {
 	holder := g_android.bar_trailing
 	if holder == nil do return
 	view_group_remove_all_views(env, holder)
@@ -140,7 +140,7 @@ android_set_trailing :: proc(env: JNI_Env, e: ^Page_Handle) {
 
 // The ActionBar shows the top page only; a lower page's changes are picked up when it is shown again.
 @(private)
-_nav_title_changed :: proc(e: ^Page_Handle) {
+_nav_title_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do android_set_title(g_android.env, e.page.title)
 }
 
@@ -194,7 +194,7 @@ android_styled_text :: proc(env: JNI_Env, text: string, s: Text_Style, bold: boo
 }
 
 @(private)
-_nav_actions_changed :: proc(e: ^Page_Handle) {
+_nav_actions_changed :: proc(e: ^Page_State) {
 	if e == g_nav[len(g_nav) - 1] do activity_invalidate_options_menu(g_android.env, g_android.activity)
 }
 
@@ -263,13 +263,13 @@ jni_on_back :: proc "c" (env: JNI_Env, _: jclass) -> jboolean {
 	if d := dialog_top_modal(); d != nil {
 		callback_enter()
 		defer callback_exit()
-		dialog_close(d)
+		dialog_close(handle_of(d))
 		return 1
 	}
 	if s := scaffold_top_drawer(); s != nil { // an open drawer closes before anything pops
 		callback_enter()
 		defer callback_exit()
-		scaffold_close_drawer(s)
+		scaffold_close_drawer(handle_of(s))
 		return 1
 	}
 	if back_handled() do return 1

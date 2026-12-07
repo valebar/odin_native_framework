@@ -5,12 +5,12 @@ package nv
 // Windows container backend: an "NVContainer" window that is the margin box. It places its child
 // inside the margin, border and padding on WM_SIZE, and paints itself with GDI+ (a rounded rect
 // inset by the margin over the parent's background) into an off-screen bitmap. Its fill is also a
-// GDI brush (Container_Handle.box) that background_brush_of hands to every window inside it.
+// GDI brush (Container_State.box) that background_brush_of hands to every window inside it.
 
 import win "core:sys/windows"
 
 @(private)
-_container_init :: proc(h: ^Container_Handle) {
+_container_init :: proc(h: ^Container_State) {
 	wnd := win.CreateWindowExW(0, wstr(CLASS_CONTAINER), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 	h.root = View(wnd)
@@ -19,7 +19,7 @@ _container_init :: proc(h: ^Container_Handle) {
 }
 
 @(private)
-_container_set_color :: proc(h: ^Container_Handle) {
+_container_set_color :: proc(h: ^Container_State) {
 	container_make_brush(h)
 	// Every window inside erases with the new brush.
 	win.RedrawWindow(win.HWND(h.root), nil, nil, win.RedrawWindowFlags(u32(win.RedrawWindowFlags.RDW_INVALIDATE) | u32(win.RedrawWindowFlags.RDW_ERASE) | u32(win.RedrawWindowFlags.RDW_ALLCHILDREN)))
@@ -27,7 +27,7 @@ _container_set_color :: proc(h: ^Container_Handle) {
 
 // (Re)creates the solid brush of the fill; nil without a color.
 @(private)
-container_make_brush :: proc "contextless" (h: ^Container_Handle) {
+container_make_brush :: proc "contextless" (h: ^Container_State) {
 	if h.box != nil do win.DeleteObject(win.HGDIOBJ(h.box))
 	h.box = nil
 	if h.container.color.a <= 0 do return
@@ -36,8 +36,8 @@ container_make_brush :: proc "contextless" (h: ^Container_Handle) {
 }
 
 @(private)
-container_handle_of :: proc "contextless" (hwnd: win.HWND) -> ^Container_Handle {
-	return (^Container_Handle)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
+container_handle_of :: proc "contextless" (hwnd: win.HWND) -> ^Container_State {
+	return (^Container_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
 }
 
 // The insets in px, each side rounded on its own and summed, so measure, layout and paint agree
@@ -48,7 +48,7 @@ container_handle_of :: proc "contextless" (hwnd: win.HWND) -> ^Container_Handle 
 }
 
 @(private)
-container_px :: proc "contextless" (h: ^Container_Handle) -> Container_Px {
+container_px :: proc "contextless" (h: ^Container_State) -> Container_Px {
 	c := &h.container
 	b := px(c.border_width)
 	m := [4]i32{px(c.margin.left), px(c.margin.top), px(c.margin.right), px(c.margin.bottom)}
@@ -72,7 +72,7 @@ container_measure :: proc(hwnd: win.HWND) -> [2]i32 {
 }
 
 @(private)
-container_layout :: proc "contextless" (hwnd: win.HWND, h: ^Container_Handle) {
+container_layout :: proc "contextless" (hwnd: win.HWND, h: ^Container_State) {
 	if h.container.child == nil do return
 	rc: win.RECT
 	win.GetClientRect(hwnd, &rc)
@@ -95,7 +95,7 @@ rounded_rect_path :: proc "contextless" (x, y, w, h, r: f32) -> GpPath {
 }
 
 @(private)
-container_paint :: proc(hwnd: win.HWND, h: ^Container_Handle) {
+container_paint :: proc(hwnd: win.HWND, h: ^Container_State) {
 	ps: win.PAINTSTRUCT
 	dc := win.BeginPaint(hwnd, &ps)
 	defer win.EndPaint(hwnd, &ps)
@@ -187,6 +187,6 @@ container_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPAR
 
 // container_measure reads the new size; the Rows / Columns around lay out again.
 @(private)
-_container_set_size :: proc(h: ^Container_Handle) {
+_container_set_size :: proc(h: ^Container_State) {
 	flex_relayout_ancestors(win.HWND(h.root))
 }

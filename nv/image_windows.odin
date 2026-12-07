@@ -155,7 +155,7 @@ gdip_draw_image :: proc(g: GpGraphics, b: ^Bitmap, x, y, w, h: f64) {
 }
 
 @(private)
-_image_init :: proc(h: ^Image_Handle) {
+_image_init :: proc(h: ^Image_State) {
 	wnd := win.CreateWindowExW(0, wstr(CLASS_IMAGE), nil, win.WS_CHILD | win.WS_VISIBLE,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 	h.root = View(wnd)
@@ -164,7 +164,7 @@ _image_init :: proc(h: ^Image_Handle) {
 
 // The window is gone once its page popped (a download may finish later).
 @(private)
-_image_set_bitmap :: proc(h: ^Image_Handle) {
+_image_set_bitmap :: proc(h: ^Image_State) {
 	wnd := win.HWND(h.view)
 	if !win.IsWindow(wnd) do return
 	win.InvalidateRect(wnd, nil, false)
@@ -173,14 +173,14 @@ _image_set_bitmap :: proc(h: ^Image_Handle) {
 
 @(private)
 image_measure :: proc(hwnd: win.HWND) -> [2]i32 {
-	h := (^Image_Handle)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
+	h := (^Image_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
 	if h == nil do return {}
 	s := image_natural_size(h)
 	return {px(s.x), px(s.y)}
 }
 
 @(private)
-image_paint :: proc(hwnd: win.HWND, h: ^Image_Handle) {
+image_paint :: proc(hwnd: win.HWND, h: ^Image_State) {
 	ps: win.PAINTSTRUCT
 	dc := win.BeginPaint(hwnd, &ps)
 	defer win.EndPaint(hwnd, &ps)
@@ -217,7 +217,7 @@ image_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, 
 		cs := (^win.CREATESTRUCTW)(uintptr(lparam))
 		win.SetWindowLongPtrW(hwnd, win.GWLP_USERDATA, win.LONG_PTR(uintptr(cs.lpCreateParams)))
 	}
-	h := (^Image_Handle)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
+	h := (^Image_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
 	if h == nil do return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 	context = h.ctx
 

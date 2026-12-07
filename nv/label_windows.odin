@@ -11,7 +11,7 @@ import "core:strings"
 import win "core:sys/windows"
 
 @(private)
-_label_init :: proc(h: ^Label_Handle) {
+_label_init :: proc(h: ^Label_State) {
 	font := style_font(h.label.style, h.label.heading ? g_windows.title : g_windows.font)
 	label := label_new(h.label.text, g_windows.parking, win.WS_VISIBLE, font)
 	windows_label_lines(label, h.label.text)
@@ -21,7 +21,7 @@ _label_init :: proc(h: ^Label_Handle) {
 
 // Lays out again only when the natural size changed (the app may set the text on every keystroke).
 @(private)
-_label_set_text :: proc(h: ^Label_Handle, text: string) {
+_label_set_text :: proc(h: ^Label_State, text: string) {
 	label := win.HWND(h.root)
 	before := measure(label)
 	windows_label_lines(label, text) // before the text's repaint

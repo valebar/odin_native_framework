@@ -60,7 +60,10 @@ Scaffold :: struct {
 	user:   rawptr,
 }
 
-Scaffold_Handle :: struct {
+Scaffold_Handle :: Handle(Scaffold_State)
+
+@(private) Scaffold_State :: struct {
+	slot: Slot_Id,
 	scaffold:     Scaffold, // scaffold.tabs is not kept (see tabbar)
 	ctx:          runtime.Context,
 	root:         View, // the outer view, embedded by the app (the page's build returns it)
@@ -69,22 +72,23 @@ Scaffold_Handle :: struct {
 	tab:          int,
 	tabbar:       ^Tabbar_Handle, // nil without tabs
 	fab:          ^Fab_Handle,    // nil without a FAB
-	snack:        ^Container_Handle,
-	snack_label:  ^Label_Handle,
-	snack_button: ^Button_Handle,
+	snack:        ^Container_State,
+	snack_label:  ^Label_State,
+	snack_button: ^Button_State,
 	snack_action: proc(user: rawptr),
 	snack_user:   rawptr,
 	snack_shown:  bool,
+	snack_number: int, // of the last one shown
 	snack_timer:  ^Timer,
-	panel:        ^Container_Handle, // the drawer panel, nil without a drawer
+	panel:        ^Container_State, // the drawer panel, nil without a drawer
 	drawer_open:  bool,
 	drawer_hidden: bool, // scaffold_set_drawer_hidden
-	prev, next:   ^Scaffold_Handle,  // g_scaffolds, with a drawer only
+	prev, next:   ^Scaffold_State,  // g_scaffolds, with a drawer only
 }
 
 // Every live scaffold with a drawer, so theme_notify can recolor the panels (an open one too).
 // Linked through the handles, like g_progress; scaffold_dispose unlinks.
-@(private) g_scaffolds: ^Scaffold_Handle
+@(private) g_scaffolds: ^Scaffold_State
 
 // Where an overlay child sits (see Stack_Child): `sizes` children count toward the overlay's
 // natural size (the largest of them, margins included, and the base). A Stack's children all do;
@@ -130,7 +134,7 @@ Scaffold_Handle :: struct {
 	control:  rawptr, // NSSegmentedControl* / UITabBar* / LinearLayout / GtkBox* / NVTabbar HWND
 	target:   rawptr, // delegate / listeners, where the platform needs them
 	items:    rawptr, // backend per-tab data
-	scaffold: ^Scaffold_Handle,
+	scaffold: ^Scaffold_State,
 }
 
 // A one-shot main-thread timer: the backend's _post_delayed calls timer_fire after `ms`. Heap
@@ -152,11 +156,11 @@ Scaffold_Handle :: struct {
 
 // Makes the page's scaffold; call it from the page's `build` and return `view(h)`. One per
 // page; the views in `body`, the tab bodies and `drawer` belong to it.
-scaffold_create :: proc(s: Scaffold) -> ^Scaffold_Handle {
+scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 	assert(g_nav_building > 0 && g_scope_override == nil, "nv.scaffold_create belongs in a page's build")
 	page := g_nav[len(g_nav) - 1]
 	assert(page.scaffold == nil, "nv: one scaffold per page")
-	h := scope_new_in(Scaffold_Handle)
+	h := handle_new(Scaffold_State)
 	h.scaffold = s
 	h.scaffold.tabs = nil
 	h.ctx = context
@@ -188,16 +192,16 @@ scaffold_create :: proc(s: Scaffold) -> ^Scaffold_Handle {
 		g_backend.overlay_add(h.inner, h.fab.root, scaffold_fab_place(h))
 	}
 
-	h.snack_label = label_create({style = {color = {1, 1, 1, 1}}})
-	h.snack_button = button_create({on_click = scaffold_snack_clicked, user = h})
-	row := row_create({{view(h.snack_label), 1}, {view(h.snack_button), 0}}, spacing = 8)
+	h.snack_label = state(label_create({style = {color = {1, 1, 1, 1}}}))
+	h.snack_button = state(button_create({on_click = scaffold_snack_clicked, user = h}))
+	row := row_create({{h.snack_label.root, 1}, {h.snack_button.root, 0}}, spacing = 8)
 	top, bottom := container_create({}), container_create({}) // centre the row in the fixed height
-	h.snack = container_create({
+	h.snack = state(container_create({
 		child  = column_create({{view(top), 1}, {row, 0}, {view(bottom), 1}}),
 		color  = SNACK_COLOR, radius = 4, height = SNACK_HEIGHT, padding = {16, 0, 8, 0},
-	})
-	g_backend.overlay_add(h.inner, view(h.snack), scaffold_snack_place(h))
-	g_backend.view_set_hidden(view(h.snack), true)
+	}))
+	g_backend.overlay_add(h.inner, h.snack.root, scaffold_snack_place(h))
+	g_backend.view_set_hidden(h.snack.root, true)
 
 	root := h.inner.root
 	if len(s.tabs) > 0 {
@@ -220,25 +224,29 @@ scaffold_create :: proc(s: Scaffold) -> ^Scaffold_Handle {
 		h.outer.on_scrim, h.outer.user = scaffold_scrim_tapped, h
 		g_backend.overlay_scrim_init(h.outer)
 		g_backend.view_set_hidden(h.outer.scrim, true)
-		h.panel = container_create({child = s.drawer, color = theme_palette().background})
-		g_backend.overlay_add(h.outer, view(h.panel), {h = .Start, v = .Fill, width = DRAWER_WIDTH})
-		g_backend.view_set_hidden(view(h.panel), true)
+		h.panel = state(container_create({child = s.drawer, color = theme_palette().background}))
+		g_backend.overlay_add(h.outer, h.panel.root, {h = .Start, v = .Fill, width = DRAWER_WIDTH})
+		g_backend.view_set_hidden(h.panel.root, true)
 		root = h.outer.root
 		h.next = g_scaffolds
 		if g_scaffolds != nil do g_scaffolds.prev = h
 		g_scaffolds = h
 	}
 	h.root = root
-	return h
+	return handle_of(h)
 }
 
 @(private)
-scaffold_view :: proc(h: ^Scaffold_Handle) -> View {
+scaffold_view :: proc(handle: Scaffold_Handle) -> View {
+	h, ok := handle_get(handle, "view")
+	if !ok do return nil
 	return h.root
 }
 
 // Selects a tab (out-of-range indexes are ignored) and calls `on_tab`.
-scaffold_set_tab :: proc(h: ^Scaffold_Handle, index: int) {
+scaffold_set_tab :: proc(handle: Scaffold_Handle, index: int) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if h.tabbar == nil || index < 0 || index >= len(h.bodies) || index == h.tab do return
 	scaffold_switch(h, index)
 	h.tabbar.selected = index
@@ -248,69 +256,89 @@ scaffold_set_tab :: proc(h: ^Scaffold_Handle, index: int) {
 
 // The scrim keeps the pointer off the page and the page is disabled, so the keyboard can't reach
 // it either, as under a modal dialog.
-scaffold_open_drawer :: proc(h: ^Scaffold_Handle) {
+scaffold_open_drawer :: proc(handle: Scaffold_Handle) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if h.panel == nil || h.drawer_open do return
 	h.drawer_open = true
 	g_backend.view_set_enabled(h.outer.base, false)
 	g_backend.view_set_hidden(h.outer.scrim, false)
-	g_backend.view_set_hidden(view(h.panel), false)
+	g_backend.view_set_hidden(h.panel.root, false)
 }
 
-scaffold_close_drawer :: proc(h: ^Scaffold_Handle) {
+scaffold_close_drawer :: proc(handle: Scaffold_Handle) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if h.panel == nil || !h.drawer_open do return
 	h.drawer_open = false
-	g_backend.view_set_hidden(view(h.panel), true)
+	g_backend.view_set_hidden(h.panel.root, true)
 	g_backend.view_set_hidden(h.outer.scrim, true)
 	g_backend.view_set_enabled(h.outer.base, true)
 }
 
 // Hides (or shows again) the root bar's menu button and closes an open drawer: the drawer can't
 // be opened while hidden.
-scaffold_set_drawer_hidden :: proc(h: ^Scaffold_Handle, hidden: bool) {
+scaffold_set_drawer_hidden :: proc(handle: Scaffold_Handle, hidden: bool) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if h.panel == nil || h.drawer_hidden == hidden do return
 	h.drawer_hidden = hidden
-	if hidden do scaffold_close_drawer(h)
+	if hidden do scaffold_close_drawer(handle)
 	for e in g_nav do if e.scaffold == h do g_backend.nav_menu_changed(e)
 }
 
-// Shows a SnackBar over the bottom of the body, replacing the one showing.
-scaffold_show_snackbar :: proc(h: ^Scaffold_Handle, s: Snackbar) {
-	label_set_text(h.snack_label, s.message)
-	button_set_title(h.snack_button, s.action)
+// Shows a SnackBar over the bottom of the body, replacing the one showing. Returns its number
+// (scaffold_snackbar_shown), 0 for a dead handle.
+scaffold_show_snackbar :: proc(handle: Scaffold_Handle, s: Snackbar) -> (number: int) {
+	h, ok := handle_get(handle)
+	if !ok do return
+	label_set_text(handle_of(h.snack_label), s.message)
+	button_set_title(handle_of(h.snack_button), s.action)
 	color := s.color.a > 0 ? s.color : SNACK_COLOR
-	if h.snack.container.color != color do container_set_color(h.snack, color)
-	g_backend.view_set_hidden(view(h.snack_button), s.action == "")
+	if h.snack.container.color != color do container_set_color(handle_of(h.snack), color)
+	g_backend.view_set_hidden(h.snack_button.root, s.action == "")
 	height := f64(SNACK_HEIGHT + SNACK_LINE * strings.count(s.message, "\n"))
 	resized := height != h.snack.container.height
 	if resized {
-		container_set_size(h.snack, 0, height)
-		g_backend.overlay_place(h.inner, view(h.snack), scaffold_snack_place(h))
+		container_set_size(handle_of(h.snack), 0, height)
+		g_backend.overlay_place(h.inner, h.snack.root, scaffold_snack_place(h))
 	}
 	h.snack_action, h.snack_user = s.on_action, s.user
 	if h.snack_timer != nil do h.snack_timer.cancelled = true
 	h.snack_timer = timer_start(s.duration_ms > 0 ? s.duration_ms : 4000, scaffold_snack_expired, h)
+	h.snack_number += 1
+	number = h.snack_number
 	if h.snack_shown && !resized do return
 	if !h.snack_shown {
 		h.snack_shown = true
-		g_backend.view_set_hidden(view(h.snack), false)
+		g_backend.view_set_hidden(h.snack.root, false)
 	}
 	if h.fab != nil do g_backend.overlay_place(h.inner, h.fab.root, scaffold_fab_place(h))
+	return
 }
 
-scaffold_hide_snackbar :: proc(h: ^Scaffold_Handle) {
+// The number scaffold_show_snackbar gave the SnackBar showing, 0 when none shows.
+scaffold_snackbar_shown :: proc(handle: Scaffold_Handle) -> int {
+	h, ok := handle_get(handle)
+	return ok && h.snack_shown ? h.snack_number : 0
+}
+
+scaffold_hide_snackbar :: proc(handle: Scaffold_Handle) {
+	h, ok := handle_get(handle)
+	if !ok do return
 	if !h.snack_shown do return
 	h.snack_shown = false
 	if h.snack_timer != nil do h.snack_timer.cancelled = true
 	h.snack_timer = nil
 	h.snack_action, h.snack_user = nil, nil
-	g_backend.view_set_hidden(view(h.snack), true)
+	g_backend.view_set_hidden(h.snack.root, true)
 	if h.fab != nil do g_backend.overlay_place(h.inner, h.fab.root, scaffold_fab_place(h))
 }
 
 // Never touches the page: it may be freed by now (nav_detach_scaffold already cut the link).
 @(private)
 scaffold_dispose :: proc(data: rawptr) {
-	h := (^Scaffold_Handle)(data)
+	h := (^Scaffold_State)(data)
 	if h.snack_timer != nil do h.snack_timer.cancelled = true
 	if h.panel == nil do return
 	if h.prev != nil do h.prev.next = h.next
@@ -321,23 +349,23 @@ scaffold_dispose :: proc(data: rawptr) {
 // After a light / dark flip (theme_notify).
 @(private)
 scaffold_recolor :: proc() {
-	for s := g_scaffolds; s != nil; s = s.next do container_set_color(s.panel, theme_palette().background)
+	for s := g_scaffolds; s != nil; s = s.next do container_set_color(handle_of(s.panel), theme_palette().background)
 }
 
 @(private)
-scaffold_fab_place :: proc(h: ^Scaffold_Handle) -> Overlay_Place {
+scaffold_fab_place :: proc(h: ^Scaffold_State) -> Overlay_Place {
 	bottom: f64 = FAB_MARGIN
 	if h.snack_shown do bottom += h.snack.container.height + SNACK_MARGIN
 	return {h = .End, v = .End, margin = {0, 0, FAB_MARGIN, bottom}}
 }
 
 @(private)
-scaffold_snack_place :: proc(h: ^Scaffold_Handle) -> Overlay_Place {
+scaffold_snack_place :: proc(h: ^Scaffold_State) -> Overlay_Place {
 	return {h = .Fill, v = .End, margin = insets_all(SNACK_MARGIN), height = h.snack.container.height}
 }
 
 @(private)
-scaffold_switch :: proc(h: ^Scaffold_Handle, index: int) {
+scaffold_switch :: proc(h: ^Scaffold_State, index: int) {
 	g_backend.view_set_hidden(h.bodies[h.tab], true)
 	g_backend.view_set_hidden(h.bodies[index], false)
 	h.tab = index
@@ -345,27 +373,27 @@ scaffold_switch :: proc(h: ^Scaffold_Handle, index: int) {
 
 @(private)
 scaffold_snack_clicked :: proc(user: rawptr) {
-	h := (^Scaffold_Handle)(user)
+	h := (^Scaffold_State)(user)
 	cb, u := h.snack_action, h.snack_user
-	scaffold_hide_snackbar(h)
+	scaffold_hide_snackbar(handle_of(h))
 	if cb != nil do cb(u)
 }
 
 @(private)
 scaffold_snack_expired :: proc(user: rawptr) {
-	h := (^Scaffold_Handle)(user)
+	h := (^Scaffold_State)(user)
 	h.snack_timer = nil // timer_fire frees it
-	scaffold_hide_snackbar(h)
+	scaffold_hide_snackbar(handle_of(h))
 }
 
 @(private)
 scaffold_scrim_tapped :: proc(user: rawptr) {
-	scaffold_close_drawer((^Scaffold_Handle)(user))
+	scaffold_close_drawer(handle_of((^Scaffold_State)(user)))
 }
 
 // The top page's open drawer, which a back button / key closes before it pops anything.
 @(private)
-scaffold_top_drawer :: proc "contextless" () -> ^Scaffold_Handle {
+scaffold_top_drawer :: proc "contextless" () -> ^Scaffold_State {
 	if len(g_nav) == 0 do return nil
 	s := g_nav[len(g_nav) - 1].scaffold
 	return s != nil && s.drawer_open ? s : nil
@@ -374,7 +402,7 @@ scaffold_top_drawer :: proc "contextless" () -> ^Scaffold_Handle {
 // Whether the page's bar shows the leading menu button: like Flutter, on a page with a drawer and
 // no back button, unless the drawer is hidden. Contextless for the Win32 layout code.
 @(private)
-nav_shows_menu :: proc "contextless" (e: ^Page_Handle) -> bool {
+nav_shows_menu :: proc "contextless" (e: ^Page_State) -> bool {
 	return len(g_nav) == 1 && e == g_nav[0] && e.scaffold != nil && e.scaffold.panel != nil && !e.scaffold.drawer_hidden
 }
 
@@ -386,8 +414,8 @@ nav_menu_notify :: proc() {
 	if s == nil || s.drawer_hidden do return
 	callback_enter()
 	defer callback_exit()
-	if s.drawer_open do scaffold_close_drawer(s)
-	else do scaffold_open_drawer(s)
+	if s.drawer_open do scaffold_close_drawer(handle_of(s))
+	else do scaffold_open_drawer(handle_of(s))
 }
 
 @(private)

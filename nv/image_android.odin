@@ -67,7 +67,7 @@ _draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alph
 }
 
 @(private)
-_image_init :: proc(h: ^Image_Handle) {
+_image_init :: proc(h: ^Image_State) {
 	env := g_android.env
 	v := nv_image_view_new(env, g_android.activity)
 	scale := image_view_scale_type_value_of(env, image_scale_types[h.image.fit])
@@ -80,7 +80,7 @@ _image_init :: proc(h: ^Image_Handle) {
 }
 
 @(private)
-_image_set_bitmap :: proc(h: ^Image_Handle) {
+_image_set_bitmap :: proc(h: ^Image_State) {
 	env := g_android.env
 	v := jobject(h.view)
 	image_view_set_image_bitmap(env, v, h.bitmap != nil ? jobject(h.bitmap.native) : nil)

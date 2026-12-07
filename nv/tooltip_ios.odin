@@ -10,9 +10,9 @@ import NS "core:sys/darwin/Foundation"
 
 g_tip_bubble: ^NS.Object // owned; nil when none shows
 
-_canvas_tooltip :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {}
+_canvas_tooltip :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
 
-_tip_bubble_show :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {
+_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
 	_tip_bubble_hide()
 	window := (^NS.Object)(g_app.window)
 	if window == nil do return

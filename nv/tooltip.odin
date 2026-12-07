@@ -43,30 +43,30 @@ Tip_Item :: struct {
 // The transform and clip of each pushed level while a canvas draws (canvas_draw_notify), for the
 // rects automation and the tooltips record; h is nil outside a draw.
 g_frames: struct {
-	h: ^Canvas_Handle,
+	h: ^Canvas_State,
 	f: [65]Auto_Frame,
 }
 
 g_tip: struct {
 	// Hover (one mouse): the canvas under it, where, and the area its native tooltip is armed for.
-	hover:        ^Canvas_Handle,
+	hover:        ^Canvas_State,
 	hx, hy:       f64,
 	shown:        bool,
 	rect:         [4]f64,
 	text:         [dynamic]u8,
 	blocked:      bool, // pressed or scrolled in `rect`: nothing until the pointer leaves it
 	// Long press (touch).
-	press:        ^Canvas_Handle,
+	press:        ^Canvas_State,
 	px, py:       f64,
 	press_gen:    uintptr,
 	// The bubble: its canvas, and whether its press still holds it.
-	bubble:       ^Canvas_Handle,
+	bubble:       ^Canvas_State,
 	bubble_held:  bool,
 	bubble_gen:   uintptr,
 }
 
 // canvas_draw_notify's start: the frames, and the canvas's tooltip list emptied.
-tip_draw_begin :: proc(h: ^Canvas_Handle, width, height: f64) -> (tracking: bool) {
+tip_draw_begin :: proc(h: ^Canvas_State, width, height: f64) -> (tracking: bool) {
 	if t := h.tips; t != nil {
 		clear(&t.items)
 		clear(&t.text)
@@ -78,7 +78,7 @@ tip_draw_begin :: proc(h: ^Canvas_Handle, width, height: f64) -> (tracking: bool
 }
 
 // canvas_draw_notify's end: a hovered area may have moved or gone.
-tip_draw_end :: proc(h: ^Canvas_Handle, tracking: bool) {
+tip_draw_end :: proc(h: ^Canvas_State, tracking: bool) {
 	if tracking do g_frames.h = nil
 	if t := h.tips; t != nil {
 		// The tooltip areas and barriers with their indices (macOS's user data): a cursor-only area's move changes nothing.
@@ -99,7 +99,7 @@ tip_draw_end :: proc(h: ^Canvas_Handle, tracking: bool) {
 
 // For a backend that installs every area as a native tooltip (macOS): whether the areas changed
 // since it last asked.
-tip_items_changed :: proc(h: ^Canvas_Handle) -> bool {
+tip_items_changed :: proc(h: ^Canvas_State) -> bool {
 	t := h.tips
 	if t == nil || t.hash == t.synced do return false
 	t.synced = t.hash
@@ -107,7 +107,7 @@ tip_items_changed :: proc(h: ^Canvas_Handle) -> bool {
 }
 
 // Item i's text, "" for a barrier or a stale index.
-tip_item_text :: proc(h: ^Canvas_Handle, i: int) -> string {
+tip_item_text :: proc(h: ^Canvas_State, i: int) -> string {
 	t := h.tips
 	if t == nil || i < 0 || i >= len(t.items) do return ""
 	s := t.items[i].text
@@ -137,7 +137,7 @@ tip_record :: proc(p: ^Painter, r: [4]f64, text: string, cursor: Cursor, barrier
 }
 
 // The topmost area with a tooltip at (x, y), in canvas points; none under a barrier.
-tip_at :: proc(h: ^Canvas_Handle, x, y: f64) -> (text: string, rect: [4]f64, ok: bool) {
+tip_at :: proc(h: ^Canvas_State, x, y: f64) -> (text: string, rect: [4]f64, ok: bool) {
 	t := h.tips
 	if t == nil do return
 	#reverse for it in t.items {
@@ -151,7 +151,7 @@ tip_at :: proc(h: ^Canvas_Handle, x, y: f64) -> (text: string, rect: [4]f64, ok:
 
 // The canvas's scope disposer (canvas_create): nothing may point at it any more.
 tip_canvas_dispose :: proc(data: rawptr) {
-	h := (^Canvas_Handle)(data)
+	h := (^Canvas_State)(data)
 	if g_tip.hover == h do g_tip.hover, g_tip.shown, g_tip.blocked = nil, false, false
 	if g_cursor.h == h do g_cursor.h, g_cursor.now = nil, .Default
 	if g_tip.press == h do g_tip.press = nil
@@ -168,7 +168,7 @@ tip_canvas_dispose :: proc(data: rawptr) {
 
 // Called by the desktop backends for a mouse moving over the canvas with no button down, and with
 // `inside` false when it left.
-canvas_hover_notify :: proc(h: ^Canvas_Handle, x, y: f64, inside := true) {
+canvas_hover_notify :: proc(h: ^Canvas_State, x, y: f64, inside := true) {
 	callback_enter() // the backend's tooltip allocates (wstr)
 	defer callback_exit()
 	if !inside || !scope_live(h.scope) {
@@ -214,14 +214,14 @@ tip_hover_hide :: proc() {
 }
 
 // A press or a scroll on h: its tooltip goes and stays away while the pointer is in that area.
-tip_hover_block :: proc(h: ^Canvas_Handle) {
+tip_hover_block :: proc(h: ^Canvas_State) {
 	if g_tip.hover != h || !g_tip.shown do return
 	tip_hover_hide()
 	g_tip.blocked = true
 }
 
 // The text the hovered canvas's native tooltip shows now ("" for none).
-tip_hover_text :: proc(h: ^Canvas_Handle) -> string {
+tip_hover_text :: proc(h: ^Canvas_State) -> string {
 	return g_tip.hover == h && g_tip.shown ? string(g_tip.text[:]) : ""
 }
 
@@ -243,7 +243,7 @@ tip_hide_all :: proc() {
 
 // canvas_pointer_notify's part, before on_pointer: a press hides the tooltips and, by touch on an
 // area with one, starts a long press; its end lets a shown bubble go TIP_HIDE_MS later.
-tip_pointer :: proc(h: ^Canvas_Handle, kind: Pointer, x, y: f64, touch: bool) {
+tip_pointer :: proc(h: ^Canvas_State, kind: Pointer, x, y: f64, touch: bool) {
 	switch kind {
 	case .Down:
 		tip_hover_block(h)

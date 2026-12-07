@@ -23,7 +23,7 @@ import win "core:sys/windows"
 @(private) SCRIM_ALPHA   :: 0x66 // the scaffold's; a dialog's comes from dialog_scrim
 
 @(private)
-_dialog_show :: proc(h: ^Dialog_Handle) {
+_dialog_show :: proc(h: ^Dialog_State) {
 	host := g_windows.root
 	if h.dialog.modal {
 		scrim := win.CreateWindowExW(win.WS_EX_LAYERED, wstr(CLASS_SCRIM), nil,
@@ -50,7 +50,7 @@ _dialog_show :: proc(h: ^Dialog_Handle) {
 }
 
 @(private)
-_dialog_close :: proc(h: ^Dialog_Handle) {
+_dialog_close :: proc(h: ^Dialog_State) {
 	card := win.HWND(h.card)
 	if win.IsChild(card, win.GetFocus()) do win.SetFocus(g_windows.parking) // the focus would die with the card
 	win.SetWindowLongPtrW(card, win.GWLP_USERDATA, 0) // the handle is freed before the destroy message arrives
@@ -64,7 +64,7 @@ _dialog_close :: proc(h: ^Dialog_Handle) {
 }
 
 @(private)
-_dialog_set_hidden :: proc(h: ^Dialog_Handle, hidden: bool) {
+_dialog_set_hidden :: proc(h: ^Dialog_State, hidden: bool) {
 	for w in ([]rawptr{h.scrim, h.card}) {
 		if w != nil do win.ShowWindow(win.HWND(w), hidden ? win.SW_HIDE : win.SW_SHOW)
 	}
@@ -139,7 +139,7 @@ dialog_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		cs := (^win.CREATESTRUCTW)(uintptr(lparam))
 		win.SetWindowLongPtrW(hwnd, win.GWLP_USERDATA, win.LONG_PTR(uintptr(cs.lpCreateParams)))
 	}
-	h := (^Dialog_Handle)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
+	h := (^Dialog_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
 	if h == nil do return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 	context = h.ctx
 

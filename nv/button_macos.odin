@@ -12,7 +12,7 @@ import NS "core:sys/darwin/Foundation"
 @(private) button_class: NS.Class
 
 @(private)
-_button_init :: proc(h: ^Button_Handle) {
+_button_init :: proc(h: ^Button_State) {
 	t := objc_own(button_target_alloc(h)) // weak target; lives as long as the handle's scope
 	button := button_push(ns_string(h.button.title), t, intrinsics.objc_find_selector("nvClick:")) // autoreleased
 	objc_own(button)->retain() // *_create returns owned views
@@ -27,12 +27,12 @@ _button_init :: proc(h: ^Button_Handle) {
 }
 
 @(private)
-_button_set_title :: proc(h: ^Button_Handle, title: string) {
+_button_set_title :: proc(h: ^Button_State, title: string) {
 	button_set_title_ns((^Button_View)(h.control), ns_string(title))
 }
 
 @(private)
-button_target_alloc :: proc(h: ^Button_Handle) -> NS.id {
+button_target_alloc :: proc(h: ^Button_State) -> NS.id {
 	cls := objc_class(&button_class, "NVButtonTarget", "NSObject", {
 		{"nvClick:", auto_cast button_clicked, "v@:@"},
 	})
@@ -41,7 +41,7 @@ button_target_alloc :: proc(h: ^Button_Handle) -> NS.id {
 
 @(private)
 button_clicked :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
-	h := objc_handle(self, Button_Handle)
+	h := objc_handle(self, Button_State)
 	context = h.ctx
 	button_notify(h)
 }

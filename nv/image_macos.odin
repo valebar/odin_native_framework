@@ -12,7 +12,7 @@ import AK "vendor:darwin/AppKit"
 @(private) image_class: NS.Class
 
 @(private)
-_image_init :: proc(h: ^Image_Handle) {
+_image_init :: proc(h: ^Image_State) {
 	cls := objc_class(&image_class, "NVImageView", "NSView", {
 		{"drawRect:", auto_cast image_draw_rect, "v@:{CGRect={CGPoint=dd}{CGSize=dd}}"},
 		{"isFlipped", auto_cast canvas_yes, "B@:"},
@@ -26,7 +26,7 @@ _image_init :: proc(h: ^Image_Handle) {
 }
 
 @(private)
-_image_set_bitmap :: proc(h: ^Image_Handle) {
+_image_set_bitmap :: proc(h: ^Image_State) {
 	view := (^AK.View)(h.view)
 	send(nil, view, "invalidateIntrinsicContentSize")
 	send(nil, view, "setNeedsDisplay:", NS.BOOL(true))
@@ -34,7 +34,7 @@ _image_set_bitmap :: proc(h: ^Image_Handle) {
 
 @(private)
 image_draw_rect :: proc "c" (self: NS.id, _: NS.SEL, _: NS.Rect) {
-	h := objc_handle(self, Image_Handle)
+	h := objc_handle(self, Image_State)
 	if h.bitmap == nil do return
 	context = h.ctx
 	gc := send(^Graphics_Context, Graphics_Context, "currentContext")
@@ -46,6 +46,6 @@ image_draw_rect :: proc "c" (self: NS.id, _: NS.SEL, _: NS.Rect) {
 
 @(private)
 image_intrinsic_size :: proc "c" (self: NS.id, _: NS.SEL) -> NS.Size {
-	s := image_natural_size(objc_handle(self, Image_Handle))
+	s := image_natural_size(objc_handle(self, Image_State))
 	return {NS.Float(s.x), NS.Float(s.y)}
 }

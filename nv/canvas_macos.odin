@@ -16,7 +16,7 @@ import AK "vendor:darwin/AppKit"
 @(private) canvas_class: NS.Class
 
 @(private)
-_canvas_init :: proc(h: ^Canvas_Handle) {
+_canvas_init :: proc(h: ^Canvas_State) {
 	cls := objc_class(&canvas_class, "NVCanvasView", "NSView", {
 		{"drawRect:", auto_cast canvas_draw_rect, "v@:{CGRect={CGPoint=dd}{CGSize=dd}}"},
 		{"isFlipped", auto_cast canvas_yes, "B@:"},
@@ -54,7 +54,7 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 }
 
 @(private)
-_canvas_redraw :: proc(h: ^Canvas_Handle) {
+_canvas_redraw :: proc(h: ^Canvas_State) {
 	if apple_canvas_park_redraw(h) do return
 	send(nil, (^AK.View)(h.view), "setNeedsDisplay:", NS.BOOL(true))
 }
@@ -71,7 +71,7 @@ canvas_yes :: proc "c" (_: NS.id, _: NS.SEL) -> NS.BOOL {
 
 @(private)
 canvas_draw_rect :: proc "c" (self: NS.id, _: NS.SEL, _: NS.Rect) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	NS.scoped_autoreleasepool() // the frame's strings, colors and fonts go with the frame
 	gc := send(^Graphics_Context, Graphics_Context, "currentContext")
@@ -98,7 +98,7 @@ canvas_location :: proc "c" (self: NS.id, event: NS.id) -> NS.Point {
 
 @(private)
 canvas_mouse :: proc "c" (self: NS.id, event: NS.id, kind: Pointer) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	p := canvas_location(self, event)
 	canvas_pointer_notify(h, kind, f64(p.x), f64(p.y), canvas_mods(event))
@@ -128,7 +128,7 @@ canvas_mouse_down :: proc "c" (self: NS.id, _: NS.SEL, e: NS.id) {
 // the opposite of on_scroll; without precise deltas (a mouse wheel) it counts lines.
 @(private)
 canvas_scroll_wheel :: proc "c" (self: NS.id, _: NS.SEL, event: NS.id) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	if h.canvas.on_scroll == nil {
 		next := send(^NS.Object, (^NS.Object)(self), "nextResponder")
@@ -160,7 +160,7 @@ canvas_rotate :: proc "c" (self: NS.id, _: NS.SEL, event: NS.id) {
 
 @(private)
 canvas_gesture :: proc "c" (self: NS.id, event: NS.id, part: u8) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	if h.canvas.on_scale == nil {
 		next := send(^NS.Object, (^NS.Object)(self), "nextResponder")
@@ -204,32 +204,32 @@ apple_offscreen_leave :: proc(_: rawptr) {
 }
 
 @(private)
-_canvas_focus :: proc(h: ^Canvas_Handle) {
+_canvas_focus :: proc(h: ^Canvas_State) {
 	if !canvas_take_focus(NS.id(h.view)) do (^Apple_Canvas)(h.extra).focus_wanted = true
 }
 
 // The first responder, for a canvas with on_key in a window.
 @(private)
 canvas_take_focus :: proc "c" (self: NS.id) -> bool {
-	if objc_handle(self, Canvas_Handle).canvas.on_key == nil do return false
+	if objc_handle(self, Canvas_State).canvas.on_key == nil do return false
 	window := send(^NS.Object, (^NS.Object)(self), "window")
 	return window != nil && bool(send(NS.BOOL, window, "makeFirstResponder:", self))
 }
 
 @(private)
 canvas_moved_to_window :: proc "c" (self: NS.id, _: NS.SEL) {
-	c := (^Apple_Canvas)(objc_handle(self, Canvas_Handle).extra)
+	c := (^Apple_Canvas)(objc_handle(self, Canvas_State).extra)
 	if c.focus_wanted && canvas_take_focus(self) do c.focus_wanted = false
 }
 
 @(private)
 canvas_accepts_first_responder :: proc "c" (self: NS.id, _: NS.SEL) -> NS.BOOL {
-	return NS.BOOL(objc_handle(self, Canvas_Handle).canvas.on_key != nil)
+	return NS.BOOL(objc_handle(self, Canvas_State).canvas.on_key != nil)
 }
 
 @(private)
 canvas_resign_first_responder :: proc "c" (self: NS.id, cmd: NS.SEL) -> NS.BOOL {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	canvas_key_blur(h)
 	return objc_send_super_bool(self, canvas_class, cmd)
@@ -257,7 +257,7 @@ canvas_key_of :: proc "c" (code: u16) -> (Key, bool) {
 
 @(private)
 canvas_key :: proc "c" (self: NS.id, event: NS.id, down: bool) {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	if key, ok := canvas_key_of(send(u16, (^NS.Object)(event), "keyCode")); ok && canvas_key_notify(h, key, down, canvas_mods(event)) do return
 	if next := send(^NS.Object, (^NS.Object)(self), "nextResponder"); next != nil {

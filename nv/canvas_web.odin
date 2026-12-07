@@ -11,7 +11,7 @@ package nv
 // them at a clip_pop, whose restore brings back the state saved at its clip_push).
 
 @(private)
-_canvas_init :: proc(h: ^Canvas_Handle) {
+_canvas_init :: proc(h: ^Canvas_State) {
 	view := js_canvas_create(h, h.canvas.on_key != nil)
 	scope_on_dispose(web_release, rawptr(uintptr(view)))
 	h.root = web_view(view)
@@ -19,13 +19,13 @@ _canvas_init :: proc(h: ^Canvas_Handle) {
 }
 
 @(private)
-_canvas_redraw :: proc(h: ^Canvas_Handle) {
+_canvas_redraw :: proc(h: ^Canvas_State) {
 	js_canvas_redraw(Web_Id(uintptr(h.view)))
 }
 
 // Focused once it is in the document (nv.js).
 @(private)
-_canvas_focus :: proc(h: ^Canvas_Handle) {
+_canvas_focus :: proc(h: ^Canvas_State) {
 	js_canvas_focus(Web_Id(uintptr(h.view)))
 }
 

@@ -25,7 +25,7 @@ _bitmap_free :: proc(b: ^Bitmap) {
 }
 
 @(private)
-_image_init :: proc(h: ^Image_Handle) {
+_image_init :: proc(h: ^Image_State) {
 	view := web_create("div", "nv-image nv-fw nv-fh")
 	img := web_create("img")
 	js_attr(img, "alt", "")
@@ -37,7 +37,7 @@ _image_init :: proc(h: ^Image_Handle) {
 }
 
 @(private)
-_image_set_bitmap :: proc(h: ^Image_Handle) {
+_image_set_bitmap :: proc(h: ^Image_State) {
 	s := image_natural_size(h)
 	view := web_id(h.root)
 	js_style(view, "--nv-w", web_px(s.x))

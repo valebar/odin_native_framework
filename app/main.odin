@@ -30,14 +30,14 @@ import nv "../nv"
 State :: struct {
 	items:   int,
 	visible: [dynamic]int, // item numbers that match the filter
-	header:  ^nv.Label_Handle,
-	list:    ^nv.List_Handle,
-	list2:   ^nv.List_Handle,
-	filter:  ^nv.Input_Handle,
-	clear:   ^nv.Button_Handle,
-	tip:     ^nv.Button_Handle,
-	ask:     ^nv.Input_Handle, // the input inside the Ask dialog, while it is open
-	canvas:  ^nv.Canvas_Handle,
+	header:  nv.Label_Handle,
+	list:    nv.List_Handle,
+	list2:   nv.List_Handle,
+	filter:  nv.Input_Handle,
+	clear:   nv.Button_Handle,
+	tip:     nv.Button_Handle,
+	ask:     nv.Input_Handle, // the input inside the Ask dialog, while it is open
+	canvas:  nv.Canvas_Handle,
 	logo:    ^nv.Bitmap, // decoded from the bytes embedded below, drawn on the canvas
 	font:    ^nv.Font,   // loaded from an asset file; nil if it is missing, which means the system font
 	strokes: [dynamic][dynamic][2]f64,
@@ -56,7 +56,7 @@ main :: proc() {
 		on_change = proc(user: rawptr) {
 			s := (^State)(user)
 			fmt.println("dark:", nv.theme_dark())
-			if s.canvas != nil do nv.canvas_redraw(s.canvas)
+			if s.canvas != {} do nv.canvas_redraw(s.canvas)
 		},
 		user = state,
 	})
@@ -103,17 +103,17 @@ ask_filter :: proc(user: rawptr) {
 		width   = 360,
 		radius  = 16,
 		scrim   = {0, 0, 0.2, 0.5},
-		build   = proc(user: rawptr, _: ^nv.Dialog_Handle) -> nv.View {
+		build   = proc(user: rawptr, _: nv.Dialog_Handle) -> nv.View {
 			s := (^State)(user)
 			text := nv.input_text(s.filter, context.temp_allocator)
 			s.ask = nv.input_create({placeholder = "Digits", text = text, keyboard = .Number, style = {font = s.font, size = 18}})
 			return nv.view(s.ask)
 		},
 		buttons = {
-			{title = "Cancel", on_click = proc(_: rawptr, d: ^nv.Dialog_Handle) {
+			{title = "Cancel", on_click = proc(_: rawptr, d: nv.Dialog_Handle) {
 				nv.dialog_close(d)
 			}},
-			{title = "Apply", user = s, on_click = proc(user: rawptr, d: ^nv.Dialog_Handle) {
+			{title = "Apply", user = s, on_click = proc(user: rawptr, d: nv.Dialog_Handle) {
 				s := (^State)(user)
 				text := nv.input_text(s.ask, context.temp_allocator)
 				nv.input_set_text(s.filter, text)
@@ -122,7 +122,7 @@ ask_filter :: proc(user: rawptr) {
 			}},
 		},
 		on_close = proc(user: rawptr) {
-			(^State)(user).ask = nil
+			(^State)(user).ask = {}
 			fmt.println("ask closed")
 		},
 		user = s,
@@ -136,12 +136,12 @@ show_tip :: proc(user: rawptr) {
 	nv.dialog_show({
 		title   = "Tip",
 		content = nv.view(msg),
-		buttons = {{title = "Got it", on_click = proc(_: rawptr, d: ^nv.Dialog_Handle) { nv.dialog_close(d) }}},
+		buttons = {{title = "Got it", on_click = proc(_: rawptr, d: nv.Dialog_Handle) { nv.dialog_close(d) }}},
 		on_close = proc(_: rawptr) { fmt.println("tip closed") },
 	})
 }
 
-build :: proc(user: rawptr, page: ^nv.Page_Handle) -> nv.View {
+build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	s := (^State)(user)
 	apply_filter(s, "")
 
@@ -159,7 +159,7 @@ build :: proc(user: rawptr, page: ^nv.Page_Handle) -> nv.View {
 		on_select = proc(user: rawptr, index: int) {
 			s := (^State)(user)
 			n := s.visible[index]
-			fmt.printfln("selected %d (cells created: %d + %d)", n, s.list.cells_created, s.list2.cells_created)
+			fmt.printfln("selected %d (cells created: %d + %d)", n, nv.list_cells_created(s.list), nv.list_cells_created(s.list2))
 			push_detail(s, fmt.tprintf("Item %d", n), 1)
 		},
 		item_height = 44,
@@ -239,13 +239,13 @@ header_text :: proc(s: ^State) -> string {
 // Its widget handles are leaked on pop, like the root page's: handles have no destroy yet.
 Detail :: struct {
 	s:     ^State,
-	page:  ^nv.Page_Handle, // valid until on_pop
+	page:  nv.Page_Handle, // valid until on_pop
 	title: string,
 	level: int,
-	more:  ^nv.Button_Handle,
-	back:  ^nv.Button_Handle,
-	card:  ^nv.Container_Handle, // the header card; tinted while editing
-	done:  ^nv.Progress_Handle,  // determinate, stepped by its button
+	more:  nv.Button_Handle,
+	back:  nv.Button_Handle,
+	card:  nv.Container_Handle, // the header card; tinted while editing
+	done:  nv.Progress_Handle,  // determinate, stepped by its button
 	steps: int, // tenths shown by done
 }
 
@@ -281,7 +281,7 @@ detail_done :: proc(user: rawptr) {
 	nv.container_set_color(d.card, CARD_COLOR)
 }
 
-detail_build :: proc(user: rawptr, page: ^nv.Page_Handle) -> nv.View {
+detail_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	d := (^Detail)(user)
 	d.page = page
 	label := nv.label_create({text = fmt.tprintf("%s, level %d", d.title, d.level), heading = true})
@@ -305,8 +305,8 @@ detail_build :: proc(user: rawptr, page: ^nv.Page_Handle) -> nv.View {
 				modal   = true,
 				dismissible = true,
 				buttons = {
-					{title = "Stay", on_click = proc(_: rawptr, d: ^nv.Dialog_Handle) { nv.dialog_close(d) }},
-					{title = "Leave", on_click = proc(_: rawptr, _: ^nv.Dialog_Handle) { nv.pop() }},
+					{title = "Stay", on_click = proc(_: rawptr, d: nv.Dialog_Handle) { nv.dialog_close(d) }},
+					{title = "Leave", on_click = proc(_: rawptr, _: nv.Dialog_Handle) { nv.pop() }},
 				},
 				on_close = proc(_: rawptr) { fmt.println("leave closed") },
 			})
@@ -405,8 +405,8 @@ Bench :: struct {
 	frames:      int,
 	draw:        time.Duration, // inside on_draw's workload, summed
 	start:       time.Tick,
-	label:       ^nv.Label_Handle,
-	canvas:      ^nv.Canvas_Handle,
+	label:       nv.Label_Handle,
+	canvas:      nv.Canvas_Handle,
 }
 
 Bench_Kind :: enum { Rects, Lines, Text, Mixed }
@@ -422,7 +422,7 @@ push_bench :: proc(s: ^State) {
 	})
 }
 
-bench_build :: proc(user: rawptr, page: ^nv.Page_Handle) -> nv.View {
+bench_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	b := (^Bench)(user)
 	b.label = nv.label_create({text = "Pick a workload", heading = true})
 	b.canvas = nv.canvas_create({on_draw = bench_draw, user = b})

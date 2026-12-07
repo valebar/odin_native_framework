@@ -20,10 +20,10 @@ test_push_and_pop :: proc(t: ^testing.T) {
 	callback_enter() // a click on the root page
 	bh := push(mock_page(&b))
 	expect_log(t, "build B", "label_init B", "nav_push B")
-	testing.expect(t, len(g_nav) == 2 && g_nav[1] == bh)
+	testing.expect(t, len(g_nav) == 2 && g_nav[1] == state(bh))
 	pop()
 	expect_log(t, "nav_pop B -> Root", "nav_release B", "on_pop B") // retired, not destroyed: the click still runs
-	testing.expect_value(t, b.label.label.text, "B")
+	testing.expect_value(t, state(b.label).label.text, "B")
 	callback_exit()
 	expect_log(t, "release label B")
 	testing.expect_value(t, len(g_nav), 1)
@@ -46,7 +46,7 @@ test_pop_from_dialog_button :: proc(t: ^testing.T) {
 	callback_exit()
 	mock_log_clear()
 
-	button_notify(d.handle.buttons[1].handle)
+	button_notify(state(d.handle).buttons[1].handle)
 	expect_log(t, "nav_pop B -> Root", "dialog_close D", "on_close D", "nav_release B", "on_pop B",
 		// only after the click returned: the dialog's body (LIFO), then the page
 		"release flex", "release flex", "release button Leave", "release button Stay", "release label D",
@@ -70,7 +70,7 @@ test_push_from_click_flushes :: proc(t: ^testing.T) {
 	expect_log(t, "build B", "label_init B", "nav_push B", "label_init D", "flex_create Vertical 1", "dialog_show D",
 		"build C", "label_init C", "dialog_set_hidden D true", "nav_push C")
 	callback_exit()
-	testing.expect(t, len(g_nav) == 3 && g_nav[2] == b.pushed && d.handle.page == b.handle)
+	testing.expect(t, len(g_nav) == 3 && g_nav[2] == state(b.pushed) && state(d.handle).page == state(b.handle))
 }
 
 // A push from a build (a deep link) waits until that page is shown, so pages stack in call order.
@@ -86,7 +86,7 @@ test_push_from_build_waits :: proc(t: ^testing.T) {
 	run(mock_page(&root))
 	expect_log(t, "theme_apply_mode System", "build Root", "label_init Root", "nav_push Root",
 		"build B", "label_init B", "nav_push B", "build C", "label_init C", "nav_push C")
-	testing.expect(t, len(g_nav) == 3 && g_nav[1] == root.pushed && g_nav[2] == b.pushed)
+	testing.expect(t, len(g_nav) == 3 && g_nav[1] == state(root.pushed) && g_nav[2] == state(b.pushed))
 }
 
 @(test)
@@ -124,7 +124,7 @@ test_refused_pop_keeps_page :: proc(t: ^testing.T) {
 	mock.nav_pop_ok = false
 	pop()
 	expect_log(t, "nav_pop B -> Root")
-	testing.expect(t, len(g_nav) == 2 && g_nav[1] == b.handle)
+	testing.expect(t, len(g_nav) == 2 && g_nav[1] == state(b.handle))
 
 	mock.nav_pop_ok = true
 	pop()
@@ -155,7 +155,7 @@ test_pop_closes_dialogs_first :: proc(t: ^testing.T) {
 	expect_log(t, "nav_pop B -> Root", "dialog_close D", "on_close D", "nav_release B", "on_pop B", "dialog_set_hidden R false")
 	callback_exit()
 	expect_log(t, "release flex", "release label D", "release label B")
-	testing.expect(t, dialog_top_modal() == r.handle)
+	testing.expect(t, dialog_top_modal() == state(r.handle))
 }
 
 // page_set_title / page_set_actions reach the bar only once the page is shown, and not after its
@@ -167,17 +167,17 @@ test_page_setters_wait_for_root :: proc(t: ^testing.T) {
 	root := Mock_Page{name = "Root", title = "Home", build_actions = {{title = "Add"}}}
 	run(mock_page(&root))
 	expect_log(t, "theme_apply_mode System", "build Root", "label_init Root", "nav_push Home")
-	testing.expect(t, len(root.handle.actions) == 1 && root.handle.actions[0].action.title == "Add")
+	testing.expect(t, len(state(root.handle).actions) == 1 && state(root.handle).actions[0].action.title == "Add")
 
 	replace :: proc(user: rawptr) {
-		page_set_actions((^Page_Handle)(user), {{title = "Done"}})
+		page_set_actions((^Page_Handle)(user)^, {{title = "Done"}})
 	}
 	page_set_title(root.handle, "Main")
-	page_set_actions(root.handle, {{title = "Edit", on_click = replace, user = root.handle}})
+	page_set_actions(root.handle, {{title = "Edit", on_click = replace, user = &root.handle}})
 	expect_log(t, "nav_title_changed Main", "nav_actions_changed 1")
-	action_notify(root.handle.actions[0]) // frees the Action_Handle it runs from
+	action_notify(state(root.handle).actions[0]) // frees the Action_Handle it runs from
 	expect_log(t, "nav_actions_changed 1")
-	testing.expect_value(t, root.handle.actions[0].action.title, "Done")
+	testing.expect_value(t, state(root.handle).actions[0].action.title, "Done")
 
 	b := Mock_Page{name = "B", pop_title = "Gone", pop_actions = {{title = "Gone"}}}
 	callback_enter()
@@ -196,7 +196,7 @@ test_dialog_in_build_waits_for_page :: proc(t: ^testing.T) {
 	run(mock_page(&root))
 	expect_log(t, "theme_apply_mode System", "build Root", "label_init Root", "nav_push Root",
 		"label_init D", "flex_create Vertical 1", "dialog_show D")
-	testing.expect(t, d.handle.page == root.handle)
+	testing.expect(t, state(d.handle).page == state(root.handle))
 }
 
 // The app's content belongs to the page, the title and the buttons to the dialog.
@@ -215,9 +215,9 @@ test_dialog_content_belongs_to_page :: proc(t: ^testing.T) {
 	callback_exit()
 	expect_log(t, "label_init D", "button_init OK", "flex_create Horizontal 1", "flex_create Vertical 3", "dialog_show D")
 
-	button_notify(d.handle.buttons[0].handle)
+	button_notify(state(d.handle).buttons[0].handle)
 	expect_log(t, "dialog_close D", "on_close D", "release flex", "release flex", "release button OK", "release label D")
-	testing.expect_value(t, content.label.text, "body")
+	testing.expect_value(t, state(content).label.text, "body")
 
 	callback_enter()
 	pop()
@@ -256,17 +256,17 @@ test_modal_blocks_back_and_actions :: proc(t: ^testing.T) {
 	mock_show(&m)
 	callback_exit()
 	mock_log_clear()
-	testing.expect(t, dialog_top_modal() == m.handle)
+	testing.expect(t, dialog_top_modal() == state(m.handle))
 
 	nav_back_notify()
-	action_notify(b.handle.actions[0])
+	action_notify(state(b.handle).actions[0])
 	expect_log(t)
 
 	callback_enter()
 	dialog_close(m.handle)
 	callback_exit()
 	testing.expect(t, mock.modal_after_close == nil)
-	action_notify(b.handle.actions[0])
+	action_notify(state(b.handle).actions[0])
 	nav_back_notify()
 	expect_log(t, "dialog_close M", "on_close M", "release flex", "release label M",
 		"action", "nav_pop B -> Root", "nav_release B", "on_pop B", "release label B")
@@ -307,7 +307,7 @@ test_retire_later :: proc(t: ^testing.T) {
 	pop()
 	callback_exit()
 	expect_log(t, "build B", "label_init B", "nav_push B", "nav_pop B -> Root", "nav_release B", "on_pop B")
-	testing.expect_value(t, b.label.label.text, "B")
+	testing.expect_value(t, state(b.label).label.text, "B")
 	testing.expect_value(t, mock.views, 2)
 	mock_retire_parked() // a GTK idle, after the slide
 	expect_log(t, "release label B")
@@ -333,11 +333,11 @@ test_system_pop_by_identity :: proc(t: ^testing.T) {
 	push(mock_page(&b))
 	ch := push(mock_page(&c))
 	mock_log_clear()
-	nav_system_pop_page(b.handle)
+	nav_system_pop_page(state(b.handle))
 	expect_log(t, "nav_release B", "on_pop B")
 	callback_exit()
 	expect_log(t, "release label B")
-	testing.expect(t, len(g_nav) == 2 && g_nav[1] == ch)
+	testing.expect(t, len(g_nav) == 2 && g_nav[1] == state(ch))
 }
 
 // set_allocator: nv_heap and the blocks of every scope come from the app's allocator, and a popped
@@ -378,31 +378,31 @@ test_set_allocator :: proc(t: ^testing.T) {
 // A page's widgets, one of each kind that calls the app, and how many calls reached it.
 @(private = "file")
 Widget_Page :: struct {
-	button: ^Button_Handle,
-	canvas: ^Canvas_Handle,
-	input:  ^Input_Handle,
-	list:   ^List_Handle,
+	button: ^Button_State,
+	canvas: ^Canvas_State,
+	input:  ^Input_State,
+	list:   ^List_State,
 	calls:  int,
 }
 
 @(private = "file")
-widget_page_build :: proc(user: rawptr, page: ^Page_Handle) -> View {
+widget_page_build :: proc(user: rawptr, page: Page_Handle) -> View {
 	w := (^Widget_Page)(user)
-	w.button = button_create({title = "Tap", user = w, on_click = proc(user: rawptr) { (^Widget_Page)(user).calls += 1 }})
-	w.canvas = canvas_create({
+	w.button = state(button_create({title = "Tap", user = w, on_click = proc(user: rawptr) { (^Widget_Page)(user).calls += 1 }}))
+	w.canvas = state(canvas_create({
 		on_draw    = proc(user: rawptr, _: ^Painter, _, _: f64) { (^Widget_Page)(user).calls += 1 },
 		on_pointer = proc(user: rawptr, _: Pointer, _, _: f64) { (^Widget_Page)(user).calls += 1 },
 		on_scroll  = proc(user: rawptr, _, _: f64) { (^Widget_Page)(user).calls += 1 },
 		user       = w,
-	})
-	w.input = input_create({user = w, on_change = proc(user: rawptr, _: string) { (^Widget_Page)(user).calls += 1 }})
-	w.list = list_create({
+	}))
+	w.input = state(input_create({user = w, on_change = proc(user: rawptr, _: string) { (^Widget_Page)(user).calls += 1 }}))
+	w.list = state(list_create({
 		count     = proc(user: rawptr) -> int { (^Widget_Page)(user).calls += 1; return 3 },
 		item      = proc(user: rawptr, _: int) -> Item { (^Widget_Page)(user).calls += 1; return {title = "row"} },
 		on_select = proc(user: rawptr, _: int) { (^Widget_Page)(user).calls += 1 },
 		user      = w,
-	})
-	return column_create({{view(w.button), 0}, {view(w.canvas), 1}, {view(w.input), 0}, {view(w.list), 1}})
+	}))
+	return column_create({{w.button.root, 0}, {w.canvas.root, 1}, {w.input.root, 0}, {w.list.root, 1}})
 }
 
 // Every callback once, the way the backends report them.
@@ -452,7 +452,7 @@ test_closed_dialog_calls_nothing :: proc(t: ^testing.T) {
 	defer mock_end(t)
 	mock.retire = .Later
 	root := Mock_Page{name = "Root"}
-	d := Mock_Dialog{name = "D", buttons = {{title = "Close", on_click = proc(_: rawptr, d: ^Dialog_Handle) {
+	d := Mock_Dialog{name = "D", buttons = {{title = "Close", on_click = proc(_: rawptr, d: Dialog_Handle) {
 		mock_log("clicked")
 		dialog_close(d)
 	}}}}
@@ -460,7 +460,7 @@ test_closed_dialog_calls_nothing :: proc(t: ^testing.T) {
 	callback_enter()
 	mock_show(&d)
 	callback_exit()
-	button := d.handle.buttons[0].handle
+	button := state(d.handle).buttons[0].handle
 	button_notify(button)
 	mock_log_clear()
 	button_notify(button) // before the platform took the dialog down
@@ -517,7 +517,7 @@ test_refused_pop_dropped_when_page_went :: proc(t: ^testing.T) {
 // Bar leading: set during build it waits for the push; later it reaches the backend for any shown
 // page; nil keeps the view alive with its page.
 Mock_Leading_Page :: struct {
-	page:    ^Page_Handle,
+	page:    ^Page_State,
 	cluster: View,
 }
 
@@ -526,9 +526,9 @@ test_bar_leading_from_build_waits :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
 	lp: Mock_Leading_Page
-	run({title = "Root", user = &lp, build = proc(user: rawptr, page: ^Page_Handle) -> View {
+	run({title = "Root", user = &lp, build = proc(user: rawptr, page: Page_Handle) -> View {
 		lp := (^Mock_Leading_Page)(user)
-		lp.page = page
+		lp.page = state(page)
 		lp.cluster = view(label_create({text = "cluster"}))
 		page_set_bar_leading(page, lp.cluster)
 		return view(label_create({text = "body"}))
@@ -542,17 +542,17 @@ test_bar_leading_set_clear_reset :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
 	lp: Mock_Leading_Page
-	run({title = "Root", user = &lp, build = proc(user: rawptr, page: ^Page_Handle) -> View {
+	run({title = "Root", user = &lp, build = proc(user: rawptr, page: Page_Handle) -> View {
 		lp := (^Mock_Leading_Page)(user)
-		lp.page = page
+		lp.page = state(page)
 		lp.cluster = view(label_create({text = "cluster"}))
 		return view(label_create({text = "body"}))
 	}})
 	mock_log_clear()
 	views := mock.views
-	page_set_bar_leading(lp.page, lp.cluster)
-	page_set_bar_leading(lp.page, nil)
-	page_set_bar_leading(lp.page, lp.cluster)
+	page_set_bar_leading(handle_of(lp.page), lp.cluster)
+	page_set_bar_leading(handle_of(lp.page), nil)
+	page_set_bar_leading(handle_of(lp.page), lp.cluster)
 	expect_log(t, "nav_leading_changed Root label cluster", "nav_leading_changed Root none", "nav_leading_changed Root label cluster")
 	testing.expect_value(t, mock.views, views)
 }
@@ -564,18 +564,18 @@ test_bar_leading_on_lower_page :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
 	lp: Mock_Leading_Page
-	run({title = "Root", user = &lp, build = proc(user: rawptr, page: ^Page_Handle) -> View {
+	run({title = "Root", user = &lp, build = proc(user: rawptr, page: Page_Handle) -> View {
 		lp := (^Mock_Leading_Page)(user)
-		lp.page = page
+		lp.page = state(page)
 		lp.cluster = view(label_create({text = "cluster"}))
 		return view(label_create({text = "body"}))
 	}})
-	push({title = "Top", build = proc(user: rawptr, page: ^Page_Handle) -> View {
+	push({title = "Top", build = proc(user: rawptr, page: Page_Handle) -> View {
 		page_set_bar_leading(page, view(label_create({text = "top cluster"})))
 		return view(label_create({text = "top"}))
 	}})
 	mock_log_clear()
-	page_set_bar_leading(lp.page, lp.cluster)
+	page_set_bar_leading(handle_of(lp.page), lp.cluster)
 	expect_log(t, "nav_leading_changed Root label cluster")
 	pop()
 	testing.expect_value(t, mock.views, 2) // the root's cluster and body; the top page's two went
@@ -583,7 +583,7 @@ test_bar_leading_on_lower_page :: proc(t: ^testing.T) {
 
 // Bar trailing: the same contract as the leading view's, on its own hook.
 Mock_Trailing_Page :: struct {
-	page:    ^Page_Handle,
+	page:    ^Page_State,
 	cluster: View,
 	markers: View,
 }
@@ -593,9 +593,9 @@ test_bar_trailing_from_build_waits :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
 	tp: Mock_Trailing_Page
-	run({title = "Root", user = &tp, build = proc(user: rawptr, page: ^Page_Handle) -> View {
+	run({title = "Root", user = &tp, build = proc(user: rawptr, page: Page_Handle) -> View {
 		tp := (^Mock_Trailing_Page)(user)
-		tp.page = page
+		tp.page = state(page)
 		tp.markers = view(label_create({text = "markers"}))
 		page_set_bar_trailing(page, tp.markers)
 		return view(label_create({text = "body"}))
@@ -610,17 +610,17 @@ test_bar_trailing_set_clear_reset :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
 	tp: Mock_Trailing_Page
-	run({title = "Root", user = &tp, build = proc(user: rawptr, page: ^Page_Handle) -> View {
+	run({title = "Root", user = &tp, build = proc(user: rawptr, page: Page_Handle) -> View {
 		tp := (^Mock_Trailing_Page)(user)
-		tp.page = page
+		tp.page = state(page)
 		tp.markers = view(label_create({text = "markers"}))
 		return view(label_create({text = "body"}))
 	}})
 	mock_log_clear()
 	views := mock.views
-	page_set_bar_trailing(tp.page, tp.markers)
-	page_set_bar_trailing(tp.page, nil)
-	page_set_bar_trailing(tp.page, tp.markers)
+	page_set_bar_trailing(handle_of(tp.page), tp.markers)
+	page_set_bar_trailing(handle_of(tp.page), nil)
+	page_set_bar_trailing(handle_of(tp.page), tp.markers)
 	expect_log(t, "nav_trailing_changed Root label markers", "nav_trailing_changed Root none", "nav_trailing_changed Root label markers")
 	testing.expect_value(t, mock.views, views)
 }
@@ -631,20 +631,20 @@ test_bar_trailing_beside_leading :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
 	tp: Mock_Trailing_Page
-	run({title = "Root", user = &tp, build = proc(user: rawptr, page: ^Page_Handle) -> View {
+	run({title = "Root", user = &tp, build = proc(user: rawptr, page: Page_Handle) -> View {
 		tp := (^Mock_Trailing_Page)(user)
-		tp.page = page
+		tp.page = state(page)
 		tp.cluster = view(label_create({text = "cluster"}))
 		tp.markers = view(label_create({text = "markers"}))
 		page_set_bar_leading(page, tp.cluster)
 		return view(label_create({text = "body"}))
 	}})
-	push({title = "Top", build = proc(user: rawptr, page: ^Page_Handle) -> View {
+	push({title = "Top", build = proc(user: rawptr, page: Page_Handle) -> View {
 		page_set_bar_trailing(page, view(label_create({text = "top markers"})))
 		return view(label_create({text = "top"}))
 	}})
 	mock_log_clear()
-	page_set_bar_trailing(tp.page, tp.markers)
+	page_set_bar_trailing(handle_of(tp.page), tp.markers)
 	expect_log(t, "nav_trailing_changed Root label markers")
 	testing.expect(t, tp.page.bar_leading == tp.cluster)
 	pop()
@@ -682,7 +682,7 @@ test_on_covered :: proc(t: ^testing.T) {
 
 	callback_enter()
 	push(cp)
-	nav_system_pop_page(b.handle) // iOS: B went from under C, which stays on top
+	nav_system_pop_page(state(b.handle)) // iOS: B went from under C, which stays on top
 	callback_exit()
 	expect_log(t, "build C", "label_init C", "nav_push C", "covered B", "nav_release B", "on_pop B", "release label B")
 	testing.expect(t, len(g_nav) == 2 && g_nav[0].covered && !g_nav[1].covered)
@@ -700,14 +700,14 @@ test_dialog_build_belongs_to_dialog :: proc(t: ^testing.T) {
 	expect_log(t, "theme_apply_mode System", "build Root", "label_init Root", "nav_push Root",
 		"label_init built", "label_init D", "button_init OK", "flex_create Horizontal 1", "flex_create Vertical 3", "dialog_show D")
 	testing.expect_value(t, mock.views, 6)
-	button_notify(d.handle.buttons[0].handle)
+	button_notify(state(d.handle).buttons[0].handle)
 	expect_log(t, "dialog_close D", "on_close D", "release flex", "release flex", "release button OK", "release label D", "release label built")
 	testing.expect_value(t, mock.views, 1)
 
 	e := Mock_Dialog{name = "E", build = true, light = true}
 	callback_enter()
 	mock_show(&e)
-	testing.expect(t, e.handle.title.label.style.color == DIALOG_LIGHT_TEXT && e.built.label.text == "built")
+	testing.expect(t, state(e.handle).title.label.style.color == DIALOG_LIGHT_TEXT && state(e.built).label.text == "built")
 	dialog_close(e.handle)
 	callback_exit()
 	expect_log(t, "label_init built", "label_init E", "flex_create Vertical 2", "dialog_show E", "dialog_close E", "on_close E",
@@ -730,9 +730,9 @@ test_dismissible_dialog :: proc(t: ^testing.T) {
 	mock_show(&n)
 	mock_show(&e)
 	callback_exit()
-	testing.expect(t, n.handle.scrim == nil && e.handle.scrim != nil)
+	testing.expect(t, state(n.handle).scrim == nil && state(e.handle).scrim != nil)
 	mock_log_clear()
-	dialog_scrim_notify(e.handle.scrim)
+	dialog_scrim_notify(state(e.handle).scrim)
 	dialog_scrim_notify(nil)
 	expect_log(t)
 
@@ -740,7 +740,7 @@ test_dismissible_dialog :: proc(t: ^testing.T) {
 	mock_show(&d)
 	push(mock_page(&b))
 	callback_exit()
-	scrim := d.handle.scrim
+	scrim := state(d.handle).scrim
 	mock_log_clear()
 	dialog_scrim_notify(scrim) // hidden under B
 	expect_log(t)
@@ -751,14 +751,14 @@ test_dismissible_dialog :: proc(t: ^testing.T) {
 	mock_log_clear()
 	dialog_scrim_notify(scrim)
 	expect_log(t, "dialog_close D", "on_close D", "release flex", "release label D")
-	testing.expect(t, len(g_dialogs) == 2 && dialog_top_modal() == e.handle && g_callback_depth == 0)
+	testing.expect(t, len(g_dialogs) == 2 && dialog_top_modal() == state(e.handle) && g_callback_depth == 0)
 	dialog_scrim_notify(scrim) // closed
 	expect_log(t)
 }
 
 @(test)
 test_dialog_card_defaults :: proc(t: ^testing.T) {
-	h: Dialog_Handle
+	h: Dialog_State
 	testing.expect(t, dialog_width(&h) == 320 && dialog_radius(&h, 12) == 12 && dialog_scrim(&h) == DIALOG_SCRIM)
 	h.dialog = {width = 400, radius = 20, scrim = {0, 0, 0, 0.6}}
 	testing.expect(t, dialog_width(&h) == 400 && dialog_radius(&h, 12) == 20 && dialog_scrim(&h) == {0, 0, 0, 0.6})
@@ -771,22 +771,22 @@ test_bar_hidden :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
 	tp: Mock_Trailing_Page
-	run({title = "Root", user = &tp, build = proc(user: rawptr, page: ^Page_Handle) -> View {
-		(^Mock_Trailing_Page)(user).page = page
+	run({title = "Root", user = &tp, build = proc(user: rawptr, page: Page_Handle) -> View {
+		(^Mock_Trailing_Page)(user).page = state(page)
 		page_set_bar_hidden(page, true)
 		return view(label_create({text = "body"}))
 	}})
 	expect_log(t, "theme_apply_mode System", "label_init body", "nav_push Root")
 	testing.expect(t, tp.page.bar_hidden)
-	page_set_bar_hidden(tp.page, true) // no change
-	page_set_bar_hidden(tp.page, false)
+	page_set_bar_hidden(handle_of(tp.page), true) // no change
+	page_set_bar_hidden(handle_of(tp.page), false)
 	b := Mock_Page{name = "B"}
 	callback_enter()
 	bh := push(mock_page(&b))
 	callback_exit()
-	testing.expect(t, !bh.bar_hidden)
+	testing.expect(t, !state(bh).bar_hidden)
 	mock_log_clear()
-	page_set_bar_hidden(tp.page, true)
+	page_set_bar_hidden(handle_of(tp.page), true)
 	page_set_bar_hidden(bh, true)
 	expect_log(t, "nav_bar_hidden_changed Root true", "nav_bar_hidden_changed B true")
 }

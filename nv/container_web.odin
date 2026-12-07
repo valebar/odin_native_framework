@@ -10,7 +10,7 @@ package nv
 import "core:fmt"
 
 @(private)
-_container_init :: proc(h: ^Container_Handle) {
+_container_init :: proc(h: ^Container_State) {
 	c := &h.container
 	root := web_create("div", "nv-container")
 	m := c.margin
@@ -29,7 +29,7 @@ _container_init :: proc(h: ^Container_Handle) {
 }
 
 @(private)
-_container_set_color :: proc(h: ^Container_Handle) {
+_container_set_color :: proc(h: ^Container_State) {
 	c := h.container.color
 	js_style(Web_Id(uintptr(h.box)), "background-color", c.a > 0 ? web_color(c) : "transparent")
 }
@@ -40,7 +40,7 @@ fmt_border :: proc(width: f64, color: Color) -> string {
 }
 
 @(private)
-_container_set_size :: proc(h: ^Container_Handle) {
+_container_set_size :: proc(h: ^Container_State) {
 	c := &h.container
 	root, m := web_id(h.root), c.margin
 	js_class(root, "nv-fw", c.width > 0)

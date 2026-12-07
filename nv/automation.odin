@@ -78,7 +78,7 @@ g_auto: struct {
 }
 
 Auto_Drag :: struct {
-	h:              ^Canvas_Handle,
+	h:              ^Canvas_State,
 	serial:         int, // its Auto_Widget's
 	x, y, dx, dy:   f64,
 	steps, done:    int,
@@ -98,7 +98,7 @@ auto_register :: proc(kind: Auto_Widget_Kind, ptr: rawptr, root: View, inner: Vi
 		c := new(Auto_Canvas, nv_heap())
 		c.items.allocator = nv_heap()
 		c.text.allocator = nv_heap()
-		(^Canvas_Handle)(ptr).auto = c
+		(^Canvas_State)(ptr).auto = c
 	}
 	g_auto.serial += 1
 	append_auto(&g_auto.widgets, Auto_Widget{kind, ptr, root, inner, g_auto.serial})
@@ -108,13 +108,13 @@ auto_register :: proc(kind: Auto_Widget_Kind, ptr: rawptr, root: View, inner: Vi
 // Disposers run newest first, so the widget is near the end.
 auto_widget_dispose :: proc(data: rawptr) {
 	#reverse for w, i in g_auto.widgets do if w.ptr == data {
-		if w.kind == .Canvas do auto_canvas_free((^Canvas_Handle)(data))
+		if w.kind == .Canvas do auto_canvas_free((^Canvas_State)(data))
 		ordered_remove(&g_auto.widgets, i)
 		return
 	}
 }
 
-auto_canvas_free :: proc(h: ^Canvas_Handle) {
+auto_canvas_free :: proc(h: ^Canvas_State) {
 	c := h.auto
 	if c == nil do return
 	if g_auto.canvas == c do g_auto.canvas = nil
@@ -145,7 +145,7 @@ auto_widget_above :: proc(v: View) -> (Auto_Widget, bool) {
 	return {}, false
 }
 
-auto_registered :: proc(h: ^Canvas_Handle, serial: int) -> bool {
+auto_registered :: proc(h: ^Canvas_State, serial: int) -> bool {
 	for w in g_auto.widgets do if w.ptr == h && w.serial == serial do return true
 	return false
 }
@@ -204,7 +204,7 @@ auto_str :: proc(c: ^Auto_Canvas, s: [2]i32, allocator: runtime.Allocator) -> st
 
 // Starts recording h's draw (inside tip_draw_begin's frames); false for a nested draw or a canvas
 // that isn't registered.
-auto_draw_begin :: proc(h: ^Canvas_Handle) -> bool {
+auto_draw_begin :: proc(h: ^Canvas_State) -> bool {
 	c := h.auto
 	if g_auto.canvas != nil || c == nil || g_frames.h != h do return false
 	clear(&c.items)

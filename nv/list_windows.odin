@@ -16,7 +16,7 @@ package nv
 import win "core:sys/windows"
 
 @(private)
-_list_init :: proc(h: ^List_Handle) {
+_list_init :: proc(h: ^List_State) {
 	container := win.CreateWindowExW(0, wstr(CLASS_LIST), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 
@@ -41,7 +41,7 @@ _list_init :: proc(h: ^List_Handle) {
 }
 
 @(private)
-_list_reload :: proc(h: ^List_Handle) {
+_list_reload :: proc(h: ^List_State) {
 	win.ListView_SetItemCountEx(win.HWND(h.table), i32(list_count(h)), win.LVSICF_NOSCROLL)
 }
 
@@ -51,7 +51,7 @@ list_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, l
 		cs := (^win.CREATESTRUCTW)(uintptr(lparam))
 		win.SetWindowLongPtrW(hwnd, win.GWLP_USERDATA, win.LONG_PTR(uintptr(cs.lpCreateParams)))
 	}
-	h := (^List_Handle)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
+	h := (^List_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
 	if h == nil || h.table == nil do return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 	context = h.ctx
 	lv := win.HWND(h.table)
@@ -89,7 +89,7 @@ list_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, l
 }
 
 @(private)
-list_custom_draw :: proc(h: ^List_Handle, cd: ^win.NMLVCUSTOMDRAW) -> win.LRESULT {
+list_custom_draw :: proc(h: ^List_State, cd: ^win.NMLVCUSTOMDRAW) -> win.LRESULT {
 	switch cd.nmcd.dwDrawStage {
 	case win.CDDS_PREPAINT:
 		return win.CDRF_NOTIFYITEMDRAW

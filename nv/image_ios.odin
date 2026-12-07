@@ -17,7 +17,7 @@ import NS "core:sys/darwin/Foundation"
 }
 
 @(private)
-_image_init :: proc(h: ^Image_Handle) {
+_image_init :: proc(h: ^Image_State) {
 	cls := objc_class(&image_class, "NVImageView", "UIImageView", {
 		{"intrinsicContentSize", auto_cast image_intrinsic_size, "{CGSize=dd}@:"},
 	})
@@ -32,7 +32,7 @@ _image_init :: proc(h: ^Image_Handle) {
 }
 
 @(private)
-_image_set_bitmap :: proc(h: ^Image_Handle) {
+_image_set_bitmap :: proc(h: ^Image_State) {
 	view := (^UI_View)(h.view)
 	image: ^NS.Object
 	if h.bitmap != nil do image = send(^NS.Object, UI_Image, "imageWithCGImage:", h.bitmap.native)
@@ -42,6 +42,6 @@ _image_set_bitmap :: proc(h: ^Image_Handle) {
 
 @(private)
 image_intrinsic_size :: proc "c" (self: NS.id, _: NS.SEL) -> NS.Size {
-	s := image_natural_size(objc_handle(self, Image_Handle))
+	s := image_natural_size(objc_handle(self, Image_State))
 	return {NS.Float(s.x), NS.Float(s.y)}
 }

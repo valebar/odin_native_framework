@@ -11,7 +11,7 @@ package nv
 when NV_GTK == 4 {
 
 @(private)
-_layout_init :: proc(h: ^Layout_Handle) {
+_layout_init :: proc(h: ^Layout_State) {
 	box := gtk_box_new(.Vertical, 0)
 	gtk_widget_set_layout_manager(box, gtk_custom_layout_new(nil, layout_measure, layout_allocate))
 	gtk_widget_set_overflow(box, .Hidden)
@@ -27,7 +27,7 @@ _layout_init :: proc(h: ^Layout_Handle) {
 
 @(private)
 layout_measure :: proc "c" (widget: ^GtkWidget, orientation: GtkOrientation, for_size: i32, minimum, natural, minimum_baseline, natural_baseline: ^i32) {
-	h := (^Layout_Handle)(g_object_get_data(widget, "nv-layout"))
+	h := (^Layout_State)(g_object_get_data(widget, "nv-layout"))
 	min, nat, mb, nb: i32
 	gtk_widget_measure((^GtkWidget)(h.layout.child), orientation, -1, &min, &nat, &mb, &nb)
 	minimum^, natural^ = 0, nat
@@ -36,7 +36,7 @@ layout_measure :: proc "c" (widget: ^GtkWidget, orientation: GtkOrientation, for
 
 @(private)
 layout_allocate :: proc "c" (widget: ^GtkWidget, width, height, baseline: i32) {
-	h := (^Layout_Handle)(g_object_get_data(widget, "nv-layout"))
+	h := (^Layout_State)(g_object_get_data(widget, "nv-layout"))
 	context = h.ctx
 	layout_notify(h, f64(width), f64(height))
 	child := (^GtkWidget)(h.layout.child)

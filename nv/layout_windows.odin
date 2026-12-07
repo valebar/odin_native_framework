@@ -9,7 +9,7 @@ package nv
 import win "core:sys/windows"
 
 @(private)
-_layout_init :: proc(h: ^Layout_Handle) {
+_layout_init :: proc(h: ^Layout_State) {
 	wnd := win.CreateWindowExW(0, wstr(CLASS_LAYOUT), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 	win.SetParent(win.HWND(h.layout.child), wnd)
@@ -17,8 +17,8 @@ _layout_init :: proc(h: ^Layout_Handle) {
 }
 
 @(private)
-layout_handle_of :: proc "contextless" (hwnd: win.HWND) -> ^Layout_Handle {
-	return (^Layout_Handle)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
+layout_handle_of :: proc "contextless" (hwnd: win.HWND) -> ^Layout_State {
+	return (^Layout_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
 }
 
 // The child's natural size: a Layout has none of its own.

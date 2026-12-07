@@ -18,7 +18,7 @@ mock_files_open :: proc(f: ^Mock_Files) {
 }
 
 mock_files_page :: proc(f: ^Mock_Files) -> Page {
-	return {title = "F", user = f, build = proc(user: rawptr, _: ^Page_Handle) -> View { return view(label_create({text = "f"})) },
+	return {title = "F", user = f, build = proc(user: rawptr, _: Page_Handle) -> View { return view(label_create({text = "f"})) },
 		on_pop = proc(user: rawptr) { append(&(^Mock_Files)(user).log, "on_pop") }}
 }
 
@@ -107,7 +107,7 @@ test_file_page_pop_cancels_before_on_pop :: proc(t: ^testing.T) {
 	defer mock_end(t)
 	f: Mock_Files
 	defer delete(f.log)
-	run({title = "Root", build = proc(user: rawptr, _: ^Page_Handle) -> View { return view(label_create({text = "root"})) }})
+	run({title = "Root", build = proc(user: rawptr, _: Page_Handle) -> View { return view(label_create({text = "root"})) }})
 	push(mock_files_page(&f))
 	mock_files_open(&f)
 	pop()
@@ -144,7 +144,7 @@ test_file_choose_location_keeps_full_path :: proc(t: ^testing.T) {
 test_file_publish_copies_to_path :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
-	run({title = "Root", build = proc(user: rawptr, _: ^Page_Handle) -> View { return view(label_create({text = "root"})) }})
+	run({title = "Root", build = proc(user: rawptr, _: Page_Handle) -> View { return view(label_create({text = "root"})) }})
 	tmp, _ := os.temp_directory(mock_allocator())
 	dir := fmt.aprintf("%s/nv_publish_test", tmp, allocator = mock_allocator()) // timers clear the temp allocator
 	_ = os.make_directory(dir)

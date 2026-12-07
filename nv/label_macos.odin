@@ -8,7 +8,7 @@ package nv
 import AK "vendor:darwin/AppKit"
 
 @(private)
-_label_init :: proc(h: ^Label_Handle) {
+_label_init :: proc(h: ^Label_State) {
 	label := text_field_label(ns_string(h.label.text)) // autoreleased; *_create returns owned views
 	text_field_set_font(label, (^NS_Font)(apple_font(h.label.style, h.label.heading ? 17 : 15, h.label.heading)))
 	if h.label.style.color.a > 0 do text_field_set_text_color(label, (^AK.Color)(canvas_color(h.label.style.color)))
@@ -18,6 +18,6 @@ _label_init :: proc(h: ^Label_Handle) {
 }
 
 @(private)
-_label_set_text :: proc(h: ^Label_Handle, text: string) {
+_label_set_text :: proc(h: ^Label_State, text: string) {
 	text_field_set_string((^Text_Field)(h.root), ns_string(text))
 }

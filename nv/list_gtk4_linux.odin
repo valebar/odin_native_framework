@@ -6,7 +6,7 @@ package nv
 // GtkSignalListItemFactory (setup creates a cell, bind fills it by position).
 //
 // GtkListView needs a GListModel, so "NVListModel" is a GObject type registered at runtime
-// (like the ObjC delegate classes) that stores a ^List_Handle after the GObject fields. Its
+// (like the ObjC delegate classes) that stores a ^List_State after the GObject fields. Its
 // items are throwaway GObjects: the row content comes from `list.row` during bind. A fresh
 // item per position matters, because GTK only rebinds a row whose item object changed.
 
@@ -20,12 +20,12 @@ when NV_GTK == 4 {
 @(private) model_offset: guint // ^Model_Data lives at this offset inside a model instance
 
 @(private) Model_Data :: struct {
-	h:     ^List_Handle,
+	h:     ^List_State,
 	known: guint, // item count last reported to GTK, needed by items-changed on reload
 }
 
 @(private)
-_list_init :: proc(h: ^List_Handle) {
+_list_init :: proc(h: ^List_State) {
 	model := model_new(h)
 
 	sel := gtk_single_selection_new(model) // takes over the model reference
@@ -52,7 +52,7 @@ _list_init :: proc(h: ^List_Handle) {
 }
 
 @(private)
-_list_reload :: proc(h: ^List_Handle) {
+_list_reload :: proc(h: ^List_State) {
 	d := model_data(h.data_source)
 	n := guint(list_count(h))
 	old := d.known
@@ -61,7 +61,7 @@ _list_reload :: proc(h: ^List_Handle) {
 }
 
 @(private)
-model_new :: proc(h: ^List_Handle) -> ^GObject {
+model_new :: proc(h: ^List_State) -> ^GObject {
 	if model_type == 0 {
 		q: GTypeQuery
 		g_type_query(g_object_get_type(), &q)
@@ -101,7 +101,7 @@ model_iface_init :: proc "c" (iface: gpointer, _: gpointer) {
 
 @(private)
 on_selection_changed :: proc "c" (sel: ^GtkSingleSelection, _, _: guint, user: gpointer) {
-	h := (^List_Handle)(user)
+	h := (^List_State)(user)
 	context = h.ctx
 	callback_enter()
 	defer callback_exit()
@@ -114,7 +114,7 @@ on_selection_changed :: proc "c" (sel: ^GtkSingleSelection, _, _: guint, user: g
 // hugs the middle, so the pair sits vertically centred at any row height.
 @(private)
 on_setup :: proc "c" (_: ^GtkListItemFactory, item: ^GtkListItem, user: gpointer) {
-	h := (^List_Handle)(user)
+	h := (^List_State)(user)
 	context = h.ctx
 	h.cells_created += 1
 
@@ -147,7 +147,7 @@ on_setup :: proc "c" (_: ^GtkListItemFactory, item: ^GtkListItem, user: gpointer
 
 @(private)
 on_bind :: proc "c" (_: ^GtkListItemFactory, item: ^GtkListItem, user: gpointer) {
-	h := (^List_Handle)(user)
+	h := (^List_State)(user)
 	context = h.ctx
 	callback_enter()
 	defer callback_exit()

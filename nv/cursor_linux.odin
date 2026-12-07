@@ -20,7 +20,7 @@ cursor_css_name :: proc "contextless" (c: Cursor) -> cstring {
 	return nil
 }
 
-_canvas_cursor :: proc(h: ^Canvas_Handle, c: Cursor, over: bool) {
+_canvas_cursor :: proc(h: ^Canvas_State, c: Cursor, over: bool) {
 	area := (^GtkWidget)(h.view)
 	name := cursor_css_name(c)
 	when NV_GTK == 4 {

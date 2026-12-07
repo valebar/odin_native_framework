@@ -7,14 +7,14 @@ package nv
 
 when NV_GTK == 4 {
 
-canvas_area_new :: proc(h: ^Canvas_Handle) -> ^GtkWidget {
+canvas_area_new :: proc(h: ^Canvas_State) -> ^GtkWidget {
 	area := gtk_drawing_area_new()
 	gtk_drawing_area_set_draw_func(area, rawptr(on_canvas_draw), h, nil)
 	return area
 }
 
 // The drag (pointer) and scroll (wheel) controllers, for the cairo and the GL canvas.
-canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
+canvas_add_controllers :: proc(h: ^Canvas_State, area: ^GtkWidget) {
 	drag := gtk_gesture_drag_new()
 	g_signal_connect(drag, "drag-begin", rawptr(on_canvas_drag_begin), h)
 	g_signal_connect(drag, "drag-update", rawptr(on_canvas_drag_update), h)
@@ -63,26 +63,26 @@ canvas_add_controllers :: proc(h: ^Canvas_Handle, area: ^GtkWidget) {
 }
 
 on_canvas_key_pressed :: proc "c" (_: ^GtkEventController, keyval, _: u32, state: u32, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	k, ok := canvas_keyval(keyval)
 	return gboolean(ok && canvas_key_notify(h, k, true, canvas_mod_bits(state)))
 }
 
 on_canvas_key_released :: proc "c" (_: ^GtkEventController, keyval, _: u32, state: u32, user: gpointer) {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	if k, ok := canvas_keyval(keyval); ok do canvas_key_notify(h, k, false, canvas_mod_bits(state))
 }
 
 on_canvas_focus_leave :: proc "c" (_: ^GtkEventController, user: gpointer) {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	canvas_key_blur(h)
 }
 
 on_canvas_draw :: proc "c" (_: ^GtkWidget, cr: ^cairo_t, width, height: i32, user: gpointer) {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	c := (^Linux_Canvas)(h.extra)
 	c.drawing = true
@@ -105,7 +105,7 @@ canvas_mod_bits :: proc "contextless" (f: u32) -> Modifiers {
 }
 
 on_canvas_motion :: proc "c" (_: ^GtkEventController, x, y: f64, user: gpointer) {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	c := (^Linux_Canvas)(h.extra)
 	c.hover, c.hovering = {x, y}, true
@@ -113,7 +113,7 @@ on_canvas_motion :: proc "c" (_: ^GtkEventController, x, y: f64, user: gpointer)
 }
 
 on_canvas_leave :: proc "c" (_: ^GtkEventController, user: gpointer) {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	(^Linux_Canvas)(h.extra).hovering = false
 	canvas_cursor_notify(h, 0, 0, inside = false)
@@ -122,7 +122,7 @@ on_canvas_leave :: proc "c" (_: ^GtkEventController, user: gpointer) {
 // Wheel deltas come in notches, a touchpad's (GDK_SCROLL_UNIT_SURFACE) in pixels; both are
 // positive towards the bottom / right, like on_scroll.
 on_canvas_scroll :: proc "c" (c: ^GtkEventController, dx, dy: f64, user: gpointer) -> gboolean {
-	h := (^Canvas_Handle)(user)
+	h := (^Canvas_State)(user)
 	context = h.ctx
 	if h.canvas.on_scroll == nil do return false
 	wheel := gtk_event_controller_scroll_get_unit(c) == GDK_SCROLL_UNIT_WHEEL

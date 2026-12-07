@@ -8,13 +8,13 @@ package nv
 // tells them a change (g_backend.canvas_cursor). None on iOS and Android.
 
 g_cursor: struct {
-	h:    ^Canvas_Handle, // the canvas under the mouse, nil when none
+	h:    ^Canvas_State, // the canvas under the mouse, nil when none
 	x, y: f64,
 	now:  Cursor,         // what the backend was last told for h
 }
 
 // The cursor at (x, y) in h's points: the override, else the topmost area's.
-cursor_at :: proc(h: ^Canvas_Handle, x, y: f64) -> Cursor {
+cursor_at :: proc(h: ^Canvas_State, x, y: f64) -> Cursor {
 	if h.cursor != .Default do return h.cursor
 	t := h.tips
 	if t == nil do return .Default
@@ -28,7 +28,7 @@ cursor_at :: proc(h: ^Canvas_Handle, x, y: f64) -> Cursor {
 
 // Called by the desktop backends for a mouse move over h (a held button's too, inside or not while
 // the canvas has the mouse), and with `inside` false when it left.
-canvas_cursor_notify :: proc(h: ^Canvas_Handle, x, y: f64, inside := true) {
+canvas_cursor_notify :: proc(h: ^Canvas_State, x, y: f64, inside := true) {
 	if !inside || !scope_live(h.scope) {
 		if g_cursor.h == h do cursor_leave()
 		return
@@ -62,6 +62,6 @@ cursor_leave :: proc() {
 }
 
 // What h shows now, for a backend the platform asks (macOS cursorUpdate:, Windows WM_SETCURSOR).
-canvas_cursor_now :: proc(h: ^Canvas_Handle) -> Cursor {
+canvas_cursor_now :: proc(h: ^Canvas_State) -> Cursor {
 	return g_cursor.h == h ? g_cursor.now : .Default
 }

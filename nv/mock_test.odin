@@ -55,7 +55,7 @@ mock: struct {
 	asset:             []u8,            // what _asset_read returns, whatever the path
 	system_dark:       bool,
 	system_accent:     Color,
-	modal_after_close: ^Dialog_Handle,  // dialog_top_modal() as _dialog_close saw it
+	modal_after_close: ^Dialog_State,  // dialog_top_modal() as _dialog_close saw it
 	timers:            [dynamic]^Timer, // in post_delayed order, until mock_fire_timers
 }
 
@@ -147,6 +147,7 @@ mock_begin :: proc(t: ^testing.T) {
 	g_main_ctx = {}
 	g_scope_override, g_scopes_retired = nil, {}
 	g_progress, g_scaffolds = nil, nil
+	g_slots, g_slot_free = {}, 0
 	g_file_request = nil
 	g_theme, g_dark, g_theme_live = {}, false, false
 	g_keyboard_inset = 0
@@ -185,15 +186,17 @@ mock_end :: proc(t: ^testing.T, loc := #caller_location) {
 		nav_detach_scaffold(root)
 		nav_actions_free(root)
 		delete(root.page.title)
+		slot_release(root.slot.index)
 		free(root)
 	}
 	for h in g_nav_pending {
 		scope_retire(h.scope)
 		nav_actions_free(h)
 		delete(h.page.title)
+		slot_release(h.slot.index)
 		free(h)
 	}
-	for len(g_dialogs_pending) > 0 do dialog_close(g_dialogs_pending[0])
+	for len(g_dialogs_pending) > 0 do dialog_close(handle_of(g_dialogs_pending[0]))
 	callback_exit()
 	mock_retire_parked()
 	for f, i in mock.fetches do if f != nil do mock_fetch_finish(i, nil)
@@ -216,6 +219,11 @@ mock_end :: proc(t: ^testing.T, loc := #caller_location) {
 	testing.expectf(t, g_progress == nil, "a progress outlived its scope", loc = loc)
 	testing.expectf(t, g_scaffolds == nil, "a scaffold outlived its scope", loc = loc)
 	testing.expectf(t, mock.views == 0, "%d views outlived their page or dialog", mock.views, loc = loc)
+	used := 0
+	for sl in g_slots do if sl.ptr != nil do used += 1
+	testing.expectf(t, used == 0, "%d handles outlived their page or dialog", used, loc = loc)
+	delete(g_slots)
+	g_slots, g_slot_free = {}, 0
 	virtual.arena_destroy(&mock.arena)
 }
 
@@ -300,7 +308,7 @@ mock_view_name :: proc(v: View) -> string {
 }
 
 // The user typed `text` (and pressed Enter, with submit), reported the way the backends do.
-mock_type :: proc(h: ^Input_Handle, text: string, submit := false) {
+mock_type :: proc(h: ^Input_State, text: string, submit := false) {
 	mock_view_of(h.root).text = strings.clone(text, mock_allocator())
 	input_notify(h, submit ? h.input.on_submit : h.input.on_change)
 }
@@ -333,49 +341,49 @@ mock_run :: proc() {
 	nav_show_root()
 }
 
-mock_nav_push :: proc(e: ^Page_Handle) {
+mock_nav_push :: proc(e: ^Page_State) {
 	mock_require(e == g_nav[len(g_nav) - 1] && e.root != nil, "_nav_push shows the built top page")
 	mock_log("nav_push %s", e.page.title)
 }
 
-mock_nav_pop :: proc(top, below: ^Page_Handle) -> bool {
+mock_nav_pop :: proc(top, below: ^Page_State) -> bool {
 	mock_require(below == g_nav[len(g_nav) - 1] && !slice.contains(g_nav[:], top), "_nav_pop: `top` already left g_nav")
 	mock_log("nav_pop %s -> %s", top.page.title, below.page.title)
 	return mock.nav_pop_ok
 }
 
-mock_nav_release :: proc(e: ^Page_Handle) {
+mock_nav_release :: proc(e: ^Page_State) {
 	mock_require(e.root != nil && !slice.contains(g_nav[:], e), "_nav_release gets a shown page that left g_nav")
 	mock_log("nav_release %s", e.page.title)
 	mock_retire(e.scope)
 }
 
-mock_nav_title_changed :: proc(e: ^Page_Handle) {
+mock_nav_title_changed :: proc(e: ^Page_State) {
 	mock_require(e.root != nil, "_nav_title_changed gets a shown page")
 	mock_log("nav_title_changed %s", e.page.title)
 }
 
-mock_nav_actions_changed :: proc(e: ^Page_Handle) {
+mock_nav_actions_changed :: proc(e: ^Page_State) {
 	mock_require(e.root != nil, "_nav_actions_changed gets a shown page")
 	mock_log("nav_actions_changed %d", len(e.actions))
 }
 
-mock_nav_menu_changed :: proc(e: ^Page_Handle) {
+mock_nav_menu_changed :: proc(e: ^Page_State) {
 	mock_log("nav_menu_changed %s %v", e.page.title, nav_shows_menu(e))
 }
 
 @(private)
-mock_nav_leading_changed :: proc(e: ^Page_Handle) {
+mock_nav_leading_changed :: proc(e: ^Page_State) {
 	mock_require(e.root != nil, "_nav_leading_changed gets a shown page")
 	mock_log("nav_leading_changed %s %s", e.page.title, e.bar_leading == nil ? "none" : mock_view_name(e.bar_leading))
 }
 
-mock_nav_trailing_changed :: proc(e: ^Page_Handle) {
+mock_nav_trailing_changed :: proc(e: ^Page_State) {
 	mock_require(e.root != nil, "_nav_trailing_changed gets a shown page")
 	mock_log("nav_trailing_changed %s %s", e.page.title, e.bar_trailing == nil ? "none" : mock_view_name(e.bar_trailing))
 }
 
-mock_nav_bar_hidden_changed :: proc(e: ^Page_Handle) {
+mock_nav_bar_hidden_changed :: proc(e: ^Page_State) {
 	mock_require(e.root != nil, "_nav_bar_hidden_changed gets a shown page")
 	mock_log("nav_bar_hidden_changed %s %v", e.page.title, e.bar_hidden)
 }
@@ -402,12 +410,12 @@ mock_file_save :: proc(r: ^File_Request) {
 	mock_log("file_save %s %d", r.name, len(r.data))
 }
 
-mock_list_init :: proc(h: ^List_Handle) {
+mock_list_init :: proc(h: ^List_State) {
 	h.root = mock_view("list")
 	mock_log("list_init")
 }
 
-mock_list_reload :: proc(h: ^List_Handle) {
+mock_list_reload :: proc(h: ^List_State) {
 	mock_log("list_reload")
 }
 
@@ -417,102 +425,102 @@ mock_flex_create :: proc(f: Flex) -> View {
 	return mock_view("flex")
 }
 
-mock_container_init :: proc(h: ^Container_Handle) {
+mock_container_init :: proc(h: ^Container_State) {
 	h.root = mock_view("container")
 	mock_log("container_init")
 }
 
-mock_container_set_color :: proc(h: ^Container_Handle) {
+mock_container_set_color :: proc(h: ^Container_State) {
 	mock_log("container_set_color %v", h.container.color)
 }
 
-mock_container_set_size :: proc(h: ^Container_Handle) {
+mock_container_set_size :: proc(h: ^Container_State) {
 	mock_log("container_set_size %v %v", h.container.width, h.container.height)
 }
 
-mock_layout_init :: proc(h: ^Layout_Handle) {
+mock_layout_init :: proc(h: ^Layout_State) {
 	mock_require(h.layout.child != nil, "_layout_init gets a child")
 	h.root = mock_view("layout")
 	mock_log("layout_init %s", mock_view_name(h.layout.child))
 }
 
 // The platform laid the Layout out at w × h, reported the way the backends do.
-mock_layout :: proc(h: ^Layout_Handle, w, hh: f64) {
+mock_layout :: proc(h: ^Layout_State, w, hh: f64) {
 	layout_notify(h, w, hh)
 }
 
-mock_label_init :: proc(h: ^Label_Handle) {
+mock_label_init :: proc(h: ^Label_State) {
 	h.root = mock_view("label", h.label.text)
 	mock_log("label_init %s", h.label.text)
 }
 
-mock_label_set_text :: proc(h: ^Label_Handle, text: string) {
+mock_label_set_text :: proc(h: ^Label_State, text: string) {
 	mock_view_of(h.root).text = strings.clone(text, mock_allocator())
 	mock_log("label_set_text %s", text)
 }
 
-mock_input_init :: proc(h: ^Input_Handle) {
+mock_input_init :: proc(h: ^Input_State) {
 	h.root = mock_view("input", h.input.text)
 	if h.input.keyboard == .Text && !h.input.secure do mock_log("input_init %s", h.input.text)
 	else do mock_log("input_init %s %v%s", h.input.text, h.input.keyboard, h.input.secure ? " secure" : "")
 }
 
-mock_input_text :: proc(h: ^Input_Handle, allocator := context.allocator) -> string {
+mock_input_text :: proc(h: ^Input_State, allocator := context.allocator) -> string {
 	return strings.clone(mock_view_of(h.root).text, allocator)
 }
 
 // Win32, GTK and Android report a programmatic set as a change: the core keeps it silent.
-mock_input_set_text :: proc(h: ^Input_Handle, text: string) {
+mock_input_set_text :: proc(h: ^Input_State, text: string) {
 	mock_view_of(h.root).text = strings.clone(text, mock_allocator())
 	mock_log("input_set_text %s", text)
 	input_notify(h, h.input.on_change)
 }
 
-mock_input_focus :: proc(h: ^Input_Handle, select_all: bool) {
+mock_input_focus :: proc(h: ^Input_State, select_all: bool) {
 	mock_log("input_focus %s%s", mock_view_of(h.root).text, select_all ? " all" : "")
 }
 
-mock_button_init :: proc(h: ^Button_Handle) {
+mock_button_init :: proc(h: ^Button_State) {
 	h.root = mock_view("button", h.button.title)
 	mock_log("button_init %s", h.button.title)
 }
 
-mock_button_set_title :: proc(h: ^Button_Handle, title: string) {
+mock_button_set_title :: proc(h: ^Button_State, title: string) {
 	mock_view_of(h.root).text = strings.clone(title, mock_allocator())
 	mock_log("button_set_title %s", title)
 }
 
-mock_canvas_init :: proc(h: ^Canvas_Handle) {
+mock_canvas_init :: proc(h: ^Canvas_State) {
 	h.root = mock_view("canvas")
 	mock_log("canvas_init")
 }
 
 mock_render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool {
-	h := Canvas_Handle{}
+	h := Canvas_State{}
 	p := Painter{h = &h}
 	offscreen_draw(&p, draw, user)
 	return true
 }
 
-mock_canvas_redraw :: proc(h: ^Canvas_Handle) {
+mock_canvas_redraw :: proc(h: ^Canvas_State) {
 	mock_log("canvas_redraw")
 }
 
-mock_canvas_focus :: proc(h: ^Canvas_Handle) {
+mock_canvas_focus :: proc(h: ^Canvas_State) {
 	mock_require(h.canvas.on_key != nil, "_canvas_focus gets a canvas with on_key")
 	mock_log("canvas_focus")
 }
 
-mock_canvas_tooltip :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {
+mock_canvas_tooltip :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
 	if text == "" do mock_log("canvas_tooltip off")
 	else do mock_log("canvas_tooltip %s %v", text, rect)
 }
 
-mock_canvas_cursor :: proc(h: ^Canvas_Handle, c: Cursor, over: bool) {
+mock_canvas_cursor :: proc(h: ^Canvas_State, c: Cursor, over: bool) {
 	mock_log("canvas_cursor %v%s", c, over ? "" : " left")
 }
 
-mock_tip_bubble_show :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {
+mock_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
 	mock_require(scope_live(h.scope), "_tip_bubble_show gets a live canvas")
 	mock_log("tip_bubble_show %s %v", text, rect)
 }
@@ -525,12 +533,12 @@ mock_view_set_tooltip :: proc(v: View, text: string) {
 	mock_log("view_set_tooltip %s %s", mock_view_of(v).kind, text)
 }
 
-mock_image_init :: proc(h: ^Image_Handle) {
+mock_image_init :: proc(h: ^Image_State) {
 	h.root = mock_view("image")
 	mock_log("image_init")
 }
 
-mock_image_set_bitmap :: proc(h: ^Image_Handle) {
+mock_image_set_bitmap :: proc(h: ^Image_State) {
 	mock_log("image_set_bitmap %v", h.bitmap != nil)
 }
 
@@ -600,20 +608,20 @@ mock_open_settings :: proc(actions: []string) -> bool {
 	return true
 }
 
-mock_dialog_show :: proc(h: ^Dialog_Handle) {
+mock_dialog_show :: proc(h: ^Dialog_State) {
 	mock_require(slice.contains(g_dialogs[:], h) && h.scope != nil && h.body != nil, "_dialog_show gets a built dialog in g_dialogs")
 	if h.dialog.modal do h.scrim = rawptr(h) // what a test taps (dialog_scrim_notify); no view
 	mock_log("dialog_show %s", h.dialog.title)
 }
 
-mock_dialog_close :: proc(h: ^Dialog_Handle) {
+mock_dialog_close :: proc(h: ^Dialog_State) {
 	mock_require(!slice.contains(g_dialogs[:], h) && h.scope != nil, "_dialog_close gets a shown dialog already out of g_dialogs")
 	mock.modal_after_close = dialog_top_modal() // what a backend reads to restore the page
 	mock_log("dialog_close %s", h.dialog.title)
 	mock_retire(h.scope)
 }
 
-mock_dialog_set_hidden :: proc(h: ^Dialog_Handle, hidden: bool) {
+mock_dialog_set_hidden :: proc(h: ^Dialog_State, hidden: bool) {
 	mock_require(h.hidden == hidden, "_dialog_set_hidden after the core set the flag")
 	mock_log("dialog_set_hidden %s %v", h.dialog.title, hidden)
 }
@@ -708,9 +716,9 @@ Mock_Page :: struct {
 	pop_title:    string,       // on_pop: page_set_title (the page is gone: nothing to show)
 	pop_actions:  []Action,     // on_pop: page_set_actions (nor this)
 	log_covered:  bool,         // on_covered logs itself
-	handle:       ^Page_Handle, // set by build
-	label:        ^Label_Handle,
-	pushed:       ^Page_Handle, // what the push returned
+	handle:       Page_Handle, // set by build
+	label:        Label_Handle,
+	pushed:       Page_Handle, // what the push returned
 }
 
 mock_page :: proc(mp: ^Mock_Page) -> Page {
@@ -723,7 +731,7 @@ mock_on_covered :: proc(user: rawptr, covered: bool) {
 	mock_require(g_callback_depth > 0, "on_covered runs bracketed")
 }
 
-mock_build :: proc(user: rawptr, page: ^Page_Handle) -> View {
+mock_build :: proc(user: rawptr, page: Page_Handle) -> View {
 	mp := (^Mock_Page)(user)
 	mock_log("build %s", mp.name)
 	mp.handle = page
@@ -742,7 +750,7 @@ mock_build :: proc(user: rawptr, page: ^Page_Handle) -> View {
 mock_on_pop :: proc(user: rawptr) {
 	mp := (^Mock_Page)(user)
 	mock_log("on_pop %s", mp.name)
-	mock_require(mp.label.label.text == mp.name, "on_pop still sees its page's widgets")
+	mock_require(state(mp.label).label.text == mp.name, "on_pop still sees its page's widgets")
 	if mp.pop_title != "" do page_set_title(mp.handle, mp.pop_title)
 	if mp.pop_actions != nil do page_set_actions(mp.handle, mp.pop_actions)
 }
@@ -756,18 +764,19 @@ Mock_Dialog :: struct {
 	build:   bool,           // Dialog.build makes a label "built" (in the dialog's scope)
 	light:   bool,
 	dismissible: bool,
-	handle:  ^Dialog_Handle, // set by mock_show
-	built:   ^Label_Handle,
+	handle:  Dialog_Handle, // set by mock_show
+	built:   Label_Handle,
 }
 
-mock_show :: proc(md: ^Mock_Dialog) -> ^Dialog_Handle {
+mock_show :: proc(md: ^Mock_Dialog) -> Dialog_Handle {
 	md.handle = dialog_show({title = md.name, content = md.content, buttons = md.buttons, modal = md.modal, on_close = mock_on_close, user = md,
 		build = md.build ? mock_dialog_build : nil, light = md.light, dismissible = md.dismissible})
 	return md.handle
 }
 
-mock_dialog_build :: proc(user: rawptr, h: ^Dialog_Handle) -> View {
+mock_dialog_build :: proc(user: rawptr, handle: Dialog_Handle) -> View {
 	md := (^Mock_Dialog)(user)
+	h := state(handle)
 	mock_require(h.scope != nil && g_scope_override == h.scope, "Dialog.build runs in the dialog's scope")
 	md.built = label_create({text = "built"})
 	return view(md.built)
@@ -779,11 +788,11 @@ mock_on_close :: proc(user: rawptr) {
 	if md.reclose do dialog_close(md.handle)
 }
 
-mock_close_clicked :: proc(_: rawptr, d: ^Dialog_Handle) {
+mock_close_clicked :: proc(_: rawptr, d: Dialog_Handle) {
 	dialog_close(d)
 }
 
-mock_pop_clicked :: proc(_: rawptr, _: ^Dialog_Handle) {
+mock_pop_clicked :: proc(_: rawptr, _: Dialog_Handle) {
 	pop()
 }
 

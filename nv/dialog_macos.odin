@@ -20,7 +20,7 @@ import AK "vendor:darwin/AppKit"
 @(private) dialog_scrim_class, dialog_card_class: NS.Class
 
 @(private)
-_dialog_show :: proc(h: ^Dialog_Handle) {
+_dialog_show :: proc(h: ^Dialog_State) {
 	host := g_macos.content
 	if h.dialog.modal {
 		cls := objc_class(&dialog_scrim_class, "NVDialogScrim", "NSBox", {
@@ -66,7 +66,7 @@ _dialog_show :: proc(h: ^Dialog_Handle) {
 // The card and the scrim are autoreleased, since the close often runs from one of the body's
 // buttons; the body's views go with the dialog's scope (autoreleased as well).
 @(private)
-_dialog_close :: proc(h: ^Dialog_Handle) {
+_dialog_close :: proc(h: ^Dialog_State) {
 	for v in ([]rawptr{h.card, h.scrim}) {
 		if v == nil do continue
 		send(nil, (^NS.Object)(v), "retain")
@@ -85,7 +85,7 @@ dialog_scrim_mouse_down :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
 dialog_card_mouse_down :: proc "c" (_: NS.id, _: NS.SEL, _: NS.id) {}
 
 @(private)
-_dialog_set_hidden :: proc(h: ^Dialog_Handle, hidden: bool) {
+_dialog_set_hidden :: proc(h: ^Dialog_State, hidden: bool) {
 	ak_view_set_hidden((^AK.View)(h.card), NS.BOOL(hidden))
 	if h.scrim != nil do ak_view_set_hidden((^AK.View)(h.scrim), NS.BOOL(hidden))
 }

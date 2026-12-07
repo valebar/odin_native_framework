@@ -19,7 +19,7 @@ import AK "vendor:darwin/AppKit"
 @(private) input_box_class: NS.Class
 
 @(private)
-_input_init :: proc(h: ^Input_Handle) {
+_input_init :: proc(h: ^Input_State) {
 	text := ns_string(h.input.text)
 	field := h.input.secure ? secure_text_field_editable(text) : text_field_editable(text) // autoreleased; *_create returns owned views
 	objc_own(field)->retain()
@@ -45,17 +45,17 @@ _input_init :: proc(h: ^Input_Handle) {
 }
 
 @(private)
-_input_text :: proc(h: ^Input_Handle, allocator := context.allocator) -> string {
+_input_text :: proc(h: ^Input_State, allocator := context.allocator) -> string {
 	return strings.clone(text_field_string((^Text_Field)(h.field))->odinString(), allocator)
 }
 
 @(private)
-_input_set_text :: proc(h: ^Input_Handle, text: string) {
+_input_set_text :: proc(h: ^Input_State, text: string) {
 	text_field_set_string((^Text_Field)(h.field), ns_string(text))
 }
 
 @(private)
-input_delegate_alloc :: proc(h: ^Input_Handle) -> NS.id {
+input_delegate_alloc :: proc(h: ^Input_State) -> NS.id {
 	cls := objc_class(&input_class, "NVInputDelegate", "NSObject", {
 		{"controlTextDidChange:", auto_cast input_did_change, "v@:@"},
 		{"control:textView:doCommandBySelector:", auto_cast input_do_command, "B@:@@:"},
@@ -65,7 +65,7 @@ input_delegate_alloc :: proc(h: ^Input_Handle) -> NS.id {
 
 @(private)
 input_did_change :: proc "c" (self: NS.id, _: NS.SEL, _: ^NS.Notification) {
-	h := objc_handle(self, Input_Handle)
+	h := objc_handle(self, Input_State)
 	context = h.ctx
 	input_notify(h, h.input.on_change)
 }
@@ -73,7 +73,7 @@ input_did_change :: proc "c" (self: NS.id, _: NS.SEL, _: ^NS.Notification) {
 // Returns false so the field still handles the command (Return ends editing and selects the text).
 @(private)
 input_do_command :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id, _: NS.id, command: NS.SEL) -> NS.BOOL {
-	h := objc_handle(self, Input_Handle)
+	h := objc_handle(self, Input_State)
 	context = h.ctx
 	if command == intrinsics.objc_find_selector("insertNewline:") do input_notify(h, h.input.on_submit)
 	return false
@@ -82,7 +82,7 @@ input_do_command :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id, _: NS.id, comman
 // Becoming first responder selects the whole text (NSTextField's own behaviour), so without
 // select_all the field editor's caret goes to the end.
 @(private)
-_input_focus :: proc(h: ^Input_Handle, select_all: bool) {
+_input_focus :: proc(h: ^Input_State, select_all: bool) {
 	field := (^NS.Object)(h.field)
 	window := send(^NS.Object, field, "window")
 	if window == nil || !send(NS.BOOL, window, "makeFirstResponder:", field) do return

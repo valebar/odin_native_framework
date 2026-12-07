@@ -146,7 +146,7 @@ ctlcolor_static :: proc "contextless" (wparam: win.WPARAM, lparam: win.LPARAM) -
 	dc := win.HDC(wparam)
 	label := win.HWND(uintptr(lparam))
 	color := g_dark && !in_light_dialog(label) ? PALETTE_DARK.text : PALETTE_LIGHT.text
-	if h := (^Label_Handle)(uintptr(win.GetWindowLongPtrW(label, win.GWLP_USERDATA))); h != nil {
+	if h := (^Label_State)(uintptr(win.GetWindowLongPtrW(label, win.GWLP_USERDATA))); h != nil {
 		if h.label.style.color.a > 0 do color = h.label.style.color
 	}
 	win.SetBkMode(dc, .TRANSPARENT)

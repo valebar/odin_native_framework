@@ -5,15 +5,15 @@ package nv
 import "core:testing"
 
 Mock_Tips :: struct {
-	canvas:  ^Canvas_Handle,
+	canvas:  ^Canvas_State,
 	kinds:   [dynamic]Pointer,
 	tips:    bool, // draw the tooltip areas
 	barrier: bool,
 }
 
-mock_tips_page :: proc(user: rawptr, _: ^Page_Handle) -> View {
+mock_tips_page :: proc(user: rawptr, _: Page_Handle) -> View {
 	mt := (^Mock_Tips)(user)
-	mt.canvas = canvas_create({
+	mt.canvas = state(canvas_create({
 		on_draw = proc(user: rawptr, p: ^Painter, width, height: f64) {
 			mt := (^Mock_Tips)(user)
 			auto_region(p, .Region, 0, 0, 100, 100, type = "Card") // no tooltip: not kept
@@ -29,8 +29,8 @@ mock_tips_page :: proc(user: rawptr, _: ^Page_Handle) -> View {
 			append(&(^Mock_Tips)(user).kinds, kind)
 		},
 		user = mt,
-	})
-	return view(mt.canvas)
+	}))
+	return mt.canvas.root
 }
 
 // Without automation a draw keeps its tooltip areas, the topmost one answers, a barrier hides the
@@ -172,7 +172,7 @@ test_tooltip_hover :: proc(t: ^testing.T) {
 
 	// A pushed page takes it away.
 	canvas_hover_notify(h, 35, 35)
-	push({title = "P", build = proc(_: rawptr, _: ^Page_Handle) -> View { return view(label_create({text = "p"})) }})
+	push({title = "P", build = proc(_: rawptr, _: Page_Handle) -> View { return view(label_create({text = "p"})) }})
 	expect_log(t, "canvas_tooltip Over [30, 30, 40, 40]", "canvas_tooltip off", "label_init p", "nav_push P")
 }
 
@@ -181,7 +181,7 @@ test_tooltip_hover :: proc(t: ^testing.T) {
 test_view_tooltip :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
-	run({title = "V", build = proc(_: rawptr, _: ^Page_Handle) -> View {
+	run({title = "V", build = proc(_: rawptr, _: Page_Handle) -> View {
 		l := label_create({text = "x"})
 		view_set_auto(view(l), "Thing", tooltip = "Help")
 		view_set_auto(view(l), "Thing")

@@ -11,7 +11,7 @@ package nv
 import NS "core:sys/darwin/Foundation"
 import AK "vendor:darwin/AppKit"
 
-canvas_tooltips_install :: proc(h: ^Canvas_Handle) {
+canvas_tooltips_install :: proc(h: ^Canvas_State) {
 	view := (^NS.Object)(h.view)
 	send(nil, view, "removeAllToolTips")
 	t := h.tips
@@ -25,13 +25,13 @@ canvas_tooltips_install :: proc(h: ^Canvas_Handle) {
 
 // NSViewToolTipOwner: the area's text as the draw that installed it recorded it.
 canvas_tooltip_string :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id, _: NS.Integer, _: NS.Point, data: rawptr) -> ^NS.String {
-	h := objc_handle(self, Canvas_Handle)
+	h := objc_handle(self, Canvas_State)
 	context = h.ctx
 	return ns_string(tip_item_text(h, int(uintptr(data)) - 1))
 }
 
-_canvas_tooltip :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {} // AppKit tracks the areas itself
-_tip_bubble_show :: proc(h: ^Canvas_Handle, text: string, rect: [4]f64) {}
+_canvas_tooltip :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {} // AppKit tracks the areas itself
+_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
 _tip_bubble_hide :: proc() {}
 
 _view_set_tooltip :: proc(v: View, text: string) {

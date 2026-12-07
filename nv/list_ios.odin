@@ -9,7 +9,7 @@ import NS "core:sys/darwin/Foundation"
 @(private) list_class: NS.Class
 
 @(private)
-_list_init :: proc(h: ^List_Handle) {
+_list_init :: proc(h: ^List_State) {
 	table := objc_own(ui_table_view_new(UI_TABLE_VIEW_STYLE_PLAIN))
 	// Self-sizing rows; item_height is only an estimate since UIKit's subtitle cell needs ~60pt.
 	ui_table_view_set_row_height(table, UI_TABLE_VIEW_AUTOMATIC_DIMENSION)
@@ -27,12 +27,12 @@ _list_init :: proc(h: ^List_Handle) {
 }
 
 @(private)
-_list_reload :: proc(h: ^List_Handle) {
+_list_reload :: proc(h: ^List_State) {
 	ui_table_view_reload_data((^UI_Table_View)(h.table))
 }
 
 @(private)
-list_data_source_alloc :: proc(h: ^List_Handle) -> NS.id {
+list_data_source_alloc :: proc(h: ^List_State) -> NS.id {
 	cls := objc_class(&list_class, "NVListDataSource", "NSObject", {
 		{"tableView:numberOfRowsInSection:", auto_cast number_of_rows, "q@:@q"},
 		{"tableView:cellForRowAtIndexPath:", auto_cast cell_for_row, "@@:@@"},
@@ -43,14 +43,14 @@ list_data_source_alloc :: proc(h: ^List_Handle) -> NS.id {
 
 @(private)
 number_of_rows :: proc "c" (self: NS.id, _: NS.SEL, _: ^UI_Table_View, _: NS.Integer) -> NS.Integer {
-	h := objc_handle(self, List_Handle)
+	h := objc_handle(self, List_State)
 	context = h.ctx
 	return NS.Integer(list_count(h))
 }
 
 @(private)
 cell_for_row :: proc "c" (self: NS.id, _: NS.SEL, tv: ^UI_Table_View, ip: ^Index_Path) -> ^UI_Table_View_Cell {
-	h := objc_handle(self, List_Handle)
+	h := objc_handle(self, List_State)
 	context = h.ctx
 	callback_enter()
 	defer callback_exit()
@@ -80,7 +80,7 @@ list_ios_style :: proc "contextless" (props: ^NS.Object, s: Text_Style) {
 
 @(private)
 did_select_row :: proc "c" (self: NS.id, _: NS.SEL, tv: ^UI_Table_View, ip: ^Index_Path) {
-	h := objc_handle(self, List_Handle)
+	h := objc_handle(self, List_State)
 	context = h.ctx
 	callback_enter()
 	defer callback_exit()
