@@ -9,21 +9,11 @@ package nv
 import "core:strings"
 import win "core:sys/windows"
 
+// A folder is the Vista folder picker (IFileOpenDialog with FOS_PICKFOLDERS): GetOpenFileNameW picks
+// files only. Run from a posted timer too, owned by the window.
 @(private)
-_file_open :: proc(r: ^File_Request) {
-	post_main(file_dialog_run, r)
-}
-
-@(private)
-_file_save :: proc(r: ^File_Request) {
-	post_main(file_dialog_run, r)
-}
-
-// The Vista folder picker (IFileOpenDialog with FOS_PICKFOLDERS): GetOpenFileNameW picks files
-// only. Run from a posted timer too, owned by the window.
-@(private)
-_folder_open :: proc(r: ^File_Request) {
-	post_main(folder_dialog_run, r)
+_file_request :: proc(r: ^File_Request) {
+	post_main(r.folder ? folder_dialog_run : file_dialog_run, r)
 }
 
 @(private)

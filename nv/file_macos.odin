@@ -8,30 +8,20 @@ package nv
 
 import NS "core:sys/darwin/Foundation"
 
+// A folder: folders only, and the panel may make a new one.
 @(private)
-_file_open :: proc(r: ^File_Request) {
-	panel := send(^NS.Object, objc_class_object("NSOpenPanel"), "openPanel")
-	send(nil, panel, "setCanChooseFiles:", NS.BOOL(true))
-	send(nil, panel, "setCanChooseDirectories:", NS.BOOL(false))
-	send(nil, panel, "setAllowsMultipleSelection:", NS.BOOL(false))
-	file_begin_sheet(r, panel)
-}
-
-// Folders only; the panel may make a new one.
-@(private)
-_folder_open :: proc(r: ^File_Request) {
-	panel := send(^NS.Object, objc_class_object("NSOpenPanel"), "openPanel")
-	send(nil, panel, "setCanChooseFiles:", NS.BOOL(false))
-	send(nil, panel, "setCanChooseDirectories:", NS.BOOL(true))
-	send(nil, panel, "setCanCreateDirectories:", NS.BOOL(true))
-	send(nil, panel, "setAllowsMultipleSelection:", NS.BOOL(false))
-	file_begin_sheet(r, panel)
-}
-
-@(private)
-_file_save :: proc(r: ^File_Request) {
-	panel := send(^NS.Object, objc_class_object("NSSavePanel"), "savePanel")
-	if r.name != "" do send(nil, panel, "setNameFieldStringValue:", ns_string(r.name))
+_file_request :: proc(r: ^File_Request) {
+	panel: ^NS.Object
+	if r.save {
+		panel = send(^NS.Object, objc_class_object("NSSavePanel"), "savePanel")
+		if r.name != "" do send(nil, panel, "setNameFieldStringValue:", ns_string(r.name))
+	} else {
+		panel = send(^NS.Object, objc_class_object("NSOpenPanel"), "openPanel")
+		send(nil, panel, "setCanChooseFiles:", NS.BOOL(!r.folder))
+		send(nil, panel, "setCanChooseDirectories:", NS.BOOL(r.folder))
+		if r.folder do send(nil, panel, "setCanCreateDirectories:", NS.BOOL(true))
+		send(nil, panel, "setAllowsMultipleSelection:", NS.BOOL(false))
+	}
 	file_begin_sheet(r, panel)
 }
 

@@ -103,9 +103,7 @@ mock_backend := Backend{
 	clipboard_set       = mock_clipboard_set,
 	quit                = mock_quit,
 	immersive_changed   = mock_immersive_changed,
-	file_open           = mock_file_open,
-	file_save           = mock_file_save,
-	folder_open         = mock_folder_open,
+	file_request        = mock_file_request,
 	dialog_show         = mock_dialog_show,
 	dialog_close        = mock_dialog_close,
 	dialog_set_hidden   = mock_dialog_set_hidden,
@@ -370,22 +368,16 @@ mock_immersive_changed :: proc() {
 	mock_log("immersive_changed %v", g_immersive)
 }
 
-mock_folder_open :: proc(r: ^File_Request) {
-	mock_require(r.page != nil && r.folder, "_folder_open gets an attached folder request")
+// Logged by the public proc's name.
+mock_file_request :: proc(r: ^File_Request) {
+	mock_require(r.page != nil, "_file_request gets an attached request")
+	mock_require(!(r.folder && r.save), "_file_request: a folder is not a save")
 	append(&mock.files, r)
-	mock_log("folder_open %s", r.title)
-}
-
-mock_file_open :: proc(r: ^File_Request) {
-	mock_require(r.page != nil && !r.save, "_file_open gets an attached open")
-	append(&mock.files, r)
-	mock_log("file_open %s", strings.join(r.extensions, ",", context.temp_allocator))
-}
-
-mock_file_save :: proc(r: ^File_Request) {
-	mock_require(r.page != nil && r.save, "_file_save gets an attached save")
-	append(&mock.files, r)
-	mock_log("file_save %s %d", r.name, len(r.data))
+	switch {
+	case r.folder: mock_log("folder_open %s", r.title)
+	case r.save:   mock_log("file_save %s %d", r.name, len(r.data))
+	case:          mock_log("file_open %s", strings.join(r.extensions, ",", context.temp_allocator))
+	}
 }
 
 mock_list_init :: proc(h: ^List_State) {

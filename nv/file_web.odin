@@ -7,10 +7,20 @@ package nv
 
 import "core:strings"
 
+// No folder dialog here: .Failed, after the call.
 @(private)
-_file_open :: proc(r: ^File_Request) {
+_file_request :: proc(r: ^File_Request) {
+	switch {
+	case r.folder: file_fail_later(r)
+	case r.save:   web_file_save(r)
+	case:          web_file_open(r)
+	}
+}
+
+@(private)
+web_file_open :: proc(r: ^File_Request) {
 	if r.path != "" { // no files to copy to
-		post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
+		file_fail_later(r)
 		return
 	}
 	accept := make([]string, len(r.extensions), context.temp_allocator)
@@ -19,20 +29,14 @@ _file_open :: proc(r: ^File_Request) {
 }
 
 @(private)
-_file_save :: proc(r: ^File_Request) {
+web_file_save :: proc(r: ^File_Request) {
 	if r.path != "" || r.location { // no files to save from, no location picker
-		post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
+		file_fail_later(r)
 		return
 	}
 	name := r.name
 	if name == "" do name = len(r.extensions) > 0 ? strings.concatenate({"file.", r.extensions[0]}, context.temp_allocator) : "file"
 	js_file_save(r, name, r.data)
-}
-
-// No folder dialog here: .Failed, after the call.
-@(private)
-_folder_open :: proc(r: ^File_Request) {
-	post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
 }
 
 @(private)

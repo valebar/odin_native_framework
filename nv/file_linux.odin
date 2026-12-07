@@ -14,18 +14,8 @@ import "core:strings"
 @(private) GTK_RESPONSE_ACCEPT          :: i32(-3)
 
 @(private)
-_file_open :: proc(r: ^File_Request) {
-	file_chooser_show(r, GTK_FILE_CHOOSER_ACTION_OPEN)
-}
-
-@(private)
-_file_save :: proc(r: ^File_Request) {
-	file_chooser_show(r, GTK_FILE_CHOOSER_ACTION_SAVE)
-}
-
-@(private)
-_folder_open :: proc(r: ^File_Request) {
-	file_chooser_show(r, GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER)
+_file_request :: proc(r: ^File_Request) {
+	file_chooser_show(r, r.folder ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : r.save ? GTK_FILE_CHOOSER_ACTION_SAVE : GTK_FILE_CHOOSER_ACTION_OPEN)
 }
 
 @(private)

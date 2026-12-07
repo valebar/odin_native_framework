@@ -15,8 +15,18 @@ import NS "core:sys/darwin/Foundation"
 
 @(private) file_delegate_class: NS.Class
 
+// No folder dialog here: .Failed, after the call.
 @(private)
-_file_open :: proc(r: ^File_Request) {
+_file_request :: proc(r: ^File_Request) {
+	switch {
+	case r.folder: file_fail_later(r)
+	case r.save:   ios_file_save(r)
+	case:          ios_file_open(r)
+	}
+}
+
+@(private)
+ios_file_open :: proc(r: ^File_Request) {
 	types := make([]^NS.Object, max(len(r.extensions), 1), context.temp_allocator)
 	n := 0
 	for e in r.extensions {
@@ -35,16 +45,16 @@ _file_open :: proc(r: ^File_Request) {
 }
 
 @(private)
-_file_save :: proc(r: ^File_Request) {
+ios_file_save :: proc(r: ^File_Request) {
 	if r.location { // no location picker here
-		post_main(proc(r: rawptr) { file_notify((^File_Request)(r), .Failed) }, r)
+		file_fail_later(r)
 		return
 	}
 	name := r.name != "" ? r.name : "file"
 	path := strings.concatenate({file_temp_dir(), "/", name}, nv_heap())
 	if !file_write_to(r, path) {
 		delete(path, nv_heap())
-		post_main(proc(r: rawptr) { file_notify((^File_Request)(r), .Failed) }, r)
+		file_fail_later(r)
 		return
 	}
 	r.extra = new_clone(path, nv_heap())
@@ -118,12 +128,6 @@ file_picker_done :: proc(r: ^File_Request, status: File_Status) {
 	}
 	send(nil, (^NS.Object)(r.native), "autorelease") // UIKit is still inside its call
 	file_notify(r, status)
-}
-
-// No folder dialog here: .Failed, after the call.
-@(private)
-_folder_open :: proc(r: ^File_Request) {
-	post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
 }
 
 @(private)

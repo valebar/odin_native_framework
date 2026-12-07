@@ -8,20 +8,21 @@ package nv
 
 import "core:strings"
 
+// No folder dialog here: .Failed, after the call.
 @(private)
-_file_open :: proc(r: ^File_Request) {
-	nv_files_open(g_android.env, g_android.activity, i64(uintptr(r)), strings.join(r.extensions, ",", context.temp_allocator), r.path)
-}
-
-@(private)
-_file_save :: proc(r: ^File_Request) {
-	name := r.name != "" ? r.name : "file"
-	ext := len(r.extensions) > 0 ? r.extensions[0] : ""
-	if r.location {
-		nv_files_location(g_android.env, g_android.activity, i64(uintptr(r)), name, ext)
-		return
+_file_request :: proc(r: ^File_Request) {
+	env := g_android.env
+	switch {
+	case r.folder:
+		file_fail_later(r)
+	case r.save:
+		name := r.name != "" ? r.name : "file"
+		ext := len(r.extensions) > 0 ? r.extensions[0] : ""
+		if r.location do nv_files_location(env, g_android.activity, i64(uintptr(r)), name, ext)
+		else do nv_files_save(env, g_android.activity, i64(uintptr(r)), name, ext, r.data, r.path)
+	case:
+		nv_files_open(env, g_android.activity, i64(uintptr(r)), strings.join(r.extensions, ",", context.temp_allocator), r.path)
 	}
-	nv_files_save(g_android.env, g_android.activity, i64(uintptr(r)), name, ext, r.data, r.path)
 }
 
 @(export, link_name="Java_nv_NvFiles_nativeOnDone")
@@ -35,12 +36,6 @@ jni_files_on_done :: proc "c" (env: JNI_Env, _: jclass, req: jlong, status: jint
 		file_set_result(r, n, r.save ? nil : jni_bytes_clone(env, data, nv_heap()))
 	}
 	file_notify(r, s)
-}
-
-// No folder dialog here: .Failed, after the call.
-@(private)
-_folder_open :: proc(r: ^File_Request) {
-	post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
 }
 
 @(private)

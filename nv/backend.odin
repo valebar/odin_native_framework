@@ -67,9 +67,7 @@ package nv
 	clipboard_set:       proc(text: string) -> bool,
 	quit:                proc(),
 	immersive_changed:   proc(), // g_immersive changed (any time, before run too: the backend applies it once it can)
-	file_open:           proc(r: ^File_Request), // see File_Request
-	file_save:           proc(r: ^File_Request),
-	folder_open:         proc(r: ^File_Request), // File_Request.folder: report the full path in `name`
+	file_request:        proc(r: ^File_Request), // see File_Request: a folder, else a save, else an open
 
 	// Dialogs (see Dialog)
 	dialog_show:         proc(h: ^Dialog_State),
@@ -141,9 +139,7 @@ package nv
 	clipboard_set       = _clipboard_set,
 	quit                = _quit,
 	immersive_changed   = _immersive_changed,
-	file_open           = _file_open,
-	file_save           = _file_save,
-	folder_open         = _folder_open,
+	file_request        = _file_request,
 	dialog_show         = _dialog_show,
 	dialog_close        = _dialog_close,
 	dialog_set_hidden   = _dialog_set_hidden,

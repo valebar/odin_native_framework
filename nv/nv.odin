@@ -2315,7 +2315,7 @@ folder_open :: proc(o: Folder_Open) {
 	r := file_request_new(false, o.title, "", nil, nil)
 	r.folder = true
 	r.on_folder, r.user = o.on_done, o.user
-	g_backend.folder_open(r)
+	g_backend.file_request(r)
 }
 
 file_open :: proc(o: File_Open) {
@@ -2323,14 +2323,14 @@ file_open :: proc(o: File_Open) {
 	r.on_open, r.user = o.on_done, o.user
 	r.location = o.path_only && FILE_OPEN_PATHS
 	r.path = strings.clone(o.copy_to, nv_heap())
-	g_backend.file_open(r)
+	g_backend.file_request(r)
 }
 
 file_choose_location :: proc(l: File_Location) {
 	r := file_request_new(true, l.title, l.suggested_name, l.extensions, nil)
 	r.location = true
 	r.on_save, r.user = l.on_done, l.user
-	g_backend.file_save(r)
+	g_backend.file_request(r)
 }
 
 file_publish :: proc(p: File_Publish) {
@@ -2359,7 +2359,7 @@ file_save :: proc(s: File_Save) {
 	r := file_request_new(true, s.title, s.suggested_name, s.extensions, s.data)
 	r.on_save, r.user = s.on_done, s.user
 	r.path = strings.clone(s.from_path, nv_heap())
-	g_backend.file_save(r)
+	g_backend.file_request(r)
 }
 
 // A file dialog in flight, in nv_heap. The backend reports it exactly once through file_notify,
@@ -2412,6 +2412,12 @@ file_set_result :: proc(r: ^File_Request, name: string, data: []u8 = nil) {
 		delete(r.data, nv_heap())
 		r.data = data
 	}
+}
+
+// A request the platform can't serve: .Failed from the main thread after the call, never inside it.
+@(private)
+file_fail_later :: proc(r: ^File_Request) {
+	post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
 }
 
 // Called by the backends once per request, however it ended; frees it.
