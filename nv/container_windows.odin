@@ -18,11 +18,15 @@ _container_init :: proc(h: ^Container_State) {
 	if h.container.child != nil do win.SetParent(win.HWND(h.container.child), wnd)
 }
 
+// container_measure reads the new size; the Rows / Columns around lay out again.
 @(private)
-_container_set_color :: proc(h: ^Container_State) {
-	container_make_brush(h)
-	// Every window inside erases with the new brush.
-	win.RedrawWindow(win.HWND(h.root), nil, nil, win.RedrawWindowFlags(u32(win.RedrawWindowFlags.RDW_INVALIDATE) | u32(win.RedrawWindowFlags.RDW_ERASE) | u32(win.RedrawWindowFlags.RDW_ALLCHILDREN)))
+_container_update :: proc(h: ^Container_State, parts: Container_Parts) {
+	if .Color in parts {
+		container_make_brush(h)
+		// Every window inside erases with the new brush.
+		win.RedrawWindow(win.HWND(h.root), nil, nil, win.RedrawWindowFlags(u32(win.RedrawWindowFlags.RDW_INVALIDATE) | u32(win.RedrawWindowFlags.RDW_ERASE) | u32(win.RedrawWindowFlags.RDW_ALLCHILDREN)))
+	}
+	if .Size in parts do flex_relayout_ancestors(win.HWND(h.root))
 }
 
 // (Re)creates the solid brush of the fill; nil without a color.
@@ -185,8 +189,3 @@ container_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPAR
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
-// container_measure reads the new size; the Rows / Columns around lay out again.
-@(private)
-_container_set_size :: proc(h: ^Container_State) {
-	flex_relayout_ancestors(win.HWND(h.root))
-}

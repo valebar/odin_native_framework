@@ -15,7 +15,6 @@ import NS "core:sys/darwin/Foundation"
 _button_init :: proc(h: ^Button_State) {
 	button := ui_button_system() // autoreleased
 	objc_own(button)->retain()
-	ui_button_set_title(button, ns_string(h.button.title))
 	s := h.button.style
 	if style_sets_font(s) {
 		title_label := send(^NS.Object, button, "titleLabel")
@@ -29,11 +28,12 @@ _button_init :: proc(h: ^Button_State) {
 	h.root = View(button)
 	h.control = button
 	h.target = t
+	_button_update(h, ~{})
 }
 
 @(private)
-_button_set_title :: proc(h: ^Button_State, title: string) {
-	ui_button_set_title((^UI_Button)(h.control), ns_string(title))
+_button_update :: proc(h: ^Button_State, parts: Button_Parts) {
+	if .Title in parts do ui_button_set_title((^UI_Button)(h.control), ns_string(h.button.title))
 }
 
 @(private)

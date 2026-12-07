@@ -19,8 +19,8 @@ _button_init :: proc(h: ^Button_State) {
 }
 
 @(private)
-_button_set_title :: proc(h: ^Button_State, title: string) {
-	gtk_button_set_label((^GtkWidget)(h.control), strings.clone_to_cstring(title, context.temp_allocator))
+_button_update :: proc(h: ^Button_State, parts: Button_Parts) {
+	if .Title in parts do gtk_button_set_label((^GtkWidget)(h.control), strings.clone_to_cstring(h.button.title, context.temp_allocator))
 }
 
 @(private)

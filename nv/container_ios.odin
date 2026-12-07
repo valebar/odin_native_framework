@@ -43,10 +43,26 @@ _container_init :: proc(h: ^Container_State) {
 	h.root = View(root)
 }
 
+// See container_macos.odin.
 @(private)
-_container_set_color :: proc(h: ^Container_State) {
-	c := h.container.color
-	ui_view_set_background_color((^UI_View)(h.box), (^UI_Color)(canvas_color(c.a > 0 ? c : {0, 0, 0, 0})))
+_container_update :: proc(h: ^Container_State, parts: Container_Parts) {
+	if .Color in parts {
+		c := h.container.color
+		ui_view_set_background_color((^UI_View)(h.box), (^UI_Color)(canvas_color(c.a > 0 ? c : {0, 0, 0, 0})))
+	}
+	if .Size in parts {
+		root := (^UI_View)(h.root)
+		c := &h.container
+		for axis in Axis {
+			fixed := (axis == .Horizontal ? c.width : c.height) > 0
+			ui_view_set_content_compression_resistance_priority(root, fixed ? LAYOUT_PRIORITY_FIXED : 750, NS.Integer(axis))
+			if c.child == nil do continue
+			child := (^UI_View)(c.child)
+			if fixed do ui_view_set_content_hugging_priority(child, 250, NS.Integer(axis))
+			else do container_forward_hugging(child, send(f32, root, "contentHuggingPriorityForAxis:", NS.Integer(axis)), axis)
+		}
+		send(nil, root, "invalidateIntrinsicContentSize")
+	}
 }
 
 // See container_macos.odin.
@@ -68,18 +84,3 @@ container_intrinsic_size :: proc "c" (self: NS.id, _: NS.SEL) -> NS.Size {
 	return container_intrinsic(h)
 }
 
-// See container_macos.odin.
-@(private)
-_container_set_size :: proc(h: ^Container_State) {
-	root := (^UI_View)(h.root)
-	c := &h.container
-	for axis in Axis {
-		fixed := (axis == .Horizontal ? c.width : c.height) > 0
-		ui_view_set_content_compression_resistance_priority(root, fixed ? LAYOUT_PRIORITY_FIXED : 750, NS.Integer(axis))
-		if c.child == nil do continue
-		child := (^UI_View)(c.child)
-		if fixed do ui_view_set_content_hugging_priority(child, 250, NS.Integer(axis))
-		else do container_forward_hugging(child, send(f32, root, "contentHuggingPriorityForAxis:", NS.Integer(axis)), axis)
-	}
-	send(nil, root, "invalidateIntrinsicContentSize")
-}

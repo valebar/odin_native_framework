@@ -40,13 +40,9 @@ _container_init :: proc(h: ^Container_State) {
 }
 
 @(private)
-_container_set_color :: proc(h: ^Container_State) {
-	gradient_drawable_set_color(g_android.env, jobject(h.box), android_argb(h.container.color)) // the drawable invalidates itself
-}
-
-@(private)
-_container_set_size :: proc(h: ^Container_State) {
-	container_natural_size(g_android.env, jobject(h.root), h) // requests a layout
+_container_update :: proc(h: ^Container_State, parts: Container_Parts) {
+	if .Color in parts do gradient_drawable_set_color(g_android.env, jobject(h.box), android_argb(h.container.color)) // the drawable invalidates itself
+	if .Size in parts do container_natural_size(g_android.env, jobject(h.root), h) // requests a layout
 }
 
 // A fixed width / height plus the margin in px, 0 for an axis that follows the child.

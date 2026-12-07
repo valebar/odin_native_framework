@@ -18,6 +18,6 @@ _label_init :: proc(h: ^Label_State) {
 }
 
 @(private)
-_label_set_text :: proc(h: ^Label_State, text: string) {
-	gtk_label_set_text((^GtkWidget)(h.root), strings.clone_to_cstring(text, context.temp_allocator))
+_label_update :: proc(h: ^Label_State, parts: Label_Parts) {
+	if .Text in parts do gtk_label_set_text((^GtkWidget)(h.root), strings.clone_to_cstring(h.label.text, context.temp_allocator))
 }

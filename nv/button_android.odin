@@ -10,7 +10,6 @@ _button_init :: proc(h: ^Button_State) {
 	env := g_android.env
 
 	b := button_new(env, g_android.activity)
-	text_view_set_text(env, b, h.button.title)
 	android_tint_accent(env, b)
 	s := h.button.style
 	if g_theme.accent.a > 0 && s.color.a == 0 do s.color = {1, 1, 1, 1} // on the accent
@@ -24,11 +23,12 @@ _button_init :: proc(h: ^Button_State) {
 	h.target = rawptr(android_own_ref(env, listener))
 	jni_delete_local_ref(env, listener)
 	jni_delete_local_ref(env, b)
+	_button_update(h, ~{})
 }
 
 @(private)
-_button_set_title :: proc(h: ^Button_State, title: string) {
-	text_view_set_text(g_android.env, jobject(h.control), title)
+_button_update :: proc(h: ^Button_State, parts: Button_Parts) {
+	if .Title in parts do text_view_set_text(g_android.env, jobject(h.control), h.button.title)
 }
 
 @(export, link_name="Java_nv_NvClickListener_nativeOnClick")

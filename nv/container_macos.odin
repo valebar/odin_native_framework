@@ -47,12 +47,29 @@ _container_init :: proc(h: ^Container_State) {
 	h.root = View(root)
 }
 
+// A fixed axis holds at LAYOUT_PRIORITY_FIXED and leaves the stretching to the root's intrinsic
+// size; a free one passes the root's hugging on to the child again (container_forward_hugging).
 @(private)
-_container_set_color :: proc(h: ^Container_State) {
-	box := (^Box)(h.box)
-	c := h.container.color
-	box_set_fill_color(box, (^AK.Color)(canvas_color(c.a > 0 ? c : {0, 0, 0, 0})))
-	send(nil, box, "setNeedsDisplay:", NS.BOOL(true))
+_container_update :: proc(h: ^Container_State, parts: Container_Parts) {
+	if .Color in parts {
+		box := (^Box)(h.box)
+		c := h.container.color
+		box_set_fill_color(box, (^AK.Color)(canvas_color(c.a > 0 ? c : {0, 0, 0, 0})))
+		send(nil, box, "setNeedsDisplay:", NS.BOOL(true))
+	}
+	if .Size in parts {
+		root := (^AK.View)(h.root)
+		c := &h.container
+		for axis in Axis {
+			fixed := (axis == .Horizontal ? c.width : c.height) > 0
+			view_set_content_compression_resistance_priority(root, fixed ? LAYOUT_PRIORITY_FIXED : 750, NS.Integer(axis))
+			if c.child == nil do continue
+			child := (^AK.View)(c.child)
+			if fixed do view_set_content_hugging_priority(child, 250, NS.Integer(axis))
+			else do container_forward_hugging(child, send(f32, root, "contentHuggingPriorityForOrientation:", NS.Integer(axis)), axis)
+		}
+		send(nil, root, "invalidateIntrinsicContentSize")
+	}
 }
 
 // The stack view's hugging priority applies to the container's root, but stretching is decided
@@ -77,19 +94,3 @@ container_intrinsic_size :: proc "c" (self: NS.id, _: NS.SEL) -> NS.Size {
 	return container_intrinsic(h)
 }
 
-// A fixed axis holds at LAYOUT_PRIORITY_FIXED and leaves the stretching to the root's intrinsic
-// size; a free one passes the root's hugging on to the child again (container_forward_hugging).
-@(private)
-_container_set_size :: proc(h: ^Container_State) {
-	root := (^AK.View)(h.root)
-	c := &h.container
-	for axis in Axis {
-		fixed := (axis == .Horizontal ? c.width : c.height) > 0
-		view_set_content_compression_resistance_priority(root, fixed ? LAYOUT_PRIORITY_FIXED : 750, NS.Integer(axis))
-		if c.child == nil do continue
-		child := (^AK.View)(c.child)
-		if fixed do view_set_content_hugging_priority(child, 250, NS.Integer(axis))
-		else do container_forward_hugging(child, send(f32, root, "contentHuggingPriorityForOrientation:", NS.Integer(axis)), axis)
-	}
-	send(nil, root, "invalidateIntrinsicContentSize")
-}

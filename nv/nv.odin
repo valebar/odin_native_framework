@@ -885,6 +885,10 @@ Container_Handle :: Handle(Container_State)
 	box:       rawptr, // backend: NSBox* / UIView* / GradientDrawable global ref / ^Linux_Container / HBRUSH
 }
 
+// What _container_update re-applies from h.container: the background color, the width / height.
+@(private) Container_Part :: enum u8 {Color, Size}
+@(private) Container_Parts :: bit_set[Container_Part; u8]
+
 container_create :: proc(c: Container) -> Container_Handle {
 	h := handle_new(Container_State)
 	h.container = c
@@ -905,7 +909,7 @@ container_set_color :: proc(handle: Container_Handle, color: Color) {
 	h, ok := handle_get(handle)
 	if !ok do return
 	h.container.color = color
-	g_backend.container_set_color(h)
+	g_backend.container_update(h, {.Color})
 }
 
 // Replaces `width` / `height` (0 = from the child), as Container's.
@@ -914,7 +918,7 @@ container_set_size :: proc(handle: Container_Handle, width, height: f64) {
 	if !ok do return
 	if h.container.width == width && h.container.height == height do return
 	h.container.width, h.container.height = width, height
-	g_backend.container_set_size(h)
+	g_backend.container_update(h, {.Size})
 }
 
 // Flutter's LayoutBuilder: `child` fills the view, which fills the slot its parent gives it (give
@@ -1016,6 +1020,10 @@ Label_Handle :: Handle(Label_State)
 	root:  View,  // the NSTextField* / UILabel* / TextView / GtkLabel* / Static HWND, embedded by the app
 }
 
+// What _label_update re-applies from h.label.
+@(private) Label_Part :: enum u8 {Text}
+@(private) Label_Parts :: bit_set[Label_Part; u8]
+
 label_create :: proc(l: Label) -> Label_Handle {
 	h := handle_new(Label_State)
 	h.label = l
@@ -1049,7 +1057,7 @@ label_set_text :: proc(handle: Label_Handle, text: string) {
 	old := h.label.text
 	h.label.text = strings.clone(text, nv_heap())
 	delete(old, nv_heap())
-	g_backend.label_set_text(h, text)
+	g_backend.label_update(h, {.Text})
 }
 
 // Single-line text input. Callbacks get the current text, valid only during the call. `style` is
@@ -1174,6 +1182,10 @@ Button_Handle :: Handle(Button_State)
 	target:  rawptr, // target / listener object, where the platform needs one
 }
 
+// What _button_update re-applies from h.button.
+@(private) Button_Part :: enum u8 {Title}
+@(private) Button_Parts :: bit_set[Button_Part; u8]
+
 button_create :: proc(b: Button) -> Button_Handle {
 	h := handle_new(Button_State)
 	h.button = b
@@ -1208,7 +1220,7 @@ button_set_title :: proc(handle: Button_Handle, title: string) {
 	old := h.button.title
 	h.button.title = strings.clone(title, nv_heap())
 	delete(old, nv_heap())
-	g_backend.button_set_title(h, title)
+	g_backend.button_update(h, {.Title})
 }
 
 // Called by the backends when the button was clicked.

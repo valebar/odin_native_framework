@@ -69,17 +69,16 @@ mock_backend := Backend{
 	list_reload         = mock_list_reload,
 	flex_create         = mock_flex_create,
 	container_init      = mock_container_init,
-	container_set_color = mock_container_set_color,
-	container_set_size  = mock_container_set_size,
+	container_update    = mock_container_update,
 	layout_init         = mock_layout_init,
 	label_init          = mock_label_init,
-	label_set_text      = mock_label_set_text,
+	label_update        = mock_label_update,
 	input_init          = mock_input_init,
 	input_text          = mock_input_text,
 	input_set_text      = mock_input_set_text,
 	input_focus         = mock_input_focus,
 	button_init         = mock_button_init,
-	button_set_title    = mock_button_set_title,
+	button_update       = mock_button_update,
 	canvas_init         = mock_canvas_init,
 	canvas_redraw       = mock_canvas_redraw,
 	canvas_focus        = mock_canvas_focus,
@@ -409,12 +408,11 @@ mock_container_init :: proc(h: ^Container_State) {
 	mock_log("container_init")
 }
 
-mock_container_set_color :: proc(h: ^Container_State) {
-	mock_log("container_set_color %v", h.container.color)
-}
-
-mock_container_set_size :: proc(h: ^Container_State) {
-	mock_log("container_set_size %v %v", h.container.width, h.container.height)
+// Logged by the public setter's name, one line per part.
+mock_container_update :: proc(h: ^Container_State, parts: Container_Parts) {
+	mock_require(parts != {}, "_container_update gets a part")
+	if .Color in parts do mock_log("container_set_color %v", h.container.color)
+	if .Size in parts do mock_log("container_set_size %v %v", h.container.width, h.container.height)
 }
 
 mock_layout_init :: proc(h: ^Layout_State) {
@@ -433,9 +431,10 @@ mock_label_init :: proc(h: ^Label_State) {
 	mock_log("label_init %s", h.label.text)
 }
 
-mock_label_set_text :: proc(h: ^Label_State, text: string) {
-	mock_view_of(h.root).text = strings.clone(text, mock_allocator())
-	mock_log("label_set_text %s", text)
+mock_label_update :: proc(h: ^Label_State, parts: Label_Parts) {
+	mock_require(parts == {.Text}, "_label_update gets the text")
+	mock_view_of(h.root).text = strings.clone(h.label.text, mock_allocator())
+	mock_log("label_set_text %s", h.label.text)
 }
 
 mock_input_init :: proc(h: ^Input_State) {
@@ -464,9 +463,10 @@ mock_button_init :: proc(h: ^Button_State) {
 	mock_log("button_init %s", h.button.title)
 }
 
-mock_button_set_title :: proc(h: ^Button_State, title: string) {
-	mock_view_of(h.root).text = strings.clone(title, mock_allocator())
-	mock_log("button_set_title %s", title)
+mock_button_update :: proc(h: ^Button_State, parts: Button_Parts) {
+	mock_require(parts == {.Title}, "_button_update gets the title")
+	mock_view_of(h.root).text = strings.clone(h.button.title, mock_allocator())
+	mock_log("button_set_title %s", h.button.title)
 }
 
 mock_canvas_init :: proc(h: ^Canvas_State) {

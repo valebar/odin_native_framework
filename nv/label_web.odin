@@ -10,12 +10,12 @@ package nv
 _label_init :: proc(h: ^Label_State) {
 	label := js_label(h.label.heading ? "nv-label nv-heading" : "nv-label")
 	scope_on_dispose(web_release, rawptr(uintptr(label)))
-	js_text(label, h.label.text)
 	web_style_text(label, h.label.style)
 	h.root = web_view(label)
+	_label_update(h, ~{})
 }
 
 @(private)
-_label_set_text :: proc(h: ^Label_State, text: string) {
-	js_text(web_id(h.root), text)
+_label_update :: proc(h: ^Label_State, parts: Label_Parts) {
+	if .Text in parts do js_text(web_id(h.root), h.label.text)
 }

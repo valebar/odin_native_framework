@@ -60,8 +60,12 @@ container_dispose :: proc(data: rawptr) {
 }
 
 @(private)
-_container_set_color :: proc(h: ^Container_State) {
-	container_load_css(h)
+_container_update :: proc(h: ^Container_State, parts: Container_Parts) {
+	if .Color in parts do container_load_css(h)
+	if .Size in parts {
+		c := &h.container
+		gtk_widget_set_size_request((^GtkWidget)(h.root), c.width > 0 ? i32(c.width + 0.5) : -1, c.height > 0 ? i32(c.height + 0.5) : -1)
+	}
 }
 
 // Loads the container's decoration as the one rule of its provider (a reload replaces it).
@@ -81,8 +85,3 @@ container_load_css :: proc(h: ^Container_State) {
 	gx_css_load(lc.provider, strings.clone_to_cstring(css, context.temp_allocator))
 }
 
-@(private)
-_container_set_size :: proc(h: ^Container_State) {
-	c := &h.container
-	gtk_widget_set_size_request((^GtkWidget)(h.root), c.width > 0 ? i32(c.width + 0.5) : -1, c.height > 0 ? i32(c.height + 0.5) : -1)
-}

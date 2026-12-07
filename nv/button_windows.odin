@@ -24,9 +24,10 @@ _button_init :: proc(h: ^Button_State) {
 }
 
 @(private)
-_button_set_title :: proc(h: ^Button_State, title: string) {
+_button_update :: proc(h: ^Button_State, parts: Button_Parts) {
+	if .Title not_in parts do return
 	before := measure(win.HWND(h.root))
-	win.SetWindowTextW(win.HWND(h.control), wstr(title))
+	win.SetWindowTextW(win.HWND(h.control), wstr(h.button.title))
 	if measure(win.HWND(h.root)) != before do flex_relayout_ancestors(win.HWND(h.root)) // the natural width follows the title
 }
 

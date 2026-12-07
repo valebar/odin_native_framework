@@ -27,8 +27,8 @@ _button_init :: proc(h: ^Button_State) {
 }
 
 @(private)
-_button_set_title :: proc(h: ^Button_State, title: string) {
-	button_set_title_ns((^Button_View)(h.control), ns_string(title))
+_button_update :: proc(h: ^Button_State, parts: Button_Parts) {
+	if .Title in parts do button_set_title_ns((^Button_View)(h.control), ns_string(h.button.title))
 }
 
 @(private)

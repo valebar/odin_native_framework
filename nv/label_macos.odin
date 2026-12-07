@@ -18,6 +18,6 @@ _label_init :: proc(h: ^Label_State) {
 }
 
 @(private)
-_label_set_text :: proc(h: ^Label_State, text: string) {
-	text_field_set_string((^Text_Field)(h.root), ns_string(text))
+_label_update :: proc(h: ^Label_State, parts: Label_Parts) {
+	if .Text in parts do text_field_set_string((^Text_Field)(h.root), ns_string(h.label.text))
 }

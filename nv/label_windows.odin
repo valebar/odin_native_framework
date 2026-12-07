@@ -21,11 +21,12 @@ _label_init :: proc(h: ^Label_State) {
 
 // Lays out again only when the natural size changed (the app may set the text on every keystroke).
 @(private)
-_label_set_text :: proc(h: ^Label_State, text: string) {
+_label_update :: proc(h: ^Label_State, parts: Label_Parts) {
+	if .Text not_in parts do return
 	label := win.HWND(h.root)
 	before := measure(label)
-	windows_label_lines(label, text) // before the text's repaint
-	win.SetWindowTextW(label, wstr(text))
+	windows_label_lines(label, h.label.text) // before the text's repaint
+	win.SetWindowTextW(label, wstr(h.label.text))
 	if measure(label) != before do flex_relayout_ancestors(label)
 }
 
