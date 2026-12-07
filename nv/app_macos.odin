@@ -9,6 +9,7 @@ package nv
 import "base:intrinsics"
 import "base:runtime"
 import NS "core:sys/darwin/Foundation"
+import OBJC "core:sys/darwin/ObjectiveC"
 import AK "vendor:darwin/AppKit"
 
 @(private) nav_target_class: NS.Class // NVNavTarget, the back button's and the actions' target
@@ -37,6 +38,7 @@ _run :: proc() {
 		applicationOpenURLs = macos_open_urls,
 	}, "NVAppDelegate", context)
 	app->setDelegate(delegate)
+	macos_main_menu_install(app)
 	theme_start()
 
 	// The size asked for (window_set_size), within the screen's visible area less the title bar.
@@ -79,6 +81,60 @@ _run :: proc() {
 
 @(private)
 _immersive_changed :: proc() {}
+
+// The standard menus (app, Edit, Window): AppKit's key equivalents (⌘Q, ⌘H, ⌘C, ⌘M, …) live in them.
+@(private)
+macos_main_menu_install :: proc(app: ^AK.Application) {
+	CMD :: NS.UInteger(1 << 20)
+	OPT :: NS.UInteger(1 << 19)
+	SHIFT :: NS.UInteger(1 << 17)
+	item :: proc(menu: ^AK.Menu, title: ^NS.String, action: cstring, key: string, mask := CMD) {
+		it := menu->addItemWithTitle(title, OBJC.sel_registerName(action), ns_string(key))
+		if mask != CMD do send(nil, it, "setKeyEquivalentModifierMask:", mask)
+	}
+	separator :: proc(menu: ^AK.Menu) { menu->addItem(send(^AK.MenuItem, objc_class_object("NSMenuItem"), "separatorItem")) }
+	submenu :: proc(bar: ^AK.Menu, title: ^NS.String) -> ^AK.Menu {
+		top := AK.MenuItem.alloc()->init()
+		bar->addItem(top)
+		menu := AK.Menu.alloc()->initWithTitle(title)
+		top->setSubmenu(menu)
+		menu->release()
+		top->release()
+		return menu
+	}
+
+	NS.scoped_autoreleasepool() // no pool before app->run; the menus retain what they keep
+	name := send(^NS.String, send(^NS.Object, objc_class_object("NSBundle"), "mainBundle"), "objectForInfoDictionaryKey:", ns_string("CFBundleName"))
+	if name == nil do name = send(^NS.String, send(^NS.Object, objc_class_object("NSProcessInfo"), "processInfo"), "processName")
+
+	bar := AK.Menu.alloc()->init()
+	defer bar->release()
+
+	m := submenu(bar, name)
+	item(m, send(^NS.String, ns_string("Hide "), "stringByAppendingString:", name), "hide:", "h")
+	item(m, ns_string("Hide Others"), "hideOtherApplications:", "h", CMD | OPT)
+	item(m, ns_string("Show All"), "unhideAllApplications:", "")
+	separator(m)
+	item(m, send(^NS.String, ns_string("Quit "), "stringByAppendingString:", name), "terminate:", "q")
+
+	m = submenu(bar, ns_string("Edit"))
+	item(m, ns_string("Undo"), "undo:", "z")
+	item(m, ns_string("Redo"), "redo:", "z", CMD | SHIFT)
+	separator(m)
+	item(m, ns_string("Cut"), "cut:", "x")
+	item(m, ns_string("Copy"), "copy:", "c")
+	item(m, ns_string("Paste"), "paste:", "v")
+	item(m, ns_string("Select All"), "selectAll:", "a")
+
+	m = submenu(bar, ns_string("Window"))
+	item(m, ns_string("Minimize"), "performMiniaturize:", "m")
+	item(m, ns_string("Zoom"), "performZoom:", "")
+	send(nil, app, "setWindowsMenu:", m)
+	// One window: no tab bar, nor its items in the Window menu.
+	send(nil, objc_class_object("NSWindow"), "setAllowsAutomaticWindowTabbing:", NS.BOOL(false))
+
+	app->setMainMenu(bar)
+}
 
 // applicationWillTerminate runs the quit handler.
 @(private)
