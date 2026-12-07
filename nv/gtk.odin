@@ -127,6 +127,8 @@ PangoEllipsizeMode :: enum i32 { None = 0, Start = 1, Middle = 2, End = 3 }
 G_APPLICATION_DEFAULT_FLAGS :: i32(0)
 G_APPLICATION_NON_UNIQUE    :: i32(1 << 5)
 G_SOURCE_REMOVE             :: gboolean(false)
+// GDK_PRIORITY_REDRAW (G_PRIORITY_HIGH_IDLE + 20): the frame clock's paint.
+GDK_PRIORITY_REDRAW         :: 120
 GTK_INVALID_LIST_POSITION   :: guint(0xffffffff)
 GTK_STYLE_PROVIDER_PRIORITY_APPLICATION :: guint(600)
 
@@ -149,6 +151,7 @@ foreign gobj {
 @(default_calling_convention="c")
 foreign glib {
 	g_idle_add :: proc(function: GSourceFunc, data: gpointer) -> guint ---
+	g_idle_add_full :: proc(priority: i32, function: GSourceFunc, data: gpointer, notify: rawptr) -> guint ---
 	g_timeout_add :: proc(interval: guint, function: GSourceFunc, data: gpointer) -> guint ---
 	g_bytes_new    :: proc(data: rawptr, size: uint) -> ^GBytes ---
 	g_bytes_unref  :: proc(bytes: ^GBytes) ---

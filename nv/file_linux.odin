@@ -73,7 +73,7 @@ file_chooser_response :: proc "c" (dialog: rawptr, response: i32, user: gpointer
 			g_object_unref(file)
 		}
 	}
-	g_idle_add(unref_widget_idle, dialog)
+	g_idle_add_full(GDK_PRIORITY_REDRAW, unref_widget_idle, dialog, nil)
 	file_notify(r, status)
 }
 

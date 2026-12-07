@@ -203,10 +203,12 @@ _post_delayed :: proc(ms: int, t: ^Timer) {
 	g_timeout_add(guint(max(ms, 0)), timer_source, t)
 }
 
-// g_idle_add is thread-safe: it attaches to the default main context from any thread.
+// Thread-safe: it attaches to the default main context from any thread. At the paint's priority,
+// so posts and frames share each loop iteration: at g_idle_add's (below it) a canvas redrawing
+// every frame starves them.
 @(private)
 _post_timer :: proc(t: ^Timer) {
-	g_idle_add(timer_source, t)
+	g_idle_add_full(GDK_PRIORITY_REDRAW, timer_source, t, nil)
 }
 
 @(private)

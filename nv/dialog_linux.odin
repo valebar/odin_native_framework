@@ -108,9 +108,9 @@ _dialog_close :: proc(h: ^Dialog_Handle) {
 	for w in ([]rawptr{h.card, h.scrim}) {
 		if w == nil do continue
 		gx_overlay_remove(g_linux.overlay, (^GtkWidget)(w))
-		g_idle_add(unref_widget_idle, w)
+		g_idle_add_full(GDK_PRIORITY_REDRAW, unref_widget_idle, w, nil)
 	}
-	g_idle_add(dialog_retire_idle, h.scope) // same priority: runs after the unrefs
+	g_idle_add_full(GDK_PRIORITY_REDRAW, dialog_retire_idle, h.scope, nil) // same priority: runs after the unrefs
 	linux_dialog_apply_modal()
 }
 

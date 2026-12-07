@@ -176,7 +176,7 @@ nav_rebuild_actions :: proc(e: ^Page_Handle) {
 	// emission, and a finalized button is not allowed there.
 	for b in g_linux.actions {
 		gx_header_bar_remove(g_linux.header, b)
-		g_idle_add(unref_widget_idle, b)
+		g_idle_add_full(GDK_PRIORITY_REDRAW, unref_widget_idle, b, nil) // as _post_timer: frames and posts starve a lower one
 	}
 	clear(&g_linux.actions)
 	gx_header_bar_remove(g_linux.header, g_linux.trailing) // packed again last, so it stays left of the actions

@@ -6,7 +6,7 @@ package nv
 // go once into a cairo image surface, which is all the bitmap keeps: both the canvas and the
 // widget draw with cairo. The widget is a drawing area whose natural size is exactly the requested
 // one. Downloads use libcurl on the worker thread (fetch_thread.odin) and come back through
-// g_idle_add, which is thread-safe.
+// g_idle_add_full at the paint's priority, which is thread-safe.
 
 import "base:runtime"
 import "core:strings"
@@ -121,7 +121,7 @@ curl_write :: proc "c" (ptr: [^]u8, size, nmemb: uint, user: rawptr) -> uint {
 
 @(private)
 _post_main :: proc(f: ^Fetch) {
-	g_idle_add(fetch_idle, f)
+	g_idle_add_full(GDK_PRIORITY_REDRAW, fetch_idle, f, nil) // as _post_timer
 }
 
 @(private)
