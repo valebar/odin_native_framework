@@ -1247,6 +1247,7 @@ draw_line :: proc(p: ^Painter, x0, y0, x1, y1: f64, color: Color, width: f64 = 1
 
 // Separate segments {x0, y0, x1, y1} in one color and width, each as draw_line draws it (a dashed
 // grid). The Linux GPU canvas, CoreGraphics and the web stroke them as one path: a stroke per segment is slow.
+// There a translucent colour is drawn once where segments cross (twice with separate draw_lines).
 draw_lines :: proc(p: ^Painter, segments: [][4]f64, color: Color, width: f64 = 1) {
 	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		if _draw_lines_gpu(p, segments, color, width) do return

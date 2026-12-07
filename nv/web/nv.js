@@ -652,7 +652,9 @@ const imports = {
 	// A long path is stroked in runs of POLYLINE_RUN segments, each from the last one's end: Chrome's
 	// GL raster (Linux) takes ~10x as long over one long self-overlapping stroke (a recorder's dense
 	// trace: 150 ms for 2400 points, 14 ms in runs). A joint between runs has two butt ends instead
-	// of a round join, unseen at a trace's width; runs don't overlap, so no alpha is drawn twice.
+	// of a round join, unseen at a trace's width (a wide stroke turning sharply shows a notch there).
+	// Within a run a self-crossing is drawn once; where two runs cross, or on the inner side of a
+	// turn between runs, a translucent colour is drawn twice.
 	js_polyline: (p, n, c, lw) => {
 		const pts = mem.loadF64Array(p, n * 2);
 		const ctx = strokeStyle(c, lw, "butt");
