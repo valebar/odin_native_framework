@@ -101,6 +101,18 @@ it is native or drawn (Windows' owner-drawn bar, FAB and tabs today are ad hoc).
   fails to compile.
 - Each backend touched: a click-through on the platform (manual; stated per change).
 
+**Progress (branch `backend-contract`).**
+- 2a (done): the six `nav_*_changed` ops are one `nav_chrome_changed(e, Chrome_Parts)`.
+- 2b (done): `label_update`, `button_update`, `container_update(h, parts)` replace the four setters;
+  the iOS / Android / web label and button inits apply their text through their own update. The
+  Apple container init and `_container_update(.Size)` still differ (the setter drops the child's
+  hugging on a fixed axis, the init doesn't); left as is, since it is layout behaviour.
+- 2c (done): `file_open` / `file_save` / `folder_open` are one `file_request(r)`; `file_fail_later`.
+- Decided: the Scaffold's FAB and tab bar stay native on every platform.
+- Not yet: `file_publish` calls `_file_publish` directly, outside the contract (the mock can't see
+  it); click-throughs on the platforms (only `ci`, the mock tests and the consumer app's check / test
+  ran).
+
 ## 3. Layout in the core (later branch)
 
 **Problem.** Row / Column / Container / Stack / Layout map onto six native layout engines with
