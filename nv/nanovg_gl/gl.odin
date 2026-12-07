@@ -15,7 +15,6 @@ import "core:log"
 import "core:strings"
 import "core:mem"
 import "core:math"
-import "core:fmt"
 import gl "vendor:OpenGL"
 import nvg "vendor:nanovg"
 
@@ -407,9 +406,8 @@ __checkError :: proc(ctx: ^Context, str: string) {
 	}
 }
 
-// The two checks print the driver's log to stderr (vendor's log.errorf goes nowhere without a
-// logger, and a new GLES driver rejecting the shaders is the failure worth seeing) and say whether
-// the step worked.
+// The two checks log the driver's log as an error (a new GLES driver rejecting the shaders is the
+// failure worth seeing; nv.run installs a logger) and say whether the step worked.
 __checkProgramError :: proc(prog: u32) -> bool {
 	status: i32
 	gl.GetProgramiv(prog, gl.LINK_STATUS, &status)
@@ -421,7 +419,7 @@ __checkProgramError :: proc(prog: u32) -> bool {
 		defer delete(temp)
 
 		gl.GetProgramInfoLog(prog, length, nil, raw_data(temp))
-		fmt.eprintf("nanovg_gl: program error:\n%s\n", strings.trim_right_null(string(temp)))
+		log.errorf("nanovg_gl: program error:\n%s", strings.trim_right_null(string(temp)))
 	}
 	return status != 0
 }
@@ -437,7 +435,7 @@ __checkShaderError :: proc(shader: u32, type: string) -> bool {
 		defer delete(temp)
 
 		gl.GetShaderInfoLog(shader, length, nil, raw_data(temp))
-		fmt.eprintf("nanovg_gl: %s shader error:\n%s\n", type, strings.trim_right_null(string(temp)))
+		log.errorf("nanovg_gl: %s shader error:\n%s", type, strings.trim_right_null(string(temp)))
 	}
 	return status != 0
 }
@@ -1298,7 +1296,7 @@ CreateFramebuffer :: proc(ctx: ^nvg.Context, w, h: int, imageFlags: ImageFlags) 
 		gl.FramebufferRenderbuffer(gl.FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.RENDERBUFFER, fb.rbo)
 
 		if gl.CheckFramebufferStatus(gl.FRAMEBUFFER) != gl.FRAMEBUFFER_COMPLETE {
-			fmt.eprintln("ERROR")
+			log.error("nanovg_gl: framebuffer incomplete")
 		}
 // #endif // gl.DEPTH24_STENCIL8
 // 			goto error

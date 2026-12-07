@@ -22,6 +22,7 @@ package main
 // light, builds its input itself (numeric keyboard, focused) and the root page logs being covered.
 
 import "core:fmt"
+import "core:log"
 import "core:strconv"
 import "core:strings"
 import "core:time"
@@ -46,6 +47,9 @@ State :: struct {
 }
 
 main :: proc() {
+	// The demo's events and the Bench's results show in release builds too.
+	context.logger = nv.logger()
+	context.logger.lowest_level = nv.LOG_LEVEL == "" ? min(context.logger.lowest_level, .Info) : context.logger.lowest_level
 	// On the heap, not main's stack: on Android `run` returns while the app keeps running. It lives
 	// as long as the process, so it is never freed.
 	state := new(State)
@@ -55,7 +59,7 @@ main :: proc() {
 		heading = {weight = .Semibold},
 		on_change = proc(user: rawptr) {
 			s := (^State)(user)
-			fmt.println("dark:", nv.theme_dark())
+			log.info("dark:", nv.theme_dark())
 			if s.canvas != {} do nv.canvas_redraw(s.canvas)
 		},
 		user = state,
@@ -65,7 +69,7 @@ main :: proc() {
 		build = build,
 		user = state,
 		on_covered = proc(_: rawptr, covered: bool) {
-			fmt.println("root covered:", covered)
+			log.info("root covered:", covered)
 		},
 		actions = {
 			{title = "Add", icon = .Add, user = state, on_click = proc(user: rawptr) {
@@ -74,7 +78,7 @@ main :: proc() {
 			{title = "Ask", icon = .Edit, user = state, on_click = ask_filter},
 			{title = "Info", icon = .Info, user = state, on_click = proc(user: rawptr) {
 				s := (^State)(user)
-				fmt.printfln("%d of %d items visible, %d strokes", len(s.visible), s.items, len(s.strokes))
+				log.infof("%d of %d items visible, %d strokes", len(s.visible), s.items, len(s.strokes))
 			}},
 			{title = "Bench", icon = .Refresh, user = state, on_click = proc(user: rawptr) {
 				push_bench((^State)(user))
@@ -84,7 +88,7 @@ main :: proc() {
 			}},
 			{title = "Theme", icon = .Settings, on_click = proc(_: rawptr) {
 				next := nv.Mode((int(nv.theme_mode()) + 1) % len(nv.Mode))
-				fmt.println("theme mode:", next)
+				log.info("theme mode:", next)
 				nv.theme_set_mode(next)
 			}},
 		},
@@ -123,7 +127,7 @@ ask_filter :: proc(user: rawptr) {
 		},
 		on_close = proc(user: rawptr) {
 			(^State)(user).ask = {}
-			fmt.println("ask closed")
+			log.info("ask closed")
 		},
 		user = s,
 	})
@@ -137,7 +141,7 @@ show_tip :: proc(user: rawptr) {
 		title   = "Tip",
 		content = nv.view(msg),
 		buttons = {{title = "Got it", on_click = proc(_: rawptr, d: nv.Dialog_Handle) { nv.dialog_close(d) }}},
-		on_close = proc(_: rawptr) { fmt.println("tip closed") },
+		on_close = proc(_: rawptr) { log.info("tip closed") },
 	})
 }
 
@@ -159,7 +163,7 @@ build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		on_select = proc(user: rawptr, index: int) {
 			s := (^State)(user)
 			n := s.visible[index]
-			fmt.printfln("selected %d (cells created: %d + %d)", n, nv.list_cells_created(s.list), nv.list_cells_created(s.list2))
+			log.infof("selected %d (cells created: %d + %d)", n, nv.list_cells_created(s.list), nv.list_cells_created(s.list2))
 			push_detail(s, fmt.tprintf("Item %d", n), 1)
 		},
 		item_height = 44,
@@ -175,7 +179,7 @@ build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		},
 		on_submit = proc(user: rawptr, text: string) {
 			s := (^State)(user)
-			fmt.printfln("submitted %q: %d matches", text, len(s.visible))
+			log.infof("submitted %q: %d matches", text, len(s.visible))
 		},
 		user = s,
 	})
@@ -215,7 +219,7 @@ build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	if s.swatch == nil do s.swatch = nv.bitmap_from_rgba(SWATCH, SWATCH, swatch_pixels(s.phase))
 	if s.font == nil {
 		s.font = nv.font_from_file("tuffy_bold.ttf")
-		if s.font == nil do fmt.println("tuffy_bold.ttf not found; using the system font")
+		if s.font == nil do log.warn("tuffy_bold.ttf not found; using the system font")
 	}
 	s.tip = nv.button_create({title = "Tip", on_click = show_tip, user = s, style = {font = s.font}})
 	nv.view_set_auto(s.clear, "Clear", tooltip = "Clears the filter and the strokes")
@@ -267,7 +271,7 @@ push_detail :: proc(s: ^State, title: string, level: int) {
 // of page_set_actions / page_set_title.
 detail_edit :: proc(user: rawptr) {
 	d := (^Detail)(user)
-	fmt.println("editing")
+	log.info("editing")
 	nv.page_set_title(d.page, fmt.tprintf("%s (editing)", d.title))
 	nv.page_set_actions(d.page, {{title = "Done", icon = .Done, user = d, on_click = detail_done}})
 	nv.container_set_color(d.card, EDITING_COLOR)
@@ -275,7 +279,7 @@ detail_edit :: proc(user: rawptr) {
 
 detail_done :: proc(user: rawptr) {
 	d := (^Detail)(user)
-	fmt.println("done editing")
+	log.info("done editing")
 	nv.page_set_title(d.page, d.title)
 	nv.page_set_actions(d.page, {{title = "Edit", user = d, on_click = detail_edit}})
 	nv.container_set_color(d.card, CARD_COLOR)
@@ -308,7 +312,7 @@ detail_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 					{title = "Stay", on_click = proc(_: rawptr, d: nv.Dialog_Handle) { nv.dialog_close(d) }},
 					{title = "Leave", on_click = proc(_: rawptr, _: nv.Dialog_Handle) { nv.pop() }},
 				},
-				on_close = proc(_: rawptr) { fmt.println("leave closed") },
+				on_close = proc(_: rawptr) { log.info("leave closed") },
 			})
 		},
 		user = d,
@@ -340,7 +344,7 @@ detail_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 
 detail_free :: proc(user: rawptr) {
 	d := (^Detail)(user)
-	fmt.printfln("popped %q, level %d", d.title, d.level)
+	log.infof("popped %q, level %d", d.title, d.level)
 	delete(d.title)
 	free(d)
 }
@@ -504,7 +508,7 @@ bench_draw :: proc(user: rawptr, p: ^nv.Painter, w, h: f64) {
 		draw_ms := time.duration_milliseconds(b.draw) / n
 		frame_ms := time.duration_milliseconds(time.tick_since(b.start)) / n
 		summary := fmt.tprintf("%v: %d frames, draw %.2f ms, frame %.2f ms", b.kind, b.frames, draw_ms, frame_ms)
-		fmt.println("bench", summary)
+		log.info("bench", summary)
 		nv.label_set_text(b.label, summary)
 		b.frames += 1 // so a repaint after the run (the label relayout, a resize) leaves the result
 	}

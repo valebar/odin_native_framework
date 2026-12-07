@@ -3,6 +3,7 @@ package nv
 
 import "base:intrinsics"
 import "base:runtime"
+import "core:log"
 import "core:mem"
 
 // What a page (or a dialog's body) owns: an arena for the handles its widgets allocate, and the
@@ -149,18 +150,15 @@ slot_release :: proc(i: u32) {
 }
 
 // The state behind `h`, if it is still alive. A debug build names the public proc (`name`, else
-// the caller) that got a dead one; the zero handle is quiet.
+// the caller) that got a dead one; the zero handle is quiet. The warning's file:line is nv's (the
+// public procs don't take the app's #caller_location): the name says which call it was.
 @(private)
 handle_get :: proc(h: Handle($T), name := "", loc := #caller_location) -> (^T, bool) {
 	if h.gen != 0 && int(h.index) < len(g_slots) {
 		s := g_slots[h.index]
 		if s.gen == h.gen && s.ptr != nil do return (^T)(s.ptr), true
 	}
-	when ODIN_DEBUG do if h.gen != 0 {
-		runtime.print_string("nv: ")
-		runtime.print_string(name != "" ? name : loc.procedure)
-		runtime.print_string(" got a handle whose page or dialog is gone\n")
-	}
+	if ODIN_DEBUG && h.gen != 0 do log.warnf("%s got a handle whose page or dialog is gone", name != "" ? name : loc.procedure, location = loc)
 	return nil, false
 }
 

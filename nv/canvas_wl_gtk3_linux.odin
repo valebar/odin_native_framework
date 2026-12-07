@@ -10,13 +10,13 @@ package nv
 // scrolled parent. Without libwayland-egl or EGL GLES 3 the canvas is a GtkGLArea.
 
 import "core:dynlib"
-import "core:fmt"
+import "core:log"
 
 import gl "vendor:OpenGL"
 import egl "vendor:egl"
 
 _ :: dynlib // GTK 3 only
-_ :: fmt
+_ :: log
 _ :: gl
 
 // A canvas's subsurface; its surfaces exist while the area is mapped, the context until disposal.
@@ -124,7 +124,7 @@ wl_ready :: proc() -> bool {
 	if !gx_is_wayland() do return false
 	why := wl_open()
 	if why != "" {
-		fmt.eprintfln("nv: GPU canvases use GtkGLArea: %s", why)
+		log.warnf("GPU canvases use GtkGLArea: %s", why)
 		return false
 	}
 	g_wl.state = .Ready

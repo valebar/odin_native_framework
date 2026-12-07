@@ -6,6 +6,7 @@ package main
 // opens the drawer with a button.
 
 import "core:fmt"
+import "core:log"
 import nv "../nv"
 
 Scaffold_Demo :: struct {
@@ -67,7 +68,7 @@ scaffold_demo_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 			{title = "Favorites", icon = .Star, body = tab_page("Favorites", {1, 0.95, 0.8, 1})},
 			{title = "Profile", icon = .Person, body = profile_stack()},
 		},
-		on_tab = proc(_: rawptr, index: int) { fmt.println("tab:", index) },
+		on_tab = proc(_: rawptr, index: int) { log.info("tab:", index) },
 		fab = {icon = .Add, user = d, on_click = proc(user: rawptr) {
 			d := (^Scaffold_Demo)(user)
 			d.count += 1
@@ -77,7 +78,7 @@ scaffold_demo_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 				d := (^Scaffold_Demo)(user)
 				d.count -= 1
 				nv.label_set_text(d.counter, fmt.tprintf("Tapped %d times", d.count))
-				fmt.println("undo")
+				log.info("undo")
 			}, color = d.count % 2 == 0 ? {0.1, 0.35, 0.3, 1} : {}}) // every other one tinted
 		}},
 		drawer = nv.view(drawer),

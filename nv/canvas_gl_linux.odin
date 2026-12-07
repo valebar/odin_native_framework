@@ -20,6 +20,7 @@ package nv
 
 import "core:dynlib"
 import "core:encoding/endian"
+import "core:log"
 import "core:math"
 import "core:os"
 import "core:strings"
@@ -184,9 +185,9 @@ on_gl_realize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 	gtk_gl_area_make_current(area)
 	if gtk_gl_area_get_error(area) != nil {
 		when NV_GTK == 3 {
-			gl_warn_once("nv: no OpenGL 3.2 or OpenGL ES 3.0 context for a GPU canvas; it stays empty (GTK 3 makes GLES only with GDK_GL=gles in the environment)")
+			gl_warn_once("no OpenGL 3.2 or OpenGL ES 3.0 context for a GPU canvas; it stays empty (GTK 3 makes GLES only with GDK_GL=gles in the environment)")
 		} else {
-			gl_warn_once("nv: no OpenGL 3.2 or OpenGL ES 3.0 context for a GPU canvas; it stays empty")
+			gl_warn_once("no OpenGL 3.2 or OpenGL ES 3.0 context for a GPU canvas; it stays empty")
 		}
 		return
 	}
@@ -207,13 +208,13 @@ on_gl_realize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 		major, minor: i32
 		gdk_gl_context_get_version(glc, &major, &minor)
 		if major < 3 {
-			gl_warn_once("nv: a GPU canvas needs OpenGL ES 3.0 (the driver gave 2.x); it stays empty")
+			gl_warn_once("a GPU canvas needs OpenGL ES 3.0 (the driver gave 2.x); it stays empty")
 			return
 		}
 		flags += {.GLES}
 		c.gles = true
 	} else if gdk_gl_context_is_legacy(glc) {
-		gl_warn_once("nv: a GPU canvas needs an OpenGL 3.2 core context (the driver gave a legacy one); it stays empty")
+		gl_warn_once("a GPU canvas needs an OpenGL 3.2 core context (the driver gave a legacy one); it stays empty")
 		return
 	}
 	gl_vg_make(c, flags)
@@ -229,7 +230,7 @@ gl_load :: proc() {
 gl_vg_make :: proc(c: ^Gl_Canvas, flags: nvgl.CreateFlags) {
 	c.vg = nvgl.Create(flags)
 	if c.vg == nil {
-		gl_warn_once("nv: nanovg's shaders didn't build for a GPU canvas (the log is above); it stays empty")
+		gl_warn_once("nanovg's shaders didn't build for a GPU canvas (the log is above); it stays empty")
 		return
 	}
 	c.vg.fs.callbackResize = gl_atlas_resized
@@ -263,11 +264,10 @@ gl_proc_address_loader :: proc() -> gl.Set_Proc_Address_Type {
 	return egl.gl_set_proc_address
 }
 
-gl_warn_once :: proc(msg: string) {
+gl_warn_once :: proc(msg: string, loc := #caller_location) {
 	if g_gl_warned do return
 	g_gl_warned = true
-	_, _ = os.write_string(os.stderr, msg)
-	_, _ = os.write_string(os.stderr, "\n")
+	log.warn(msg, location = loc)
 }
 
 // vendor:nanovg's own resize callback uploads fontstash's textureData at the new size, but

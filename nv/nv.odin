@@ -32,6 +32,7 @@ package nv
 
 import "base:builtin"
 import "base:runtime"
+import "core:log"
 import "core:slice"
 import "core:strings"
 import "core:time"
@@ -235,9 +236,11 @@ set_allocator :: proc(allocator: runtime.Allocator) {
 // returns at once and the app keeps running (the first Activity builds the page). `build` runs
 // once the platform is ready to create views: before `run` the app calls only `set_allocator`,
 // `theme_set` / `theme_set_mode` and the font loaders for the theme's fonts (Windows starts GDI+,
-// which decodes bitmaps, in `_run`).
+// which decodes bitmaps, in `_run`). An app that kept the runtime's default logger (which drops
+// everything) gets `logger()`.
 run :: proc(p: Page) {
 	assert(len(g_nav) == 0, "nv.run twice")
+	context.logger = context.logger.procedure == log.nil_logger_proc ? logger() : context.logger // not in a block: it would end there
 	g_main_ctx = context
 	append(&g_nav, nav_page_new(p))
 	g_backend.run()
@@ -426,11 +429,7 @@ bar_view :: proc(page: Page_Handle, widget: Handle($T), name: string) -> (View, 
 	if p == nil do return v, true // the page setter notes the dead page
 	s := g_slots[widget.index].scope
 	if s != nil && s == p.scope && !s.detached do return v, true
-	when ODIN_DEBUG {
-		runtime.print_string("nv: ")
-		runtime.print_string(name)
-		runtime.print_string(" got a widget that is not the page's own\n")
-	}
+	if ODIN_DEBUG do log.warnf("%s got a widget that is not the page's own", name)
 	return nil, false
 }
 

@@ -21,9 +21,13 @@ _fetch_start :: proc(f: ^Fetch) {
 }
 
 // Only the request's fields and `status` / `data` are touched here; `_http_get` allocates `data`
-// on the heap.
+// on the heap. A log call's temp blocks go with the thread (core:thread leaves them to a thread
+// started with its own context).
 @(private)
 fetch_worker :: proc(data: rawptr) {
+	defer runtime.default_temp_allocator_destroy(&runtime.global_default_temp_allocator_data)
+	context.logger = g_main_ctx.logger
+	log_thread_name("fetch")
 	f := (^Fetch)(data)
 	_http_get(f)
 	_post_main(f)

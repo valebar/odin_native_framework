@@ -14,6 +14,7 @@ package nv
 // of NV_CSS and how the window's size is watched).
 
 import "base:runtime"
+import "core:log"
 import "core:os"
 import "core:strings"
 
@@ -66,7 +67,7 @@ _run :: proc() {
 	curl_global_init(CURL_GLOBAL_DEFAULT) // before any download thread (image_linux.odin)
 	id: cstring = g_app_id != "" ? strings.clone_to_cstring(g_app_id, context.temp_allocator) : nil
 	if id != nil && !bool(g_application_id_is_valid(id)) { // gtk_application_new would return nil
-		_, _ = os.write_string(os.stderr, "nv: invalid app id, ignored\n")
+		log.warnf("invalid app id %q, ignored", g_app_id)
 		id = nil
 	}
 	if id != nil do g_set_prgname(id) // GTK 3 names the Wayland app id after it, GTK 4 after the application's
