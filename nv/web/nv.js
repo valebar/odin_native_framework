@@ -442,6 +442,8 @@ function strokeStyle(argb, width, cap) {
 	return ctx;
 }
 
+const POLYLINE_RUN = 32; // js_polyline's segments per stroke
+
 const SYSTEM_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 // ---- bitmaps and fonts ----
@@ -647,12 +649,30 @@ const imports = {
 	},
 	// A fresh view per call: wasm memory growth detaches the old ones. Only this sets a round join
 	// (strokeRect sets its miter; the others have no corners).
+	// A long path is stroked in runs of POLYLINE_RUN segments, each from the last one's end: Chrome's
+	// GL raster (Linux) takes ~10x as long over one long self-overlapping stroke (a recorder's dense
+	// trace: 150 ms for 2400 points, 14 ms in runs). A joint between runs has two butt ends instead
+	// of a round join, unseen at a trace's width; runs don't overlap, so no alpha is drawn twice.
 	js_polyline: (p, n, c, lw) => {
 		const pts = mem.loadF64Array(p, n * 2);
 		const ctx = strokeStyle(c, lw, "butt");
 		ctx.lineJoin = "round";
-		ctx.moveTo(pts[0], pts[1]);
-		for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+		for (let s = 0; s + 1 < n; s += POLYLINE_RUN) {
+			if (s > 0) ctx.beginPath();
+			ctx.moveTo(pts[2 * s], pts[2 * s + 1]);
+			const e = Math.min(n - 1, s + POLYLINE_RUN);
+			for (let i = s + 1; i <= e; i++) ctx.lineTo(pts[2 * i], pts[2 * i + 1]);
+			ctx.stroke();
+		}
+	},
+	// draw_lines: every segment in one path, one stroke (a stroke per segment costs ~5x on Chrome's GPU canvas).
+	js_lines: (p, n, c, lw) => {
+		const seg = mem.loadF64Array(p, n * 4);
+		const ctx = strokeStyle(c, lw, "round");
+		for (let i = 0; i < seg.length; i += 4) {
+			ctx.moveTo(seg[i], seg[i + 1]);
+			ctx.lineTo(seg[i + 2], seg[i + 3]);
+		}
 		ctx.stroke();
 	},
 	js_fill_polygon: (p, n, c) => {

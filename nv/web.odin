@@ -74,6 +74,7 @@ foreign nv_js {
 	js_stroke_ellipse :: proc(x, y, w, h: f64, argb: u32, width: f64) ---
 	js_arc            :: proc(cx, cy, r, start, sweep: f64, argb: u32, width: f64) ---
 	js_polyline       :: proc(points: rawptr, n: i32, argb: u32, width: f64) --- // n [2]f64 points
+	js_lines          :: proc(segments: rawptr, n: i32, argb: u32, width: f64) --- // n [4]f64 segments
 	js_fill_polygon   :: proc(points: rawptr, n: i32, argb: u32) --- // n [2]f64 points
 	js_clip_push      :: proc(x, y, w, h: f64) ---
 	js_clip_pop       :: proc() ---

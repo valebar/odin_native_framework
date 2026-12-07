@@ -103,6 +103,13 @@ _stroke_polyline :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64
 	js_polyline(raw_data(points), i32(len(points)), color_argb(color), width)
 }
 
+// One path for every segment (nv.js's js_lines).
+@(private)
+_draw_lines_web :: proc(p: ^Painter, segments: [][4]f64, color: Color, width: f64) {
+	if len(segments) == 0 do return
+	js_lines(raw_data(segments), i32(len(segments)), color_argb(color), width)
+}
+
 @(private)
 _fill_polygon :: proc(p: ^Painter, points: [][2]f64, color: Color) {
 	js_fill_polygon(raw_data(points), i32(len(points)), color_argb(color))
