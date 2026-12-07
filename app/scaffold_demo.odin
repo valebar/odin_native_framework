@@ -35,7 +35,7 @@ scaffold_demo_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	hint := nv.label_create({text = "The + button counts; Undo takes it back."})
 	home := nv.container_create({
 		padding = nv.insets_all(16),
-		child   = nv.column_create({{nv.view(d.counter), 0}, {nv.view(hint), 0}, {nv.view(open), 0}, {nv.view(nv.container_create({})), 1}}, spacing = 12),
+		child   = nv.view(nv.column_create({{nv.view(d.counter), 0}, {nv.view(hint), 0}, {nv.view(open), 0}, {nv.view(nv.container_create({})), 1}}, spacing = 12)),
 	})
 
 	tab_page :: proc(text: string, color: nv.Color) -> nv.View {
@@ -54,11 +54,11 @@ scaffold_demo_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	}
 	drawer := nv.container_create({
 		padding = nv.insets_all(16),
-		child = nv.column_create({
+		child = nv.view(nv.column_create({
 			{nv.view(nv.label_create({text = "Menu", heading = true})), 0},
 			drawer_button(d, "Home", 0), drawer_button(d, "Favorites", 1), drawer_button(d, "Profile", 2),
 			{nv.view(nv.container_create({})), 1},
-		}, spacing = 8),
+		}, spacing = 8)),
 	})
 
 	d.scaffold = nv.scaffold_create({

@@ -90,6 +90,8 @@ scope_new_in :: proc($T: typeid) -> ^T {
 	ptr:       rawptr, // nil while free
 	gen:       u32,
 	next_free: u32, // index + 1 of the next free slot, 0 = none
+	view:      View, // the widget's view once `widget` made a Widget of it
+	scope:     ^Scope, // the widget's scope (handle_new); nil for pages and dialogs
 }
 @(private) g_slots: [dynamic]Slot
 @(private) g_slot_free: u32 // index + 1 of the first free slot, 0 = none
@@ -99,6 +101,7 @@ scope_new_in :: proc($T: typeid) -> ^T {
 handle_new :: proc($T: typeid) -> ^T {
 	s := scope_new_in(T)
 	s.slot = handle_make(s)
+	g_slots[s.slot.index].scope = scope_current()
 	scope_on_dispose(slot_release_data, rawptr(uintptr(s.slot.index))) // registered first: runs after s's own disposers
 	return s
 }
@@ -138,7 +141,7 @@ slot_release_data :: proc(data: rawptr) {
 @(private)
 slot_release :: proc(i: u32) {
 	s := &g_slots[i]
-	s.ptr = nil
+	s.ptr, s.view, s.scope = nil, nil, nil
 	s.gen += 1
 	if s.gen == 0 do s.gen = 1 // 0 is the zero handle's
 	s.next_free = g_slot_free

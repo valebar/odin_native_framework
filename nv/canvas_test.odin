@@ -113,13 +113,15 @@ test_canvas_scale_and_modifiers :: proc(t: ^testing.T) {
 test_view_set_hidden :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
+	@(static) l: Label_Handle
 	run({title = "H", build = proc(user: rawptr, page: Page_Handle) -> View {
-		return view(label_create({text = "a"}))
+		l = label_create({text = "a"})
+		return view(l)
 	}})
 	mock_log_clear()
 	v := g_nav[0].root
-	view_set_hidden(v, true)
-	view_set_hidden(v, false)
+	view_set_hidden(l, true)
+	view_set_hidden(l, false)
 	expect_log(t, fmt.tprintf("hide %s", mock_view_name(v)), fmt.tprintf("show %s", mock_view_name(v)))
 }
 

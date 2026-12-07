@@ -183,8 +183,8 @@ test_view_tooltip :: proc(t: ^testing.T) {
 	defer mock_end(t)
 	run({title = "V", build = proc(_: rawptr, _: Page_Handle) -> View {
 		l := label_create({text = "x"})
-		view_set_auto(view(l), "Thing", tooltip = "Help")
-		view_set_auto(view(l), "Thing")
+		view_set_auto(l, "Thing", tooltip = "Help")
+		view_set_auto(l, "Thing")
 		return view(l)
 	}})
 	expect_log(t, "theme_apply_mode System", "label_init x", "view_set_tooltip label Help", "nav_push V")

@@ -51,6 +51,38 @@ The consumer app: migrated on its branch `nv-generational-handles` (the sed abov
 accessors; `ed_field_view` takes `on_change`, `config_header` keeps its box width); verified with
 `odin run tools/appbuild -- check` and `-- test`, and the `cycle:simulator:3[:live]` smoke runs.
 
+**1c. Row / Column handles (done).** A plain `View` kept past its page still reached the backend:
+`row_create` / `column_create` returned one, and `view_set_hidden`, `page_set_bar_leading` /
+`_trailing`, `stack_place` and `view_set_auto` took one. Now:
+- `row_create` / `column_create` / `flex_create` return a `Flex_Handle` (`view(h)` embeds it);
+- those five procs take any widget handle (`Handle($T)`, resolved through `view`), so a dead one
+  does nothing and a debug build names the proc; `page_set_bar_leading(page)` /
+  `page_set_bar_trailing(page)` (no widget) or a zero handle remove the bar view, as `nil` did (a
+  dead one changes nothing);
+- a plain `View` remains only where it is used at once: children (`Flex_Child`, `Stack_Child`,
+  `Container.child`, `Layout.child`, `Dialog.content`) and `build`'s return.
+
+Tests (`handle_test.odin`): the dead page's Column, and its other handles, through the five procs do
+nothing; `test_flex_handles`: a live Row hides, shows, goes in and out of the bar and is placed in a
+Stack by handle, and does nothing once its page is popped.
+
+**1d. `Widget`, a type-erased handle (done).** The procs above take one concrete handle type, so an
+app could not keep widgets of different kinds in one collection (the consumer app's shell hides its tab
+bodies, a Layout, a Stack and a Column, in a loop). `Widget :: Handle(Any_Widget)`: `widget(h)` checks
+`h`, notes its view in the slot (`Slot.view`, cleared when the slot is released) and returns the same
+index and generation, so a Widget dies with its widget and goes wherever `Handle($T)` does; `view(w)`
+reads the slot's view. Test (`test_widget_handles`): a Label, a Column and a Scaffold as Widgets in
+one array hide, go in the bar, are placed and tagged; after the pop and a new page in the same slots,
+they do nothing and `widget` of a dead handle is the zero Widget.
+
+**1e. A bar takes only its page's widgets (done).** The bar setters checked that a widget lived,
+not whose it was: another page's widget (or a dialog's) in a page's bar left the bar a freed view
+once that scope died, and the next chrome update showed it. `handle_new` notes the widget's scope in
+its slot (`Slot.scope`) and `bar_view` refuses a widget whose scope is not the page's, or is detached
+(the page left the stack: `on_pop`). Test (`test_bar_view_must_be_the_pages`): another page's label
+and Widget, and a dialog's, leave both bars as they were, the page's own still goes in, and `on_pop`
+can't set the popped page's bar; it fails with the check taken out.
+
 ## 2. Smaller backend contract (later branch)
 
 **Problem.** ~80 `Backend` operations × 7 backends (macOS, iOS, Android, GTK 4, GTK 3, Win32,

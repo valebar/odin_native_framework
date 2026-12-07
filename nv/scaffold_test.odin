@@ -287,11 +287,12 @@ test_fab_click :: proc(t: ^testing.T) {
 test_stack_create :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
-	Stack_Page :: struct { stack: ^Stack_State }
+	Stack_Page :: struct { stack: ^Stack_State, badge: Label_Handle }
 	sp: Stack_Page
 	run({title = "S", user = &sp, build = proc(user: rawptr, _: Page_Handle) -> View {
 		back := view(label_create({text = "back"}))
-		badge := view(label_create({text = "badge"}))
+		(^Stack_Page)(user).badge = label_create({text = "badge"})
+		badge := view((^Stack_Page)(user).badge)
 		(^Stack_Page)(user).stack = state(stack_create({
 			{view = back, h = .Fill, v = .Fill},
 			{view = badge, h = .End, v = .Start, margin = {0, 8, 8, 0}, width = 40},
@@ -303,8 +304,8 @@ test_stack_create :: proc(t: ^testing.T) {
 	testing.expect(t, mock_view_of(sp.stack.root).kind == "overlay" && mock.views == 4) // two labels, the base, the overlay
 
 	// stack_place moves a child through the overlay, as the FAB moves; a centered axis drops its margins.
-	badge := sp.stack.children[1]
-	stack_place(handle_of(sp.stack), badge, {h = .Center, v = .End, margin = {5, 0, 5, 24}, width = 60})
+	testing.expect(t, sp.stack.children[1] == view(sp.badge))
+	stack_place(handle_of(sp.stack), sp.badge, {h = .Center, v = .End, margin = {5, 0, 5, 24}, width = 60})
 	expect_log(t, "overlay_place label badge bottom 24")
 	o := sp.stack.overlay
 	place := stack_overlay_place({h = .Center, v = .End, margin = {5, 0, 5, 24}, width = 60})

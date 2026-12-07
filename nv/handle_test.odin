@@ -21,6 +21,7 @@ Dead_Page :: struct {
 	list:      List_Handle,
 	stack:     Stack_Handle,
 	scaffold:  Scaffold_Handle,
+	column:    Flex_Handle,
 }
 
 @(private = "file")
@@ -37,9 +38,9 @@ dead_page_build :: proc(user: rawptr, page: Page_Handle) -> View {
 	d.layout = layout_create({child = view(d.canvas)})
 	d.container = container_create({child = view(d.label)})
 	d.stack = stack_create({{view = view(d.button)}})
-	col := column_create({{view(d.container), 0}, {view(d.layout), 1}, {view(d.input), 0}, {view(d.image), 0},
+	d.column = column_create({{view(d.container), 0}, {view(d.layout), 1}, {view(d.input), 0}, {view(d.image), 0},
 		{view(d.progress), 0}, {view(d.list), 1}, {view(d.stack), 0}})
-	d.scaffold = scaffold_create({body = col})
+	d.scaffold = scaffold_create({body = view(d.column)})
 	return view(d.scaffold)
 }
 
@@ -67,7 +68,7 @@ dead_page_poke :: proc(t: ^testing.T, d: ^Dead_Page) {
 	progress_set_value(d.progress, 0.5)
 	list_reload(d.list)
 	testing.expect_value(t, list_cells_created(d.list), 0)
-	stack_place(d.stack, nil, {})
+	stack_place(d.stack, d.button, {})
 	scaffold_set_tab(d.scaffold, 1)
 	scaffold_open_drawer(d.scaffold)
 	scaffold_close_drawer(d.scaffold)
@@ -75,13 +76,18 @@ dead_page_poke :: proc(t: ^testing.T, d: ^Dead_Page) {
 	scaffold_show_snackbar(d.scaffold, {message = "x"})
 	scaffold_hide_snackbar(d.scaffold)
 	views := [?]View{view(d.label), view(d.button), view(d.input), view(d.container), view(d.layout),
-		view(d.canvas), view(d.image), view(d.progress), view(d.list), view(d.stack), view(d.scaffold)}
+		view(d.canvas), view(d.image), view(d.progress), view(d.list), view(d.stack), view(d.scaffold), view(d.column)}
 	for v, i in views do testing.expectf(t, v == nil, "view %d of a dead handle is not nil", i)
-	view_set_hidden(nil, true)
+	view_set_hidden(d.column, true)
+	view_set_hidden(d.label, true)
+	view_set_hidden(d.scaffold, true)
+	view_set_auto(d.column, "Dead", tooltip = "x")
 	page_set_title(d.page, "x")
 	page_set_actions(d.page, {{title = "A"}})
-	page_set_bar_leading(d.page, nil)
-	page_set_bar_trailing(d.page, nil)
+	page_set_bar_leading(d.page, d.column)
+	page_set_bar_leading(d.page)
+	page_set_bar_trailing(d.page, d.label)
+	page_set_bar_trailing(d.page)
 	page_set_bar_hidden(d.page, true)
 }
 
@@ -270,5 +276,146 @@ test_handle_readers :: proc(t: ^testing.T) {
 	testing.expect_value(t, page_title(d.page), "")
 	testing.expect_value(t, scaffold_show_snackbar(d.scaffold, {message = "late"}), 0)
 	testing.expect_value(t, scaffold_snackbar_shown(d.scaffold), 0)
+	mock_log_clear()
+}
+
+// Row / Column are handles too: a kept one hides, sits in the bar or is tagged while its page lives,
+// and does nothing once the page is gone (the case a plain View could not catch).
+@(test)
+test_flex_handles :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root := Mock_Page{name = "Root"}
+	mock_launch(&root)
+	d: Dead_Page
+	push_dead_page(&d)
+	@(static) row: Flex_Handle
+	row = {}
+	callback_enter()
+	row = row_create({{view(label_create({text = "r"})), 0}}, 4)
+	st := stack_create({{view = view(row)}})
+	callback_exit()
+	testing.expect(t, view(row) != nil)
+	testing.expect(t, view(d.column) != nil)
+	mock_log_clear()
+	callback_enter()
+	view_set_hidden(row, true)
+	view_set_hidden(row, false)
+	page_set_bar_leading(d.page, row)
+	page_set_bar_leading(d.page)
+	page_set_bar_trailing(d.page, row)
+	page_set_bar_trailing(d.page)
+	page_set_bar_leading(d.page, row)
+	page_set_bar_leading(d.page, Flex_Handle{}) // the zero handle removes it too
+	page_set_bar_trailing(d.page, row)
+	page_set_bar_trailing(d.page, Flex_Handle{})
+	stack_place(st, row, {h = .End})
+	view_set_auto(row, "Row", tooltip = "r")
+	callback_exit()
+	expect_log(t, "hide flex", "show flex", "nav_leading_changed B flex", "nav_leading_changed B none",
+		"nav_trailing_changed B flex", "nav_trailing_changed B none", "nav_leading_changed B flex", "nav_leading_changed B none",
+		"nav_trailing_changed B flex", "nav_trailing_changed B none", "overlay_place flex bottom 0", "view_set_tooltip flex r")
+	pop_now()
+	mock_log_clear()
+	callback_enter()
+	view_set_hidden(row, true)
+	view_set_auto(row, "Row", tooltip = "r")
+	page_set_bar_leading(d.page, row)
+	page_set_bar_leading(root.handle, row) // a live page keeps its bar for a dead widget
+	page_set_bar_trailing(root.handle, row)
+	callback_exit()
+	testing.expect_value(t, view(row), nil)
+	expect_log(t)
+}
+
+// A Widget is any widget's handle, so different kinds share one collection; it dies with the widget.
+@(test)
+test_widget_handles :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root := Mock_Page{name = "Root"}
+	mock_launch(&root)
+	d: Dead_Page
+	push_dead_page(&d)
+	ws := [?]Widget{widget(d.label), widget(d.column), widget(d.scaffold)}
+	testing.expect_value(t, view(ws[0]), view(d.label))
+	testing.expect_value(t, view(ws[1]), view(d.column))
+	testing.expect_value(t, widget(d.label), ws[0]) // the same widget, the same value
+	mock_log_clear()
+	callback_enter()
+	for w in ws do view_set_hidden(w, true)
+	page_set_bar_leading(d.page, ws[0])
+	page_set_bar_leading(d.page, Widget{})
+	page_set_bar_trailing(d.page, ws[0])
+	stack_place(d.stack, widget(d.button), {})
+	view_set_auto(ws[0], "Thing", tooltip = "Help")
+	callback_exit()
+	expect_log(t, "hide label a", "hide flex", "hide overlay", "nav_leading_changed B label a", "nav_leading_changed B none",
+		"nav_trailing_changed B label a", "overlay_place button b bottom 0", "view_set_tooltip label Help")
+
+	pop_now()
+	testing.expect_value(t, widget(d.label), Widget{}) // a dead handle gives the zero widget
+	push_dead_page(&d) // the new page takes the slots again
+	mock_log_clear()
+	callback_enter()
+	for w in ws do view_set_hidden(w, true)
+	page_set_bar_leading(d.page, ws[0])
+	stack_place(d.stack, ws[0], {})
+	view_set_auto(ws[0], "Thing", tooltip = "Help")
+	callback_exit()
+	for w in ws do testing.expect_value(t, view(w), nil)
+	expect_log(t)
+	pop_now()
+	mock_log_clear()
+}
+
+// A bar takes only its own page's widgets: another page's or a dialog's would leave it a freed view
+// once that scope dies, as would the page's own after it left the stack (on_pop).
+@(test)
+test_bar_view_must_be_the_pages :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root := Mock_Page{name = "Root"}
+	mock_launch(&root)
+	d: Dead_Page
+	push_dead_page(&d)
+	md := Mock_Dialog{name = "D", build = true}
+	callback_enter()
+	mock_show(&md)
+	callback_exit()
+	mock_log_clear()
+	callback_enter()
+	page_set_bar_leading(root.handle, d.label)
+	page_set_bar_trailing(root.handle, widget(d.column))
+	page_set_bar_leading(d.page, md.built)
+	page_set_bar_trailing(d.page, md.built)
+	callback_exit()
+	expect_log(t)
+	testing.expect(t, state(root.handle).bar_leading == nil && state(root.handle).bar_trailing == nil)
+	callback_enter()
+	page_set_bar_leading(d.page, d.label) // its own still goes in
+	callback_exit()
+	expect_log(t, "nav_leading_changed B label a")
+	mock_log_clear()
+
+	@(static) own: struct {
+		page:  Page_Handle,
+		label: Label_Handle,
+	}
+	own = {}
+	callback_enter()
+	push({title = "C", build = proc(_: rawptr, page: Page_Handle) -> View {
+			own.page, own.label = page, label_create({text = "c"})
+			return view(own.label)
+		}, on_pop = proc(_: rawptr) {
+			page_set_bar_leading(own.page, own.label)
+			page_set_bar_trailing(own.page, widget(own.label))
+			p := state(own.page)
+			mock_require(p.bar_leading == nil && p.bar_trailing == nil, "a popped page's bar takes no view")
+		}})
+	callback_exit()
+	mock_log_clear()
+	pop_now()
+	expect_log(t, "nav_pop C -> B", "nav_release C", "dialog_set_hidden D false", "release label c")
 	mock_log_clear()
 }

@@ -45,7 +45,7 @@ auto_fixture_page :: proc(user: rawptr, _: Page_Handle) -> View {
 	f.label = state(label_create({text = "Title"}))
 	col := column_create({{view = f.label.root}, {view = f.canvas.root, flex = 1}, {view = f.button.root}})
 	view_set_auto(col, "Page")
-	return col
+	return view(col)
 }
 
 auto_mock_rect :: proc(v: View) -> ([4]f64, bool) {

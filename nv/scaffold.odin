@@ -197,7 +197,7 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 	row := row_create({{h.snack_label.root, 1}, {h.snack_button.root, 0}}, spacing = 8)
 	top, bottom := container_create({}), container_create({}) // centre the row in the fixed height
 	h.snack = state(container_create({
-		child  = column_create({{view(top), 1}, {row, 0}, {view(bottom), 1}}),
+		child  = view(column_create({{view(top), 1}, {view(row), 0}, {view(bottom), 1}})),
 		color  = SNACK_COLOR, radius = 4, height = SNACK_HEIGHT, padding = {16, 0, 8, 0},
 	}))
 	g_backend.overlay_add(h.inner, h.snack.root, scaffold_snack_place(h))
@@ -216,7 +216,7 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 		h.tabbar.scaffold = h
 		scope_on_dispose(tabbar_dispose, h.tabbar)
 		g_backend.tabbar_init(h.tabbar)
-		root = column_create({{root, 1}, {h.tabbar.root, 0}})
+		root = state(column_create({{root, 1}, {h.tabbar.root, 0}})).root
 	}
 
 	if s.drawer != nil {

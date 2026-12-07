@@ -402,7 +402,7 @@ widget_page_build :: proc(user: rawptr, page: Page_Handle) -> View {
 		on_select = proc(user: rawptr, _: int) { (^Widget_Page)(user).calls += 1 },
 		user      = w,
 	}))
-	return column_create({{w.button.root, 0}, {w.canvas.root, 1}, {w.input.root, 0}, {w.list.root, 1}})
+	return view(column_create({{w.button.root, 0}, {w.canvas.root, 1}, {w.input.root, 0}, {w.list.root, 1}}))
 }
 
 // Every callback once, the way the backends report them.
@@ -518,7 +518,7 @@ test_refused_pop_dropped_when_page_went :: proc(t: ^testing.T) {
 // page; nil keeps the view alive with its page.
 Mock_Leading_Page :: struct {
 	page:    ^Page_State,
-	cluster: View,
+	cluster: Label_Handle,
 }
 
 @(test)
@@ -529,12 +529,12 @@ test_bar_leading_from_build_waits :: proc(t: ^testing.T) {
 	run({title = "Root", user = &lp, build = proc(user: rawptr, page: Page_Handle) -> View {
 		lp := (^Mock_Leading_Page)(user)
 		lp.page = state(page)
-		lp.cluster = view(label_create({text = "cluster"}))
+		lp.cluster = label_create({text = "cluster"})
 		page_set_bar_leading(page, lp.cluster)
 		return view(label_create({text = "body"}))
 	}})
 	expect_log(t, "theme_apply_mode System", "label_init cluster", "label_init body", "nav_push Root")
-	testing.expect(t, lp.page.bar_leading == lp.cluster)
+	testing.expect(t, lp.page.bar_leading == view(lp.cluster))
 }
 
 @(test)
@@ -545,13 +545,13 @@ test_bar_leading_set_clear_reset :: proc(t: ^testing.T) {
 	run({title = "Root", user = &lp, build = proc(user: rawptr, page: Page_Handle) -> View {
 		lp := (^Mock_Leading_Page)(user)
 		lp.page = state(page)
-		lp.cluster = view(label_create({text = "cluster"}))
+		lp.cluster = label_create({text = "cluster"})
 		return view(label_create({text = "body"}))
 	}})
 	mock_log_clear()
 	views := mock.views
 	page_set_bar_leading(handle_of(lp.page), lp.cluster)
-	page_set_bar_leading(handle_of(lp.page), nil)
+	page_set_bar_leading(handle_of(lp.page))
 	page_set_bar_leading(handle_of(lp.page), lp.cluster)
 	expect_log(t, "nav_leading_changed Root label cluster", "nav_leading_changed Root none", "nav_leading_changed Root label cluster")
 	testing.expect_value(t, mock.views, views)
@@ -567,11 +567,11 @@ test_bar_leading_on_lower_page :: proc(t: ^testing.T) {
 	run({title = "Root", user = &lp, build = proc(user: rawptr, page: Page_Handle) -> View {
 		lp := (^Mock_Leading_Page)(user)
 		lp.page = state(page)
-		lp.cluster = view(label_create({text = "cluster"}))
+		lp.cluster = label_create({text = "cluster"})
 		return view(label_create({text = "body"}))
 	}})
 	push({title = "Top", build = proc(user: rawptr, page: Page_Handle) -> View {
-		page_set_bar_leading(page, view(label_create({text = "top cluster"})))
+		page_set_bar_leading(page, label_create({text = "top cluster"}))
 		return view(label_create({text = "top"}))
 	}})
 	mock_log_clear()
@@ -584,8 +584,8 @@ test_bar_leading_on_lower_page :: proc(t: ^testing.T) {
 // Bar trailing: the same contract as the leading view's, on its own hook.
 Mock_Trailing_Page :: struct {
 	page:    ^Page_State,
-	cluster: View,
-	markers: View,
+	cluster: Label_Handle,
+	markers: Label_Handle,
 }
 
 @(test)
@@ -596,12 +596,12 @@ test_bar_trailing_from_build_waits :: proc(t: ^testing.T) {
 	run({title = "Root", user = &tp, build = proc(user: rawptr, page: Page_Handle) -> View {
 		tp := (^Mock_Trailing_Page)(user)
 		tp.page = state(page)
-		tp.markers = view(label_create({text = "markers"}))
+		tp.markers = label_create({text = "markers"})
 		page_set_bar_trailing(page, tp.markers)
 		return view(label_create({text = "body"}))
 	}})
 	expect_log(t, "theme_apply_mode System", "label_init markers", "label_init body", "nav_push Root")
-	testing.expect(t, tp.page.bar_trailing == tp.markers)
+	testing.expect(t, tp.page.bar_trailing == view(tp.markers))
 	testing.expect(t, tp.page.bar_leading == nil)
 }
 
@@ -613,13 +613,13 @@ test_bar_trailing_set_clear_reset :: proc(t: ^testing.T) {
 	run({title = "Root", user = &tp, build = proc(user: rawptr, page: Page_Handle) -> View {
 		tp := (^Mock_Trailing_Page)(user)
 		tp.page = state(page)
-		tp.markers = view(label_create({text = "markers"}))
+		tp.markers = label_create({text = "markers"})
 		return view(label_create({text = "body"}))
 	}})
 	mock_log_clear()
 	views := mock.views
 	page_set_bar_trailing(handle_of(tp.page), tp.markers)
-	page_set_bar_trailing(handle_of(tp.page), nil)
+	page_set_bar_trailing(handle_of(tp.page))
 	page_set_bar_trailing(handle_of(tp.page), tp.markers)
 	expect_log(t, "nav_trailing_changed Root label markers", "nav_trailing_changed Root none", "nav_trailing_changed Root label markers")
 	testing.expect_value(t, mock.views, views)
@@ -634,19 +634,19 @@ test_bar_trailing_beside_leading :: proc(t: ^testing.T) {
 	run({title = "Root", user = &tp, build = proc(user: rawptr, page: Page_Handle) -> View {
 		tp := (^Mock_Trailing_Page)(user)
 		tp.page = state(page)
-		tp.cluster = view(label_create({text = "cluster"}))
-		tp.markers = view(label_create({text = "markers"}))
+		tp.cluster = label_create({text = "cluster"})
+		tp.markers = label_create({text = "markers"})
 		page_set_bar_leading(page, tp.cluster)
 		return view(label_create({text = "body"}))
 	}})
 	push({title = "Top", build = proc(user: rawptr, page: Page_Handle) -> View {
-		page_set_bar_trailing(page, view(label_create({text = "top markers"})))
+		page_set_bar_trailing(page, label_create({text = "top markers"}))
 		return view(label_create({text = "top"}))
 	}})
 	mock_log_clear()
 	page_set_bar_trailing(handle_of(tp.page), tp.markers)
 	expect_log(t, "nav_trailing_changed Root label markers")
-	testing.expect(t, tp.page.bar_leading == tp.cluster)
+	testing.expect(t, tp.page.bar_leading == view(tp.cluster))
 	pop()
 	testing.expect_value(t, mock.views, 3) // the root's cluster, markers and body; the top page's two went
 }

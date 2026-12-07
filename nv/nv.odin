@@ -41,13 +41,33 @@ import "core:time"
 View :: distinct rawptr
 
 // A widget's view, to embed in a Row / Column / Stack / Container / Dialog / Scaffold.
-view :: proc{list_view, label_view, input_view, button_view, canvas_view, image_view, progress_view, container_view, layout_view, stack_view, scaffold_view}
+view :: proc{list_view, label_view, input_view, button_view, canvas_view, image_view, progress_view, container_view, layout_view, stack_view, scaffold_view, flex_view, widget_view}
 
 // A widget, page or dialog, as the app holds it: an index into a table and the generation it was made
 // in, so a handle kept past its page or dialog is told apart from whatever took its slot. Every proc
 // given a dead or zero handle (`{}`) does nothing; getters return zero values, `view` nil.
 Handle :: struct($T: typeid) {
 	index, gen: u32,
+}
+
+// Any widget's handle, for widgets of different kinds in one collection: `widget(h)` makes one, and
+// it goes wherever a widget handle does (`view`, `view_set_hidden`, the bar setters, `stack_place`,
+// `view_set_auto`). It dies with its widget; a dead handle gives the zero Widget.
+Widget :: Handle(Any_Widget)
+
+@(private) Any_Widget :: struct {}
+
+widget :: proc(handle: Handle($T)) -> Widget {
+	v := view_of(handle, "widget")
+	if v == nil do return {}
+	g_slots[handle.index].view = v // a widget's view is fixed at creation
+	return {handle.index, handle.gen}
+}
+
+@(private)
+widget_view :: proc(handle: Widget) -> View {
+	if _, ok := handle_get(handle, "view"); !ok do return nil
+	return g_slots[handle.index].view
 }
 
 Item :: struct {
@@ -356,25 +376,72 @@ page_set_actions :: proc(handle: Page_Handle, actions: []Action) {
 	if h.root != nil do g_backend.nav_actions_changed(h)
 }
 
-// Puts `view` in the page's bar right after the back / menu button, nil removes it: the leading
-// cluster of a Flutter AppBar's title. Settable any time; the bar shows the top page's. The view is
-// built in this page's scope and embedded nowhere else; it lives until the page is gone, so a page
-// can switch between views it built once and nil. It keeps its natural size, centred vertically; a
+// Puts a widget in the page's bar right after the back / menu button; the zero handle, or
+// `page_set_bar_leading(page)`, removes it: the leading cluster of a Flutter AppBar's title.
+// Settable any time; the bar shows the top page's. The widget is built in this page's scope (another
+// page's or a dialog's changes nothing) and embedded nowhere else; it lives until the page is gone, so a page can switch between widgets it
+// built once and none. A dead widget changes nothing. It keeps its natural size, centred vertically; a
 // bar lower than that gives it the bar's height (macOS's title bar: about 24 points). The title stays
 // centred over the whole bar and moves aside only as far as the leading view and the actions need.
-page_set_bar_leading :: proc(handle: Page_Handle, view: View) {
-	h, ok := handle_get(handle)
+page_set_bar_leading :: proc{page_set_bar_leading_view, page_clear_bar_leading}
+
+@(private)
+page_set_bar_leading_view :: proc(handle: Page_Handle, widget: Handle($T)) {
+	if v, ok := bar_view(handle, widget, "page_set_bar_leading"); ok do page_bar_leading(handle, v)
+}
+
+@(private)
+page_clear_bar_leading :: proc(handle: Page_Handle) {
+	page_bar_leading(handle, nil)
+}
+
+@(private)
+page_bar_leading :: proc(handle: Page_Handle, view: View) {
+	h, ok := handle_get(handle, "page_set_bar_leading")
 	if !ok do return
 	h.bar_leading = view
 	if h.root != nil do g_backend.nav_leading_changed(h) // nil while `build` runs: the _nav_push that follows shows it
 }
 
-// Puts `view` at the bar's right end, before the actions, nil removes it: what a Flutter AppBar's
-// actions hold besides icon buttons (status markers, say). The same rules as page_set_bar_leading:
+// Puts a widget at the bar's right end, before the actions; the zero handle, or
+// `page_set_bar_trailing(page)`, removes it: what a Flutter AppBar's actions hold besides icon
+// buttons (status markers, say). The same rules as page_set_bar_leading:
 // settable any time, the bar shows the top page's, built in this page's scope and embedded nowhere
 // else, its natural size, centred vertically, at most the bar's height.
-page_set_bar_trailing :: proc(handle: Page_Handle, view: View) {
-	h, ok := handle_get(handle)
+page_set_bar_trailing :: proc{page_set_bar_trailing_view, page_clear_bar_trailing}
+
+@(private)
+page_set_bar_trailing_view :: proc(handle: Page_Handle, widget: Handle($T)) {
+	if v, ok := bar_view(handle, widget, "page_set_bar_trailing"); ok do page_bar_trailing(handle, v)
+}
+
+// The view a bar setter puts in `page`'s bar: nil for the zero handle (removes it); not ok for a dead
+// widget or one of another page's or a dialog's scope, which would leave the bar a freed view.
+@(private)
+bar_view :: proc(page: Page_Handle, widget: Handle($T), name: string) -> (View, bool) {
+	if widget == {} do return nil, true
+	v := view_of(widget, name)
+	if v == nil do return nil, false
+	p := state(page)
+	if p == nil do return v, true // the page setter notes the dead page
+	s := g_slots[widget.index].scope
+	if s != nil && s == p.scope && !s.detached do return v, true
+	when ODIN_DEBUG {
+		runtime.print_string("nv: ")
+		runtime.print_string(name)
+		runtime.print_string(" got a widget that is not the page's own\n")
+	}
+	return nil, false
+}
+
+@(private)
+page_clear_bar_trailing :: proc(handle: Page_Handle) {
+	page_bar_trailing(handle, nil)
+}
+
+@(private)
+page_bar_trailing :: proc(handle: Page_Handle, view: View) {
+	h, ok := handle_get(handle, "page_set_bar_trailing")
 	if !ok do return
 	h.bar_trailing = view
 	if h.root != nil do g_backend.nav_trailing_changed(h)
@@ -659,16 +726,40 @@ Flex :: struct {
 
 // Children are fixed at creation, like Flutter. Every view lives until the page (or dialog) that
 // created it is gone.
-flex_create :: proc(f: Flex) -> View {
-	return g_backend.flex_create(f)
+flex_create :: proc(f: Flex) -> Flex_Handle {
+	h := handle_new(Flex_State)
+	h.root = g_backend.flex_create(f)
+	return handle_of(h)
 }
 
-row_create :: proc(children: []Flex_Child, spacing: f64 = 0) -> View {
-	return g_backend.flex_create({axis = .Horizontal, spacing = spacing, children = children})
+row_create :: proc(children: []Flex_Child, spacing: f64 = 0) -> Flex_Handle {
+	return flex_create({axis = .Horizontal, spacing = spacing, children = children})
 }
 
-column_create :: proc(children: []Flex_Child, spacing: f64 = 0) -> View {
-	return g_backend.flex_create({axis = .Vertical, spacing = spacing, children = children})
+column_create :: proc(children: []Flex_Child, spacing: f64 = 0) -> Flex_Handle {
+	return flex_create({axis = .Vertical, spacing = spacing, children = children})
+}
+
+Flex_Handle :: Handle(Flex_State)
+
+@(private) Flex_State :: struct {
+	slot: Slot_Id,
+	root: View, // embedded by the app
+}
+
+@(private)
+flex_view :: proc(handle: Flex_Handle) -> View {
+	h, ok := handle_get(handle, "view")
+	if !ok do return nil
+	return h.root
+}
+
+// The view of any widget handle (one `view` takes), nil when it is dead; `name` is the public proc
+// a debug build names.
+@(private)
+view_of :: proc(handle: Handle($T), name: string) -> View {
+	if _, ok := handle_get(handle, name); !ok do return nil
+	return view(handle)
 }
 
 // Where a Stack child sits on each axis: at the start (left / top), centered, at the end, or
@@ -720,14 +811,16 @@ stack_view :: proc(handle: Stack_Handle) -> View {
 	return h.root
 }
 
-// Gives `child`, one of the stack's children, a new place and size (`place.view` is ignored); its
-// paint order stays.
-stack_place :: proc(handle: Stack_Handle, child: View, place: Stack_Child) {
-	h, ok := handle_get(handle)
+// Gives `child`, the handle of one of the stack's children, a new place and size (`place.view` is
+// ignored); its paint order stays.
+stack_place :: proc(handle: Stack_Handle, child: Handle($T), place: Stack_Child) {
+	h, ok := handle_get(handle, "stack_place")
 	if !ok do return
-	_, found := slice.linear_search(h.children, child)
+	v := view_of(child, "stack_place")
+	if v == nil do return
+	_, found := slice.linear_search(h.children, v)
 	assert(found, "nv.stack_place: a child of this stack")
-	g_backend.overlay_place(h.overlay, child, stack_overlay_place(place))
+	g_backend.overlay_place(h.overlay, v, stack_overlay_place(place))
 }
 
 @(private)
@@ -738,10 +831,11 @@ stack_overlay_place :: proc "contextless" (c: Stack_Child) -> Overlay_Place {
 	return {h = c.h, v = c.v, margin = m, width = c.width, height = c.height, sizes = true}
 }
 
-// Hides or shows any view (Flutter's Visibility / Offstage). A hidden child of a Row / Column
+// Hides or shows any widget (Flutter's Visibility / Offstage). A hidden child of a Row / Column
 // takes no space, so a layout can swap between alternatives built once: Row / Column children are
 // fixed at creation. Views start shown.
-view_set_hidden :: proc(v: View, hidden: bool) {
+view_set_hidden :: proc(handle: Handle($T), hidden: bool) {
+	v := view_of(handle, "view_set_hidden")
 	if v == nil do return
 	if hidden do tip_hover_reset() // it may have been over the view
 	g_backend.view_set_hidden(v, hidden)
@@ -2744,9 +2838,9 @@ dialog_present :: proc(h: ^Dialog_State) {
 			bh.handle = state(button_create({title = bh.button.title, on_click = dialog_button_clicked, user = bh}))
 			row[i] = {bh.handle.root, 1}
 		}
-		append(&children, Flex_Child{row_create(row, spacing = 8), 0})
+		append(&children, Flex_Child{state(row_create(row, spacing = 8)).root, 0})
 	}
-	h.body = column_create(children[:], spacing = 12)
+	h.body = state(column_create(children[:], spacing = 12)).root
 	append(&g_dialogs, h)
 	g_backend.dialog_show(h)
 }
@@ -3067,9 +3161,11 @@ auto_region :: proc(p: ^Painter, kind: Auto_Kind, x, y, w, h: f64, type := "", k
 // Call it while the page the view belongs to is the one being built (or the top page): the tag
 // goes with that page's widgets. A `tooltip` is also the view's native tooltip, automation or not
 // (hover on the desktops, a long press on Android; none on iOS).
-view_set_auto :: proc(v: View, type: string, key := "", tooltip := "") {
-	if v != nil && tooltip != "" do g_backend.view_set_tooltip(v, tooltip)
-	if !g_auto.on || v == nil do return
+view_set_auto :: proc(handle: Handle($T), type: string, key := "", tooltip := "") {
+	v := view_of(handle, "view_set_auto")
+	if v == nil do return
+	if tooltip != "" do g_backend.view_set_tooltip(v, tooltip)
+	if !g_auto.on do return
 	a := scope_allocator(scope_current())
 	t := scope_new_in(Auto_Tag)
 	t^ = {v, strings.clone(type, a), strings.clone(key, a), strings.clone(tooltip, a)}

@@ -9,7 +9,7 @@ import "core:testing"
 Mock_Layout_Page :: struct {
 	layout: ^Layout_State,
 	side:   ^Container_State,
-	pane:   View,
+	pane:   Label_Handle,
 	calls:  [dynamic][2]f64,
 	resize: f64, // > 0: the answer reports this width again from inside on_layout (Windows' re-entry)
 	nested: bool,
@@ -19,9 +19,9 @@ mock_layout_page :: proc(p: ^Mock_Layout_Page) -> Page {
 	return {title = "L", user = p, build = proc(user: rawptr, _: Page_Handle) -> View {
 		p := (^Mock_Layout_Page)(user)
 		p.side = state(container_create({child = view(label_create({text = "side"})), width = 100}))
-		p.pane = view(label_create({text = "pane"}))
+		p.pane = label_create({text = "pane"})
 		p.layout = state(layout_create({
-			child = row_create({{p.side.root, 0}, {p.pane, 1}}),
+			child = view(row_create({{p.side.root, 0}, {view(p.pane), 1}})),
 			on_layout = proc(user: rawptr, width, height: f64) {
 				p := (^Mock_Layout_Page)(user)
 				append(&p.calls, [2]f64{width, height})

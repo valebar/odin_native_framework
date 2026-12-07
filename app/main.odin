@@ -218,17 +218,17 @@ build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		if s.font == nil do fmt.println("tuffy_bold.ttf not found; using the system font")
 	}
 	s.tip = nv.button_create({title = "Tip", on_click = show_tip, user = s, style = {font = s.font}})
-	nv.view_set_auto(nv.view(s.clear), "Clear", tooltip = "Clears the filter and the strokes")
+	nv.view_set_auto(s.clear, "Clear", tooltip = "Clears the filter and the strokes")
 
 	s.header = nv.label_create({text = header_text(s), heading = true, style = {font = s.font, size = 22}})
 	hint := nv.label_create({text = "Select a row for details", style = {size = 13, italic = true, color = {0, 0.55, 0.5, 1}}})
 	lists := nv.row_create({{nv.view(s.list), 1}, {nv.view(s.list2), 2}}, spacing = 8)
 	search := nv.row_create({{nv.view(s.filter), 1}, {nv.view(s.clear), 0}, {nv.view(s.tip), 0}}, spacing = 8)
 	search_box := nv.container_create({
-		child = search, padding = nv.insets_all(8), radius = 10,
+		child = nv.view(search), padding = nv.insets_all(8), radius = 10,
 		color = {0.93, 0.95, 1, 1}, border_color = {0.7, 0.75, 0.85, 1}, border_width = 1,
 	})
-	return nv.column_create({{nv.view(s.header), 0}, {nv.view(hint), 0}, {nv.view(search_box), 0}, {lists, 2}, {nv.view(s.canvas), 1}}, spacing = 8)
+	return nv.view(nv.column_create({{nv.view(s.header), 0}, {nv.view(hint), 0}, {nv.view(search_box), 0}, {nv.view(lists), 2}, {nv.view(s.canvas), 1}}, spacing = 8))
 }
 
 header_text :: proc(s: ^State) -> string {
@@ -319,7 +319,7 @@ detail_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	nv.bitmap_free(icon) // the widget holds its own reference
 	photo := nv.image_create({url = fmt.tprintf("https://picsum.photos/id/%d/600/400", 10 + d.level), fit = .Cover})
 	header := nv.row_create({{nv.view(thumb), 0}, {nv.view(label), 1}}, spacing = 12)
-	d.card = nv.container_create({child = header, margin = {top = 4, bottom = 4}, padding = nv.insets_all(12), radius = 12, color = CARD_COLOR})
+	d.card = nv.container_create({child = nv.view(header), margin = {top = 4, bottom = 4}, padding = nv.insets_all(12), radius = 12, color = CARD_COLOR})
 	// An indeterminate progress, and a determinate one with a track that its button steps by 10%.
 	spinner := nv.progress_create({})
 	d.done = nv.progress_create({value = f64(d.steps) / 10, track_color = {0.5, 0.5, 0.5, 0.25}})
@@ -333,9 +333,9 @@ detail_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		user = d,
 	})
 	progress := nv.row_create({{nv.view(spinner), 0}, {nv.view(d.done), 0}, {nv.view(step), 1}}, spacing = 12)
-	return nv.column_create({
-		{nv.view(d.card), 0}, {nv.view(d.more), 0}, {nv.view(d.back), 0}, {progress, 0}, {nv.view(photo), 1},
-	}, spacing = 8)
+	return nv.view(nv.column_create({
+		{nv.view(d.card), 0}, {nv.view(d.more), 0}, {nv.view(d.back), 0}, {nv.view(progress), 0}, {nv.view(photo), 1},
+	}, spacing = 8))
 }
 
 detail_free :: proc(user: rawptr) {
@@ -440,7 +440,7 @@ bench_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		buttons[i] = {nv.view(button), 1}
 	}
 	row := nv.row_create(buttons[:], spacing = 8)
-	return nv.column_create({{nv.view(b.label), 0}, {row, 0}, {nv.view(b.canvas), 1}}, spacing = 8)
+	return nv.view(nv.column_create({{nv.view(b.label), 0}, {nv.view(row), 0}, {nv.view(b.canvas), 1}}, spacing = 8))
 }
 
 bench_start :: proc(b: ^Bench, kind: Bench_Kind) {
