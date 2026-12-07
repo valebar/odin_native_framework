@@ -64,12 +64,7 @@ mock_backend := Backend{
 	nav_push            = mock_nav_push,
 	nav_pop             = mock_nav_pop,
 	nav_release         = mock_nav_release,
-	nav_title_changed   = mock_nav_title_changed,
-	nav_actions_changed = mock_nav_actions_changed,
-	nav_leading_changed = mock_nav_leading_changed,
-	nav_trailing_changed = mock_nav_trailing_changed,
-	nav_bar_hidden_changed = mock_nav_bar_hidden_changed,
-	nav_menu_changed    = mock_nav_menu_changed,
+	nav_chrome_changed  = mock_nav_chrome_changed,
 	list_init           = mock_list_init,
 	list_reload         = mock_list_reload,
 	flex_create         = mock_flex_create,
@@ -358,34 +353,18 @@ mock_nav_release :: proc(e: ^Page_State) {
 	mock_retire(e.scope)
 }
 
-mock_nav_title_changed :: proc(e: ^Page_State) {
-	mock_require(e.root != nil, "_nav_title_changed gets a shown page")
-	mock_log("nav_title_changed %s", e.page.title)
-}
-
-mock_nav_actions_changed :: proc(e: ^Page_State) {
-	mock_require(e.root != nil, "_nav_actions_changed gets a shown page")
-	mock_log("nav_actions_changed %d", len(e.actions))
-}
-
-mock_nav_menu_changed :: proc(e: ^Page_State) {
-	mock_log("nav_menu_changed %s %v", e.page.title, nav_shows_menu(e))
-}
-
-@(private)
-mock_nav_leading_changed :: proc(e: ^Page_State) {
-	mock_require(e.root != nil, "_nav_leading_changed gets a shown page")
-	mock_log("nav_leading_changed %s %s", e.page.title, e.bar_leading == nil ? "none" : mock_view_name(e.bar_leading))
-}
-
-mock_nav_trailing_changed :: proc(e: ^Page_State) {
-	mock_require(e.root != nil, "_nav_trailing_changed gets a shown page")
-	mock_log("nav_trailing_changed %s %s", e.page.title, e.bar_trailing == nil ? "none" : mock_view_name(e.bar_trailing))
-}
-
-mock_nav_bar_hidden_changed :: proc(e: ^Page_State) {
-	mock_require(e.root != nil, "_nav_bar_hidden_changed gets a shown page")
-	mock_log("nav_bar_hidden_changed %s %v", e.page.title, e.bar_hidden)
+// One line per part, in Chrome_Part order. Menu also comes for a page whose `build` runs.
+mock_nav_chrome_changed :: proc(e: ^Page_State, parts: Chrome_Parts) {
+	mock_require(parts != {}, "_nav_chrome_changed gets a part")
+	mock_require(e.root != nil || parts == {.Menu}, "_nav_chrome_changed gets a shown page")
+	for part in parts do switch part {
+	case .Title:      mock_log("nav_title_changed %s", e.page.title)
+	case .Actions:    mock_log("nav_actions_changed %d", len(e.actions))
+	case .Leading:    mock_log("nav_leading_changed %s %s", e.page.title, e.bar_leading == nil ? "none" : mock_view_name(e.bar_leading))
+	case .Trailing:   mock_log("nav_trailing_changed %s %s", e.page.title, e.bar_trailing == nil ? "none" : mock_view_name(e.bar_trailing))
+	case .Bar_Hidden: mock_log("nav_bar_hidden_changed %s %v", e.page.title, e.bar_hidden)
+	case .Menu:       mock_log("nav_menu_changed %s %v", e.page.title, nav_shows_menu(e))
+	}
 }
 
 mock_immersive_changed :: proc() {

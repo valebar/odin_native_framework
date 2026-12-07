@@ -24,12 +24,7 @@ package nv
 	nav_push:            proc(e: ^Page_State),
 	nav_pop:             proc(top, below: ^Page_State) -> bool,
 	nav_release:         proc(e: ^Page_State),
-	nav_title_changed:   proc(e: ^Page_State),
-	nav_actions_changed: proc(e: ^Page_State),
-	nav_leading_changed: proc(e: ^Page_State),
-	nav_trailing_changed: proc(e: ^Page_State),
-	nav_bar_hidden_changed: proc(e: ^Page_State), // page_set_bar_hidden; any shown page, as the others
-	nav_menu_changed:    proc(e: ^Page_State), // nav_shows_menu changed (scaffold_set_drawer_hidden)
+	nav_chrome_changed:  proc(e: ^Page_State, parts: Chrome_Parts), // see Chrome_Part
 
 	// Widgets: *_init makes h.root (and whatever else the handle holds) in the current scope
 	list_init:           proc(h: ^List_State),
@@ -108,12 +103,7 @@ package nv
 	nav_push            = _nav_push,
 	nav_pop             = _nav_pop,
 	nav_release         = _nav_release,
-	nav_title_changed   = _nav_title_changed,
-	nav_actions_changed = _nav_actions_changed,
-	nav_leading_changed = _nav_leading_changed,
-	nav_trailing_changed = _nav_trailing_changed,
-	nav_bar_hidden_changed = _nav_bar_hidden_changed,
-	nav_menu_changed    = _nav_menu_changed,
+	nav_chrome_changed  = _nav_chrome_changed,
 	list_init           = _list_init,
 	list_reload         = _list_reload,
 	flex_create         = _flex_create,

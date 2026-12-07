@@ -88,25 +88,26 @@ android_chrome :: proc(e: ^Page_State) {
 	activity_invalidate_options_menu(env, activity)
 }
 
+// The ActionBar shows the top page only; a lower page's changes are picked up when it is shown again.
 @(private)
-_nav_menu_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do android_chrome(e)
-}
-
-@(private)
-_nav_bar_hidden_changed :: proc(e: ^Page_State) {
+_nav_chrome_changed :: proc(e: ^Page_State, parts: Chrome_Parts) {
 	if e != g_nav[len(g_nav) - 1] do return
-	env := g_android.env
-	if bar := activity_get_action_bar(env, g_android.activity); bar != nil {
-		if e.bar_hidden do action_bar_hide(env, bar)
-		else do action_bar_show(env, bar)
-		jni_delete_local_ref(env, bar)
+	if .Menu in parts {
+		android_chrome(e) // the whole bar: the up arrow becomes the menu button or the arrow again
+		return
 	}
-}
-
-@(private)
-_nav_leading_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do android_set_leading(g_android.env, e)
+	env := g_android.env
+	if .Bar_Hidden in parts {
+		if bar := activity_get_action_bar(env, g_android.activity); bar != nil {
+			if e.bar_hidden do action_bar_hide(env, bar)
+			else do action_bar_show(env, bar)
+			jni_delete_local_ref(env, bar)
+		}
+	}
+	if .Title in parts do android_set_title(env, e.page.title)
+	if .Leading in parts do android_set_leading(env, e)
+	if .Trailing in parts do android_set_trailing(env, e)
+	if .Actions in parts do activity_invalidate_options_menu(env, g_android.activity)
 }
 
 // The page's leading view in the bar's holder; the view's reference belongs to its page's scope.
@@ -121,11 +122,6 @@ android_set_leading :: proc(env: JNI_Env, e: ^Page_State) {
 	jni_delete_local_ref(env, lp)
 }
 
-@(private)
-_nav_trailing_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do android_set_trailing(g_android.env, e)
-}
-
 // The page's trailing view in the bar's right holder, as android_set_leading.
 @(private)
 android_set_trailing :: proc(env: JNI_Env, e: ^Page_State) {
@@ -136,12 +132,6 @@ android_set_trailing :: proc(env: JNI_Env, e: ^Page_State) {
 	lp := frame_lp_new(env, LAYOUT_WRAP_CONTENT, LAYOUT_WRAP_CONTENT)
 	view_group_add_view(env, holder, jobject(e.bar_trailing), lp)
 	jni_delete_local_ref(env, lp)
-}
-
-// The ActionBar shows the top page only; a lower page's changes are picked up when it is shown again.
-@(private)
-_nav_title_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do android_set_title(g_android.env, e.page.title)
 }
 
 // The bar's custom view (nv.NvBarView: the leading view's holder, then nv.NvTitleView, centred as
@@ -191,11 +181,6 @@ android_styled_text :: proc(env: JNI_Env, text: string, s: Text_Style, bold: boo
 		jni_delete_local_ref(env, span)
 	}
 	return str
-}
-
-@(private)
-_nav_actions_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do activity_invalidate_options_menu(g_android.env, g_android.activity)
 }
 
 // onCreateOptionsMenu: fills the (empty) menu with the top page's actions.

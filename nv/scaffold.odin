@@ -284,7 +284,7 @@ scaffold_set_drawer_hidden :: proc(handle: Scaffold_Handle, hidden: bool) {
 	if h.panel == nil || h.drawer_hidden == hidden do return
 	h.drawer_hidden = hidden
 	if hidden do scaffold_close_drawer(handle)
-	for e in g_nav do if e.scaffold == h do g_backend.nav_menu_changed(e)
+	for e in g_nav do if e.scaffold == h do g_backend.nav_chrome_changed(e, {.Menu})
 }
 
 // Shows a SnackBar over the bottom of the body, replacing the one showing. Returns its number

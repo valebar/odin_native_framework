@@ -230,39 +230,18 @@ _nav_release :: proc(e: ^Page_State) {
 
 // The bar shows the top page only; a lower page's changes are picked up when it is shown again.
 @(private)
-_nav_title_changed :: proc(e: ^Page_State) {
+_nav_chrome_changed :: proc(e: ^Page_State, parts: Chrome_Parts) {
 	if e != g_nav[len(g_nav) - 1] do return
-	nav_set_title(e)
-	nav_layout(g_windows.root) // the label is as wide as its text
-}
-
-@(private)
-_nav_actions_changed :: proc(e: ^Page_State) {
-	if e != g_nav[len(g_nav) - 1] do return
-	nav_rebuild_actions(e)
-	nav_layout(g_windows.root)
-}
-
-@(private)
-_nav_bar_hidden_changed :: proc(e: ^Page_State) {
-	if e != g_nav[len(g_nav) - 1] do return
-	nav_update_chrome(e)
-	nav_layout(g_windows.root)
-}
-
-@(private)
-_nav_menu_changed :: proc(e: ^Page_State) {
-	if e != g_nav[len(g_nav) - 1] do return
-	win.ShowWindow(g_windows.nav_menu, nav_shows_menu(e) && !e.bar_hidden ? win.SW_SHOW : win.SW_HIDE)
-	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE)
-	nav_layout(g_windows.root)
-}
-
-@(private)
-_nav_leading_changed :: proc(e: ^Page_State) {
-	if e != g_nav[len(g_nav) - 1] do return
-	nav_set_leading(e)
-	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE)
+	if .Bar_Hidden in parts {
+		nav_update_chrome(e)
+	} else {
+		if .Title in parts do nav_set_title(e) // the label is as wide as its text: laid out below
+		if .Actions in parts do nav_rebuild_actions(e)
+		if .Leading in parts do nav_set_leading(e)
+		if .Trailing in parts do nav_set_trailing(e)
+		if .Menu in parts do win.ShowWindow(g_windows.nav_menu, nav_shows_menu(e) && !e.bar_hidden ? win.SW_SHOW : win.SW_HIDE)
+		if parts & {.Leading, .Trailing, .Menu} != {} do win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE)
+	}
 	nav_layout(g_windows.root)
 }
 
@@ -281,14 +260,6 @@ nav_set_leading :: proc(e: ^Page_State) {
 	win.SetWindowLongPtrW(v, win.GWL_STYLE, win.GetWindowLongPtrW(v, win.GWL_STYLE) | win.LONG_PTR(win.WS_CLIPSIBLINGS))
 	win.SetParent(v, g_windows.root)
 	win.ShowWindow(v, e.bar_hidden ? win.SW_HIDE : win.SW_SHOW)
-}
-
-@(private)
-_nav_trailing_changed :: proc(e: ^Page_State) {
-	if e != g_nav[len(g_nav) - 1] do return
-	nav_set_trailing(e)
-	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE)
-	nav_layout(g_windows.root)
 }
 
 // The trailing view, by nav_set_leading's rules.

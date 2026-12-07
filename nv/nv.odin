@@ -201,6 +201,11 @@ Page_Handle :: Handle(Page_State)
 	covered: bool,                    // a page was pushed over it (on_covered(true) was the last)
 }
 
+// What of a shown page's bar changed (_nav_chrome_changed): the title, the actions, the leading /
+// trailing view, bar_hidden, or whether the menu button shows (nav_shows_menu).
+@(private) Chrome_Part :: enum u8 {Title, Actions, Leading, Trailing, Bar_Hidden, Menu}
+@(private) Chrome_Parts :: bit_set[Chrome_Part; u8]
+
 // The page stack: g_nav[0] is the root page from `run`, the depth is len(g_nav) - 1. Backends
 // implement _run (start the platform; once views can exist, inside _run or from a later platform
 // callback such as Android's first onCreate, call theme_start and then nav_show_root, bracketed;
@@ -209,9 +214,9 @@ Page_Handle :: Handle(Page_State)
 // (show the new top page, already in g_nav, with its title and chrome), _nav_pop (the native
 // transition back to `below`, already the top of g_nav; false if the platform refused),
 // _nav_release (the page left for good: retire `h.scope` once its views are gone; the scope's
-// disposers release the views, the backend only detaches them), _nav_title_changed and
-// _nav_actions_changed (a shown page's title / actions were replaced; it may or may not be the
-// top page, and push / pop read them on their own). They never modify g_nav; a system back (iOS swipe, Android relaunch) that
+// disposers release the views, the backend only detaches them), _nav_chrome_changed (parts of a
+// shown page's bar changed; it may or may not be the top page, and push / pop read them on their
+// own; Menu also comes for a page whose `build` runs). They never modify g_nav; a system back (iOS swipe, Android relaunch) that
 // already removed the native page calls nav_system_pop for the bookkeeping. Inside this package
 // `pop` shadows the builtin, hence builtin.pop. Dialogs add _dialog_show, _dialog_close and
 // _dialog_set_hidden (see Dialog).
@@ -355,7 +360,7 @@ page_set_title :: proc(handle: Page_Handle, title: string) {
 	old := h.page.title
 	h.page.title = strings.clone(title)
 	delete(old)
-	if h.root != nil do g_backend.nav_title_changed(h) // nil while `build` runs: the _nav_push that follows shows it
+	if h.root != nil do g_backend.nav_chrome_changed(h, {.Title}) // nil while `build` runs: the _nav_push that follows shows it
 }
 
 // The main window's caption on Windows, kept whatever page shows (by default it follows the top
@@ -376,7 +381,7 @@ page_set_actions :: proc(handle: Page_Handle, actions: []Action) {
 	if !ok do return
 	if nav_actions_same(h, actions) do return
 	nav_actions_assign(h, actions)
-	if h.root != nil do g_backend.nav_actions_changed(h)
+	if h.root != nil do g_backend.nav_chrome_changed(h, {.Actions})
 }
 
 // Puts a widget in the page's bar right after the back / menu button; the zero handle, or
@@ -403,7 +408,7 @@ page_bar_leading :: proc(handle: Page_Handle, view: View) {
 	h, ok := handle_get(handle, "page_set_bar_leading")
 	if !ok do return
 	h.bar_leading = view
-	if h.root != nil do g_backend.nav_leading_changed(h) // nil while `build` runs: the _nav_push that follows shows it
+	if h.root != nil do g_backend.nav_chrome_changed(h, {.Leading}) // nil while `build` runs: the _nav_push that follows shows it
 }
 
 // Puts a widget at the bar's right end, before the actions; the zero handle, or
@@ -443,7 +448,7 @@ page_bar_trailing :: proc(handle: Page_Handle, view: View) {
 	h, ok := handle_get(handle, "page_set_bar_trailing")
 	if !ok do return
 	h.bar_trailing = view
-	if h.root != nil do g_backend.nav_trailing_changed(h)
+	if h.root != nil do g_backend.nav_chrome_changed(h, {.Trailing})
 }
 
 // Hides the page's bar (title, back / menu button, leading and trailing views, actions) and gives
@@ -456,7 +461,7 @@ page_set_bar_hidden :: proc(handle: Page_Handle, hidden: bool) {
 	if !ok do return
 	if h.bar_hidden == hidden do return
 	h.bar_hidden = hidden
-	if h.root != nil do g_backend.nav_bar_hidden_changed(h)
+	if h.root != nil do g_backend.nav_chrome_changed(h, {.Bar_Hidden})
 }
 
 // Asked first when the user goes back: Android's Back key or gesture and the ActionBar's up arrow,

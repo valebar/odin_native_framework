@@ -43,33 +43,15 @@ _nav_release :: proc(e: ^Page_State) {
 
 // The bar shows the top page only; a lower page's changes are picked up when it is shown again.
 @(private)
-_nav_title_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do g_macos.window->setTitle(ns_string(e.bar_hidden ? "" : e.page.title))
-}
-
-@(private)
-_nav_actions_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_rebuild_actions(e)
-}
-
-@(private)
-_nav_leading_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_rebuild_leading(e)
-}
-
-@(private)
-_nav_trailing_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_rebuild_actions(e) // the trailing view shares the actions' accessory
-}
-
-@(private)
-_nav_menu_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_update_chrome(e)
-}
-
-@(private)
-_nav_bar_hidden_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_update_chrome(e)
+_nav_chrome_changed :: proc(e: ^Page_State, parts: Chrome_Parts) {
+	if e != g_nav[len(g_nav) - 1] do return
+	if parts & {.Menu, .Bar_Hidden} != {} {
+		nav_update_chrome(e)
+		return
+	}
+	if .Title in parts do g_macos.window->setTitle(ns_string(e.bar_hidden ? "" : e.page.title))
+	if .Leading in parts do nav_rebuild_leading(e)
+	if parts & {.Actions, .Trailing} != {} do nav_rebuild_actions(e) // the trailing view shares the actions' accessory
 }
 
 @(private)

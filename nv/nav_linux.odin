@@ -75,33 +75,17 @@ _nav_release :: proc(e: ^Page_State) {
 
 // The header bar shows the top page only; a lower page's changes are picked up when it is shown again.
 @(private)
-_nav_title_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_set_title(e)
-}
-
-@(private)
-_nav_actions_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_rebuild_actions(e)
-}
-
-@(private)
-_nav_leading_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_set_leading(e)
-}
-
-@(private)
-_nav_trailing_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_set_trailing(e)
-}
-
-@(private)
-_nav_menu_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do gtk_widget_set_visible(g_linux.menu, gboolean(nav_shows_menu(e) && !e.bar_hidden))
-}
-
-@(private)
-_nav_bar_hidden_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_update_chrome(e)
+_nav_chrome_changed :: proc(e: ^Page_State, parts: Chrome_Parts) {
+	if e != g_nav[len(g_nav) - 1] do return
+	if .Bar_Hidden in parts {
+		nav_update_chrome(e)
+		return
+	}
+	if .Title in parts do nav_set_title(e)
+	if .Leading in parts do nav_set_leading(e)
+	if .Trailing in parts do nav_set_trailing(e)
+	if .Actions in parts do nav_rebuild_actions(e)
+	if .Menu in parts do gtk_widget_set_visible(g_linux.menu, gboolean(nav_shows_menu(e) && !e.bar_hidden))
 }
 
 @(private)

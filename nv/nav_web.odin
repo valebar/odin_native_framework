@@ -41,18 +41,14 @@ _nav_release :: proc(e: ^Page_State) {
 }
 
 @(private)
-_nav_title_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_set_title(e)
-}
-
-@(private)
-_nav_actions_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_rebuild_actions(e)
-}
-
-@(private)
-_nav_leading_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_set_leading(e)
+_nav_chrome_changed :: proc(e: ^Page_State, parts: Chrome_Parts) {
+	if e != g_nav[len(g_nav) - 1] do return
+	if .Title in parts do nav_set_title(e)
+	if .Actions in parts do nav_rebuild_actions(e)
+	if .Leading in parts do nav_set_leading(e)
+	if .Trailing in parts do nav_set_trailing(e)
+	if .Menu in parts do js_hidden(g_web.menu, !nav_shows_menu(e))
+	if .Bar_Hidden in parts do js_hidden(g_web.bar, b32(e.bar_hidden))
 }
 
 // The page's scope releases the element; the bar only shows it.
@@ -63,24 +59,9 @@ nav_set_leading :: proc(e: ^Page_State) {
 }
 
 @(private)
-_nav_trailing_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do nav_set_trailing(e)
-}
-
-@(private)
 nav_set_trailing :: proc(e: ^Page_State) {
 	js_clear(g_web.trailing)
 	if e.bar_trailing != nil do js_append(g_web.trailing, web_id(e.bar_trailing))
-}
-
-@(private)
-_nav_menu_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do js_hidden(g_web.menu, !nav_shows_menu(e))
-}
-
-@(private)
-_nav_bar_hidden_changed :: proc(e: ^Page_State) {
-	if e == g_nav[len(g_nav) - 1] do js_hidden(g_web.bar, b32(e.bar_hidden))
 }
 
 @(private)

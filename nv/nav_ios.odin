@@ -90,14 +90,17 @@ ios_custom_item :: proc(view: ^UI_View) -> ^NS.Object {
 	return item
 }
 
+// Every page has its own controller, so a lower page can be updated too.
 @(private)
-_nav_menu_changed :: proc(e: ^Page_State) {
-	_nav_leading_changed(e)
-}
-
-@(private)
-_nav_leading_changed :: proc(e: ^Page_State) {
-	if vc := (^UI_View_Controller)(e.native); vc != nil do ios_apply_leading(vc, e)
+_nav_chrome_changed :: proc(e: ^Page_State, parts: Chrome_Parts) {
+	vc := (^UI_View_Controller)(e.native)
+	if vc == nil do return
+	if .Title in parts do ui_view_controller_set_title(vc, ns_string(e.page.title))
+	if parts & {.Leading, .Menu} != {} do ios_apply_leading(vc, e)
+	if parts & {.Actions, .Trailing} != {} do ios_apply_actions(vc, e) // the trailing view is the last right item
+	if .Bar_Hidden in parts && g_app.nav != nil && send(rawptr, g_app.nav, "topViewController") == e.native {
+		ios_bar_apply(NS.id(e.native), false)
+	}
 }
 
 // rightBarButtonItems lays out from the right, so the declared order goes in reversed, then the
@@ -129,22 +132,6 @@ ios_apply_actions :: proc(vc: ^UI_View_Controller, e: ^Page_State) {
 	array := array_with_objects(raw_data(items), len(items)) // retains the items
 	for item in items do send(nil, item, "release")
 	ui_navigation_item_set_right_items(nav_item, array)
-}
-
-// Every page has its own controller, so a lower page can be updated too.
-@(private)
-_nav_title_changed :: proc(e: ^Page_State) {
-	if vc := (^UI_View_Controller)(e.native); vc != nil do ui_view_controller_set_title(vc, ns_string(e.page.title))
-}
-
-@(private)
-_nav_actions_changed :: proc(e: ^Page_State) {
-	if vc := (^UI_View_Controller)(e.native); vc != nil do ios_apply_actions(vc, e)
-}
-
-@(private)
-_nav_trailing_changed :: proc(e: ^Page_State) {
-	if vc := (^UI_View_Controller)(e.native); vc != nil do ios_apply_actions(vc, e) // the last right item
 }
 
 @(private)
@@ -236,13 +223,6 @@ ios_bar_apply :: proc(vc: NS.id, animated: bool) {
 			send(nil, g_app.nav, "setNavigationBarHidden:animated:", NS.BOOL(e.bar_hidden), NS.BOOL(animated))
 		}
 		return
-	}
-}
-
-@(private)
-_nav_bar_hidden_changed :: proc(e: ^Page_State) {
-	if g_app.nav != nil && e.native != nil && send(rawptr, g_app.nav, "topViewController") == e.native {
-		ios_bar_apply(NS.id(e.native), false)
 	}
 }
 
