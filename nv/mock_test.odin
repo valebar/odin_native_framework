@@ -164,7 +164,7 @@ mock_begin :: proc(t: ^testing.T) {
 
 // Ends a test, then fails on what it left. What is still up is torn down the way Android's relaunch
 // reset does in jni_on_create (on_pop for every pushed page, on_close for every dialog), then the
-// root is freed without its on_pop, so every scope dies; downloads in flight fail and open file dialogs end cancelled. A real app exit
+// root is freed without its on_pop, so every scope dies; downloads in flight fail, open file dialogs end cancelled and publishes are freed unanswered. A real app exit
 // runs none of this. Then no view and no open callback bracket may be left. Nothing may still be pending: every outermost build is followed by a flush, so a
 // page or dialog left queued is a core bug (it is still torn down, so the report stays short).
 // The stacks' backing arrays are freed, since they hold this test's allocator.
@@ -196,7 +196,11 @@ mock_end :: proc(t: ^testing.T, loc := #caller_location) {
 	mock_retire_parked()
 	for f, i in mock.fetches do if f != nil do mock_fetch_finish(i, nil)
 	for f, i in mock.files do if f != nil do mock_file_finish(i, .Cancelled)
-	for p, i in mock.publishes do if p != nil do mock_publish_finish(i, .Failed)
+	for p, i in mock.publishes {
+		if p == nil do continue
+		p.on_done = nil // the test's own defers have run: its user data may be gone
+		mock_publish_finish(i, .Failed)
+	}
 	mock_fire_timers() // the cancelled ones only free themselves
 	delete(g_nav)
 	delete(g_nav_pending)
