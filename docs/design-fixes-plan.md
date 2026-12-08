@@ -108,10 +108,18 @@ it is native or drawn (Windows' owner-drawn bar, FAB and tabs today are ad hoc).
   Apple container init and `_container_update(.Size)` still differ (the setter drops the child's
   hugging on a fixed axis, the init doesn't); left as is, since it is layout behaviour.
 - 2c (done): `file_open` / `file_save` / `folder_open` are one `file_request(r)`; `file_fail_later`.
+- Also merged (not in the plan): `bitmap_set_rgba` into `bitmap_rgba` (makes `b.native` when nil,
+  else refills it), `overlay_add` into `overlay_place(.., add)`, `tip_bubble_show` / `_hide` into
+  `tip_bubble` (a nil canvas hides it).
 - Decided: the Scaffold's FAB and tab bar stay native on every platform.
+- Verified: `ci`, the mock tests, the consumer app's check / test; click-throughs on the iOS simulator,
+  the Android emulator and the web (headless Chrome) of the whole branch (filter label, detail
+  title / actions / card colour, pop, canvas swatch, tooltip bubble, Scaffold FAB / SnackBar /
+  drawer), and on macOS of 2a–2c.
 - Not yet: `file_publish` calls `_file_publish` directly, outside the contract (the mock can't see
-  it); click-throughs on the platforms (only `ci`, the mock tests and the consumer app's check / test
-  ran).
+  it); click-throughs on Linux and Windows (type-checked only); bar leading / trailing / hidden,
+  the menu part, `button_set_title` and `container_set_size` are covered by the mock tests only
+  (the example doesn't use them).
 
 ## 3. Layout in the core (later branch)
 
