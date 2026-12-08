@@ -36,12 +36,6 @@ Table_View_Style_Plain :: 4
 @(objc_class="NSScrollView")
 Scroll_View :: struct { using _: AK.View }
 
-@(objc_class="NSStackView")
-Stack_View :: struct { using _: AK.View }
-
-// NSStackViewDistribution (GravityAreas is -1, so Fill is 0 like UIStackViewDistributionFill).
-STACK_DISTRIBUTION_FILL :: NS.Integer(0)
-
 @(objc_class="NSTableView")
 Table_View :: struct { using _: AK.View }
 
@@ -105,12 +99,6 @@ box_set_corner_radius :: proc "c" (b: ^Box, r: NS.Float) {
 	send(nil, b, "setCornerRadius:", r)
 }
 
-// The border of a custom box, drawn inside its bounds.
-box_set_border :: proc "c" (b: ^Box, c: ^AK.Color, width: NS.Float) {
-	send(nil, b, "setBorderColor:", c)
-	send(nil, b, "setBorderWidth:", width)
-}
-
 // The box's inner view, which holds its subviews.
 box_content_view :: proc "c" (b: ^Box) -> ^AK.View {
 	return send(^AK.View, b, "contentView")
@@ -138,43 +126,6 @@ view_set_identifier :: proc "c" (v: ^AK.View, ident: ^NS.String) {
 
 view_set_translates_autoresizing_mask :: proc "c" (v: ^AK.View, translates: NS.BOOL) {
 	send(nil, v, "setTranslatesAutoresizingMaskIntoConstraints:", translates)
-}
-
-// orientation: NSLayoutConstraintOrientation, same values as Axis.
-view_set_content_hugging_priority :: proc "c" (v: ^AK.View, priority: f32, orientation: NS.Integer) {
-	send(nil, v, "setContentHuggingPriority:forOrientation:", priority, orientation)
-}
-
-view_set_content_compression_resistance_priority :: proc "c" (v: ^AK.View, priority: f32, orientation: NS.Integer) {
-	send(nil, v, "setContentCompressionResistancePriority:forOrientation:", priority, orientation)
-}
-
-// Returns an owned (+1) stack view.
-stack_view_new :: proc "c" (frame: NS.Rect) -> ^Stack_View {
-	sv := send(^Stack_View, Stack_View, "alloc")
-	return send(^Stack_View, sv, "initWithFrame:", frame)
-}
-
-// NSUserInterfaceLayoutOrientation, same values as Axis.
-stack_view_set_orientation :: proc "c" (sv: ^Stack_View, orientation: NS.Integer) {
-	send(nil, sv, "setOrientation:", orientation)
-}
-
-stack_view_set_spacing :: proc "c" (sv: ^Stack_View, spacing: NS.Float) {
-	send(nil, sv, "setSpacing:", spacing)
-}
-
-stack_view_set_distribution :: proc "c" (sv: ^Stack_View, distribution: NS.Integer) {
-	send(nil, sv, "setDistribution:", distribution)
-}
-
-// NSLayoutAttribute; Width / Height stretch children across the cross axis.
-stack_view_set_alignment :: proc "c" (sv: ^Stack_View, alignment: NS.Integer) {
-	send(nil, sv, "setAlignment:", alignment)
-}
-
-stack_view_add_arranged_subview :: proc "c" (sv: ^Stack_View, v: ^AK.View) {
-	send(nil, sv, "addArrangedSubview:", v)
 }
 
 scroll_view_new :: proc "c" (frame: NS.Rect) -> ^Scroll_View {

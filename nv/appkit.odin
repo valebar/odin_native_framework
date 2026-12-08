@@ -3,7 +3,8 @@
 package nv
 
 // Objective-C helpers shared by the macOS and iOS backends: `send`, `ns_string`, runtime classes
-// and ownership (objc_class, objc_own), the bar's action target and the Auto Layout helpers.
+// and ownership (objc_class, objc_own), the bar's action target and the Auto Layout helpers (iOS;
+// macOS is laid out by the core, node_macos.odin).
 // The AppKit-only bindings are in appkit_macos.odin, the UIKit ones in uikit.odin.
 
 import "base:intrinsics"
@@ -216,18 +217,6 @@ layout_anchor_equal_priority :: proc "c" (a, b: ^Layout_Anchor, priority: f32) {
 	send(nil, c, "setActive:", NS.BOOL(true))
 }
 
-// Pins a page to the top-left of `parent`, filling it at priority 499: below the window's
-// size (500), so a page that can't stretch ends short instead of shrinking the window.
-// The `<=` keeps a page larger than the window growing it.
-layout_pin_page :: proc "c" (child, parent: ^NS.Object) {
-	layout_anchor_equal(anchor_top(child), anchor_top(parent))
-	layout_anchor_equal(anchor_leading(child), anchor_leading(parent))
-	layout_anchor_at_most(anchor_bottom(child), anchor_bottom(parent), 0)
-	layout_anchor_at_most(anchor_trailing(child), anchor_trailing(parent), 0)
-	layout_anchor_equal_priority(anchor_bottom(child), anchor_bottom(parent), 499)
-	layout_anchor_equal_priority(anchor_trailing(child), anchor_trailing(parent), 499)
-}
-
 // Pins every edge of `child` to `parent` (both already in the same hierarchy).
 layout_pin_edges :: proc "c" (child, parent: ^NS.Object) {
 	layout_anchor_equal(anchor_top(child), anchor_top(parent))
@@ -236,7 +225,7 @@ layout_pin_edges :: proc "c" (child, parent: ^NS.Object) {
 	layout_anchor_equal(anchor_trailing(child), anchor_trailing(parent))
 }
 
-// Pins a Layout's child (layout_macos.odin / layout_ios.odin): top and leading required, trailing
+// Pins a Layout's child (layout_ios.odin): top and leading required, trailing
 // and bottom at LAYOUT_PRIORITY_CHILD, below everything that sizes a view from outside (a stack's
 // cross-axis fill, the page's 499, the window's), so the Layout takes the size its parent gives it,
 // whatever the child's natural size (Flutter's LayoutBuilder); the child, whose hugging the
@@ -296,11 +285,10 @@ container_intrinsic :: proc "c" (h: ^Container_State) -> NS.Size {
 	}
 }
 
-// ---- Scaffold pieces shared by both backends (see Scaffold); setHidden:, addSubview: and the
-// anchors are the same selectors on NSView and UIView ----
+// ---- Scaffold pieces shared by both backends (see Scaffold); setHidden: is the same selector on
+// NSView and UIView ----
 
-// A hidden arranged subview drops out of an NSStackView / UIStackView's layout (detachesHiddenViews
-// is on by default on macOS).
+// A hidden arranged subview drops out of a UIStackView's layout; on macOS the core's layout skips it.
 @(private)
 _view_set_hidden :: proc(v: View, hidden: bool) {
 	send(nil, (^NS.Object)(v), "setHidden:", NS.BOOL(hidden))
@@ -311,113 +299,10 @@ _view_set_hidden :: proc(v: View, hidden: bool) {
 	}
 }
 
-// The overlay's children with their constraints, so overlay_place can swap them: the array grows in
-// the scope it was made in at overlay_init (a later _overlay_place may run while another page's
-// scope is current).
-@(private) Apple_Overlay :: struct {
-	children: [dynamic]Apple_Overlay_Child,
-}
-
-// Per axis: the edge (or center) equality, a fixed size, and for a `sizes` child the inequalities
-// that keep it inside the overlay on both sides.
-@(private) Apple_Overlay_Child :: struct {
-	view:        ^NS.Object,
-	constraints: [8]^Layout_Constraint, // active; held by the views, deactivated on a new place
-	n:           int,
-}
-
 // A class looked up by name, as a receiver for class methods (objc_send wants a typed receiver).
 @(private)
 objc_class_object :: proc "c" (name: cstring) -> ^NS.Object {
 	return (^NS.Object)(rawptr(OBJC.objc_lookUpClass(name)))
-}
-
-// A plain NSView / UIView with the base pinned to its edges.
-@(private)
-_overlay_init :: proc(h: ^Overlay_Handle) {
-	alloc := send(^NS.Object, objc_class_object(IS_IOS ? "UIView" : "NSView"), "alloc")
-	root := objc_own(send(^NS.Object, alloc, "initWithFrame:", NS.Rect{}))
-	base := (^NS.Object)(h.base)
-	send(nil, base, "setTranslatesAutoresizingMaskIntoConstraints:", NS.BOOL(false))
-	send(nil, root, "addSubview:", base) // retains it; the base's +1 belongs to its creator's scope
-	layout_pin_edges(base, root)
-	// No intrinsic size of its own: the base and the `sizes` children's inequalities push it out,
-	// and this pulls it in to the largest of them.
-	layout_anchor_constant(anchor_width(root), 0, LAYOUT_PRIORITY_FITTING)
-	layout_anchor_constant(anchor_height(root), 0, LAYOUT_PRIORITY_FITTING)
-	o := scope_new_in(Apple_Overlay)
-	o.children = make([dynamic]Apple_Overlay_Child, scope_allocator(scope_current()))
-	h.native = o
-	h.root = View(root)
-}
-
-@(private)
-_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
-	o := (^Apple_Overlay)(h.native)
-	if add {
-		v := (^NS.Object)(child)
-		send(nil, v, "setTranslatesAutoresizingMaskIntoConstraints:", NS.BOOL(false))
-		send(nil, (^NS.Object)(h.root), "addSubview:", v) // above the earlier ones
-		append(&o.children, Apple_Overlay_Child{view = v})
-	}
-	c: ^Apple_Overlay_Child
-	for &e in o.children do if e.view == (^NS.Object)(child) do c = &e
-	if c == nil do return
-	for k in c.constraints[:c.n] do send(nil, k, "setActive:", NS.BOOL(false))
-	c.n = 0
-	activate :: proc "c" (c: ^Apple_Overlay_Child, k: ^Layout_Constraint) {
-		send(nil, k, "setActive:", NS.BOOL(true))
-		c.constraints[c.n] = k
-		c.n += 1
-	}
-	equal :: proc "c" (a, b: ^Layout_Anchor, constant: NS.Float) -> ^Layout_Constraint {
-		return send(^Layout_Constraint, a, "constraintEqualToAnchor:constant:", b, constant)
-	}
-	sized :: proc "c" (a: ^Layout_Anchor, constant: NS.Float) -> ^Layout_Constraint {
-		return send(^Layout_Constraint, a, "constraintEqualToConstant:", constant)
-	}
-	inside :: proc "c" (a, b: ^Layout_Anchor, constant: NS.Float) -> ^Layout_Constraint { // a >= b + constant
-		return send(^Layout_Constraint, a, "constraintGreaterThanOrEqualToAnchor:constant:", b, constant)
-	}
-	v, root := c.view, (^NS.Object)(h.root)
-	m := place.margin
-	if place.sizes && place.h != .Fill {
-		activate(c, inside(anchor_leading(v), anchor_leading(root), NS.Float(m.left)))
-		activate(c, inside(anchor_trailing(root), anchor_trailing(v), NS.Float(m.right)))
-	}
-	if place.sizes && place.v != .Fill {
-		activate(c, inside(anchor_top(v), anchor_top(root), NS.Float(m.top)))
-		activate(c, inside(anchor_bottom(root), anchor_bottom(v), NS.Float(m.bottom)))
-	}
-	switch place.h {
-	case .Start:  activate(c, equal(anchor_leading(v), anchor_leading(root), NS.Float(m.left)))
-	case .End:    activate(c, equal(anchor_trailing(root), anchor_trailing(v), NS.Float(m.right)))
-	case .Center: activate(c, equal(anchor_center_x(v), anchor_center_x(root), 0))
-	case .Fill:
-		activate(c, equal(anchor_leading(v), anchor_leading(root), NS.Float(m.left)))
-		activate(c, equal(anchor_trailing(root), anchor_trailing(v), NS.Float(m.right)))
-	}
-	if place.h != .Fill && place.width > 0 do activate(c, sized(anchor_width(v), NS.Float(place.width)))
-	switch place.v {
-	case .Start:  activate(c, equal(anchor_top(v), anchor_top(root), NS.Float(m.top)))
-	case .End:    activate(c, equal(anchor_bottom(root), anchor_bottom(v), NS.Float(m.bottom)))
-	case .Center: activate(c, equal(anchor_center_y(v), anchor_center_y(root), 0))
-	case .Fill:
-		activate(c, equal(anchor_top(v), anchor_top(root), NS.Float(m.top)))
-		activate(c, equal(anchor_bottom(root), anchor_bottom(v), NS.Float(m.bottom)))
-	}
-	if place.v != .Fill && place.height > 0 do activate(c, sized(anchor_height(v), NS.Float(place.height)))
-}
-
-// The scrim is a view subclass per backend (scaffold_macos.odin / scaffold_ios.odin): `scrim_new`
-// returns it owned by the scope, black at 40% and reporting a click / tap.
-@(private)
-_overlay_scrim_init :: proc(h: ^Overlay_Handle) {
-	scrim := scrim_new(h)
-	send(nil, scrim, "setTranslatesAutoresizingMaskIntoConstraints:", NS.BOOL(false))
-	send(nil, (^NS.Object)(h.root), "addSubview:", scrim)
-	layout_pin_edges(scrim, (^NS.Object)(h.root))
-	h.scrim = View(scrim)
 }
 
 @(private)
@@ -455,7 +340,8 @@ fab_symbol :: proc "c" (icon: Icon) -> ^NS.Object {
 }
 
 // The FAB's round accent background and shadow, on its layer (the macOS button is made
-// layer-backed first). Fixed 56 high; 56 wide for an icon-only one, else at least that.
+// layer-backed first). Fixed 56 high; 56 wide for an icon-only one, else at least that (iOS by
+// constraints, macOS by NVFabButton's intrinsic size).
 @(private)
 fab_style :: proc "c" (v: ^NS.Object, extended: bool, accent: Color) {
 	layer := send(^NS.Object, v, "layer")
@@ -464,12 +350,14 @@ fab_style :: proc "c" (v: ^NS.Object, extended: bool, accent: Color) {
 	send(nil, layer, "setShadowOpacity:", f32(0.3))
 	send(nil, layer, "setShadowRadius:", NS.Float(4))
 	send(nil, layer, "setShadowOffset:", NS.Size{0, IS_IOS ? 2 : -2}) // the macOS layer is not flipped
-	send(nil, v, "setTranslatesAutoresizingMaskIntoConstraints:", NS.BOOL(false))
-	layout_anchor_constant(anchor_height(v), 56, LAYOUT_PRIORITY_REQUIRED)
-	if !extended {
-		layout_anchor_constant(anchor_width(v), 56, LAYOUT_PRIORITY_REQUIRED)
-	} else {
-		c := send(^Layout_Constraint, anchor_width(v), "constraintGreaterThanOrEqualToConstant:", NS.Float(56))
-		send(nil, c, "setActive:", NS.BOOL(true))
+	when IS_IOS {
+		send(nil, v, "setTranslatesAutoresizingMaskIntoConstraints:", NS.BOOL(false))
+		layout_anchor_constant(anchor_height(v), 56, LAYOUT_PRIORITY_REQUIRED)
+		if !extended {
+			layout_anchor_constant(anchor_width(v), 56, LAYOUT_PRIORITY_REQUIRED)
+		} else {
+			c := send(^Layout_Constraint, anchor_width(v), "constraintGreaterThanOrEqualToConstant:", NS.Float(56))
+			send(nil, c, "setActive:", NS.BOOL(true))
+		}
 	}
 }

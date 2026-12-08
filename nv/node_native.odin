@@ -1,4 +1,4 @@
-#+build !js
+#+build linux, windows, darwin:ios
 #+private
 package nv
 

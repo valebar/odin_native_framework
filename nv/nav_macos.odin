@@ -18,10 +18,10 @@ import OBJC "core:sys/darwin/ObjectiveC"
 @(private)
 _nav_push :: proc(e: ^Page_State) {
 	root := (^AK.View)(e.root)
-	view_set_translates_autoresizing_mask(root, false)
 	if len(g_nav) > 1 do ak_view_set_hidden((^AK.View)(g_nav[len(g_nav) - 2].root), true)
 	g_macos.content->addSubview(root) // added last: above the lower pages and their dialogs
-	layout_pin_page(root, g_macos.content)
+	size := g_macos.content->bounds().size
+	e.size = {f64(size.width), f64(size.height)} // the core lays it out at the end of the callback
 	nav_update_chrome(e)
 }
 
@@ -81,9 +81,10 @@ nav_update_chrome :: proc(e: ^Page_State) {
 	nav_rebuild_actions(e)
 }
 
-// The page's leading view in a container of its natural size, centred vertically in the title bar.
-// Recreated like the actions, so it is always added after back / menu; the view itself belongs to
-// the page's scope and only moves between containers.
+// The page's leading view in a container of its natural size (the core's), centred vertically in
+// the title bar. Recreated like the actions, so it is always added after back / menu, and again
+// when the core gives the view another size (nav_bar_view_place); the view itself belongs to the
+// page's scope and only moves between containers.
 @(private)
 nav_rebuild_leading :: proc(e: ^Page_State) {
 	if g_macos.leading != nil {
@@ -96,15 +97,10 @@ nav_rebuild_leading :: proc(e: ^Page_State) {
 	if e.bar_leading == nil || e.bar_hidden do return
 
 	view := (^AK.View)(e.bar_leading)
-	view_set_translates_autoresizing_mask(view, false)
-	size := send(NS.Size, view, "fittingSize")
-	bar := send(NS.Rect, send(^AK.View, g_macos.back, "view"), "frame").size.height // a title bar's accessory height
-	container := AK.View.alloc()->initWithFrame({{0, 0}, {size.width + 12, bar}})
-	container->addSubview(view)
-	layout_anchor_equal_offset(anchor_leading(view), anchor_leading(container), 6)
-	layout_anchor_equal_offset(anchor_trailing(container), anchor_trailing(view), 6)
-	layout_anchor_equal(anchor_center_y(view), anchor_center_y(container))
-	layout_anchor_at_most(anchor_height(view), anchor_height(container), 0)
+	size := node_natural(node_of(e.bar_leading))
+	bar := max(f64(send(NS.Rect, send(^AK.View, g_macos.back, "view"), "frame").size.height), size.y) // a title bar's accessory height
+	container := AK.View.alloc()->initWithFrame({{0, 0}, {NS.Float(size.x + 12), NS.Float(bar)}})
+	nav_bar_view_put(view, container, 6, bar, size)
 
 	vc := titlebar_accessory_new()
 	titlebar_accessory_set_view(vc, container)
@@ -113,6 +109,31 @@ nav_rebuild_leading :: proc(e: ^Page_State) {
 	window_add_titlebar_accessory(g_macos.window, vc)
 	vc->release()
 	g_macos.leading = vc
+}
+
+// A bar view at `x` in `container`, at the core's size, centred in its height and kept centred when
+// AppKit resizes it.
+@(private)
+nav_bar_view_put :: proc(view, container: ^AK.View, x, height: f64, size: [2]f64) {
+	view_set_frame(view, {{NS.Float(x), NS.Float((height - size.y) / 2)}, {NS.Float(size.x), NS.Float(size.y)}})
+	view_set_autoresizing(view, RESIZE_MIN_Y_MARGIN | RESIZE_MAX_Y_MARGIN)
+	container->addSubview(view)
+}
+
+// The core places a bar view at its natural size: its container is rebuilt for a new one.
+@(private)
+nav_bar_view_place :: proc(v: View, r: Rect) -> bool {
+	if len(g_nav) == 0 do return false
+	e := g_nav[len(g_nav) - 1]
+	if v != e.bar_leading && v != e.bar_trailing do return false
+	view := (^NS.Object)(v)
+	if container := send(^NS.Object, view, "superview"); container != nil { // already that size (just rebuilt)
+		size := send(NS.Rect, view, "frame").size
+		if f64(size.width) == r.w && f64(size.height) == r.h do return true
+	}
+	if v == e.bar_leading do nav_rebuild_leading(e)
+	else do nav_rebuild_actions(e)
+	return true
 }
 
 // The accessory is recreated rather than resized: AppKit sizes it from its view's frame when it
@@ -133,16 +154,11 @@ nav_rebuild_actions :: proc(e: ^Page_State) {
 	x, height: NS.Float = 6, 0
 	// The page's bar_trailing first, at its natural size and centred vertically (nav_rebuild_leading's
 	// rules); the view belongs to the page's scope and only moves between containers.
+	trailing: [2]f64
 	if e.bar_trailing != nil {
-		view := (^AK.View)(e.bar_trailing)
-		view_set_translates_autoresizing_mask(view, false)
-		size := send(NS.Size, view, "fittingSize")
-		container->addSubview(view)
-		layout_anchor_equal_offset(anchor_leading(view), anchor_leading(container), x)
-		layout_anchor_equal(anchor_center_y(view), anchor_center_y(container))
-		layout_anchor_at_most(anchor_height(view), anchor_height(container), 0)
-		x += size.width + 6
-		height = max(height, size.height)
+		trailing = node_natural(node_of(e.bar_trailing))
+		x += NS.Float(trailing.x) + 6
+		height = max(height, NS.Float(trailing.y))
 	}
 	for h in e.actions {
 		action := intrinsics.objc_find_selector("nvAction:")
@@ -168,6 +184,7 @@ nav_rebuild_actions :: proc(e: ^Page_State) {
 		height = max(height, size.height)
 	}
 	view_set_frame(container, {{0, 0}, {x, height + 4}})
+	if e.bar_trailing != nil do nav_bar_view_put((^AK.View)(e.bar_trailing), container, 6, f64(height + 4), trailing)
 
 	vc := titlebar_accessory_new()
 	titlebar_accessory_set_view(vc, container)

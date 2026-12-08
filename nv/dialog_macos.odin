@@ -3,13 +3,12 @@
 package nv
 
 // macOS dialog backend: the card is a custom NSBox (window background fill, or white in the Aqua
-// appearance for a light dialog, which its subviews inherit; rounded corners)
-// added to the window's content view over the pages and placed by Auto Layout
-// (layout_dialog_card in appkit.odin); a modal dialog first adds a translucent black NSBox the
-// size of the content view (NVDialogScrim, whose mouseDown: reports the click for a dismissible
-// dialog). AppKit hands a mouseDown: that a view leaves unhandled on to the views under it, so the
-// scrim and the card (NVDialogCard) end it: the page under the scrim gets nothing, nor does the
-// scrim or the page under a card.
+// appearance for a light dialog, which its subviews inherit; rounded corners, clipping) added to the
+// window's content view over the pages, the size of the body (whose frame is the core's), centred;
+// a modal dialog first adds a translucent black NSBox the size of the content view (NVDialogScrim,
+// whose mouseDown: reports the click for a dismissible dialog). AppKit hands a mouseDown: that a
+// view leaves unhandled on to the views under it, so the scrim and the card (NVDialogCard) end it:
+// the page under the scrim gets nothing, nor does the scrim or the page under a card.
 // The title bar is outside the content view: its buttons check dialog_top_modal themselves.
 // The card and the scrim are retained and autoreleased before removal, since the close often
 // runs from one of the card's own buttons' actions.
@@ -51,15 +50,10 @@ _dialog_show :: proc(h: ^Dialog_State) {
 	layer := send(^NS.Object, card, "layer")
 	send(nil, layer, "setCornerRadius:", NS.Float(dialog_radius(h, 12)))
 	send(nil, layer, "setMasksToBounds:", NS.BOOL(true))
-	view_set_translates_autoresizing_mask(card, false)
 	host->addSubview(card) // after the scrim: above it
 	card->release()
 	h.card = card
-
-	body := (^AK.View)(h.body)
-	view_set_translates_autoresizing_mask(body, false)
-	box_content_view(card)->addSubview(body) // the body keeps its own +1 until _dialog_close
-	layout_dialog_card(card, body, host, NS.Float(dialog_width(h)), 16)
+	box_content_view(card)->addSubview((^AK.View)(h.body)) // the body keeps its own +1 until _dialog_close
 
 	// The scrim takes the mouse, not the keyboard: the focus moves off the page's field.
 	if h.dialog.modal {
@@ -79,6 +73,36 @@ _dialog_close :: proc(h: ^Dialog_State) {
 		view_remove_from_superview((^AK.View)(v)) // also drops the constraints that mention it
 	}
 	scope_retire(h.scope) // the body's views, autoreleased
+}
+
+// The core places a dialog's body at (0, 0) and its size: the card takes that size, centred in the
+// content view.
+@(private)
+dialog_body_place :: proc(v: View, r: Rect) -> bool {
+	for h in g_dialogs {
+		if h.body != v || h.card == nil do continue
+		dialog_card_center(h, r.w, r.h)
+		view_set_frame((^AK.View)(v), {{0, 0}, {NS.Float(r.w), NS.Float(r.h)}})
+		return true
+	}
+	return false
+}
+
+// After the content view's size changed.
+@(private)
+dialog_cards_center :: proc() {
+	for h in g_dialogs {
+		if h.card == nil do continue
+		size := send(NS.Rect, (^NS.Object)(h.body), "frame").size
+		dialog_card_center(h, f64(size.width), f64(size.height))
+	}
+}
+
+@(private)
+dialog_card_center :: proc(h: ^Dialog_State, w, height: f64) {
+	host := g_macos.content->bounds().size
+	r := NS.Rect{{NS.Float((f64(host.width) - w) / 2), NS.Float((f64(host.height) - height) / 2)}, {NS.Float(w), NS.Float(height)}}
+	view_set_frame((^AK.View)(h.card), macos_pixel_rect(r))
 }
 
 @(private)

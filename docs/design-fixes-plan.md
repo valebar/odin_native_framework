@@ -187,3 +187,19 @@ whether a Container clips.
   pages (Layout) narrow and wide match frame for frame, except: the dialog border no longer insets
   the body (content 1px further out, as on the other platforms), and a fixed-width Image wider
   than its Column now stretches to it (the CSS min-width let it overflow).
+- 3d macOS (done): `core_layout` on for `darwin:default`; `node_macos.odin` sets frames (the
+  alignment rect's, on backing pixels) in flipped parents (`NVFlippedView` for Row / Column,
+  Container, Layout and the overlay; the content view) and measures leaves by
+  `intrinsicContentSize`, else `fittingSize`. NSStackView, the Container's NSBox, NVLayoutView's
+  layout pass, the overlay's constraints and the page pinning are gone (the iOS overlay moved to
+  `scaffold_ios.odin`); the Container is one layer (background, radius, border, clip); the content
+  view's `setFrameSize:` sizes the pages; the dialog card and the bar views' accessories take their
+  frames from the core's; the FAB is an `NVFabButton` with Material's intrinsic size. Verified
+  against the native layout (this tree before the step) by every view's window frame through lldb:
+  the example's root page at three window sizes, Tip and Filter dialogs, every bar action's page,
+  push / pop, Theme; the consumer app's connecting, drawer, settings, about, group menu, search and the
+  live / setup / config tabs (bar views) match. Differences: the window no longer grows for a page
+  wider than it (a 600pt Image now fits a 400pt window, the consumer app's connect page shrinks to 400),
+  and the Scaffold demo is laid out right (Auto Layout ended its page short, on `main` too, so the
+  FAB and the tab bar sat at the top). Scaffold flow (FAB, SnackBar, drawer, tabs, full screen)
+  checked by eye on the new build only.

@@ -4,7 +4,7 @@ package nv
 
 // macOS image backend: an NSView subclass, NVImageView, registered at runtime. NSImageView has no
 // aspect-fill mode, so the view draws the CGImage itself (cg.odin) at image_fit_rect; it is
-// flipped like the canvas, and its intrinsicContentSize is the natural size.
+// flipped like the canvas; the core places it at its natural size (image_natural_size).
 
 import NS "core:sys/darwin/Foundation"
 import AK "vendor:darwin/AppKit"
@@ -16,7 +16,6 @@ _image_init :: proc(h: ^Image_State) {
 	cls := objc_class(&image_class, "NVImageView", "NSView", {
 		{"drawRect:", auto_cast image_draw_rect, "v@:{CGRect={CGPoint=dd}{CGSize=dd}}"},
 		{"isFlipped", auto_cast canvas_yes, "B@:"},
-		{"intrinsicContentSize", auto_cast image_intrinsic_size, "{CGSize=dd}@:"},
 	})
 	obj := objc_alloc_with_handle(cls, h)
 	view := objc_own(send(^AK.View, (^AK.View)(obj), "initWithFrame:", NS.Rect{}))
@@ -28,7 +27,6 @@ _image_init :: proc(h: ^Image_State) {
 @(private)
 _image_set_bitmap :: proc(h: ^Image_State) {
 	view := (^AK.View)(h.view)
-	send(nil, view, "invalidateIntrinsicContentSize")
 	send(nil, view, "setNeedsDisplay:", NS.BOOL(true))
 }
 
@@ -42,10 +40,4 @@ image_draw_rect :: proc "c" (self: NS.id, _: NS.SEL, _: NS.Rect) {
 	r := image_fit_rect(h.image.fit, h.bitmap, f64(bounds.size.width), f64(bounds.size.height))
 	p := Painter{native = send(rawptr, gc, "CGContext")}
 	_draw_image(&p, h.bitmap, r[0], r[1], r[2], r[3], true, 1)
-}
-
-@(private)
-image_intrinsic_size :: proc "c" (self: NS.id, _: NS.SEL) -> NS.Size {
-	s := image_natural_size(objc_handle(self, Image_State))
-	return {NS.Float(s.x), NS.Float(s.y)}
 }

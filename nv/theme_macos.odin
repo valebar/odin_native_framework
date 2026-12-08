@@ -43,7 +43,7 @@ _theme_apply_mode :: proc() {
 @(private)
 _theme_recolor :: proc() {}
 
-// The window's content view: a plain NSView that reports appearance changes.
+// The window's content view: a flipped NSView that reports appearance changes and sizes the pages.
 @(private)
 content_view_new :: proc(frame: NS.Rect) -> ^AK.View {
 	@(static) cls: NS.Class
@@ -51,6 +51,8 @@ content_view_new :: proc(frame: NS.Rect) -> ^AK.View {
 		cls = OBJC.objc_allocateClassPair(intrinsics.objc_find_class("NSView"), "NVContentView", 0)
 		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("viewDidChangeEffectiveAppearance"), auto_cast content_appearance_changed, "v@:")
 		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("nvWindowDidResize:"), auto_cast content_window_resized, "v@:@")
+		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("isFlipped"), auto_cast canvas_yes, "B@:")
+		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("setFrameSize:"), auto_cast content_set_frame_size, "v@:{CGSize=dd}")
 		OBJC.objc_registerClassPair(cls)
 	}
 	return send(^AK.View, (^AK.View)(OBJC.class_createInstance(cls, 0)), "initWithFrame:", frame) // owned
@@ -62,6 +64,19 @@ content_window_resized :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
 	context = g_macos.ctx
 	frame := send(NS.Rect, (^NS.Object)(self), "frame")
 	window_size_notify(f64(frame.size.width), f64(frame.size.height))
+}
+
+// The pages take the content view's size; the dialog cards stay centred.
+@(private)
+content_set_frame_size :: proc "c" (self: NS.id, cmd: NS.SEL, size: NS.Size) {
+	sup := OBJC.objc_super{receiver = self, super_class = OBJC.class_getSuperclass(OBJC.object_getClass(self))}
+	(proc "c" (^OBJC.objc_super, NS.SEL, NS.Size))(rawptr(OBJC.objc_msgSendSuper))(&sup, cmd, size)
+	context = g_macos.ctx
+	if len(g_nav) == 0 do return
+	w, h := f64(size.width), f64(size.height)
+	for e in g_nav[:len(g_nav) - 1] do e.size = {w, h}
+	nav_layout_notify(g_nav[len(g_nav) - 1], w, h)
+	dialog_cards_center()
 }
 
 @(private)

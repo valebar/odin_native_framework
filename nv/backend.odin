@@ -146,7 +146,7 @@ package nv
 	dialog_close        = _dialog_close,
 	dialog_set_hidden   = _dialog_set_hidden,
 	view_set_hidden     = _view_set_hidden,
-	core_layout         = ODIN_OS == .JS, // the backends that place views themselves (3d)
+	core_layout         = ODIN_OS == .JS || (ODIN_OS == .Darwin && !ODIN_PLATFORM_SUBTARGET_IOS), // the backends that place views themselves (3d)
 	view_place          = _view_place,
 	view_measure        = _view_measure,
 	view_set_enabled    = _view_set_enabled,
