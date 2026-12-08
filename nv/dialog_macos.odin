@@ -46,6 +46,11 @@ _dialog_show :: proc(h: ^Dialog_State) {
 		box_set_fill_color(card, color_window_background())
 	}
 	box_set_corner_radius(card, NS.Float(dialog_radius(h, 12)))
+	// NSBox doesn't clip: a small Dialog.padding would leave the body at the corners
+	send(nil, card, "setWantsLayer:", NS.BOOL(true))
+	layer := send(^NS.Object, card, "layer")
+	send(nil, layer, "setCornerRadius:", NS.Float(dialog_radius(h, 12)))
+	send(nil, layer, "setMasksToBounds:", NS.BOOL(true))
 	view_set_translates_autoresizing_mask(card, false)
 	host->addSubview(card) // after the scrim: above it
 	card->release()

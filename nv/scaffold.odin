@@ -112,6 +112,7 @@ Scaffold_Handle :: Handle(Scaffold_State)
 	root:     View,
 	native:   rawptr, // backend data
 	scrim:    View,   // set by overlay_scrim_init
+	node:     ^Node,  // the core's (overlay_put)
 	on_scrim: proc(user: rawptr),
 	user:     rawptr,
 }
@@ -174,8 +175,8 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 		for t, i in s.tabs {
 			assert(t.body != nil, "nv.scaffold_create: every tab has a body")
 			h.bodies[i] = t.body
-			g_backend.overlay_place(h.inner, t.body, {h = .Fill, v = .Fill, sizes = true}, true)
-			if i != h.tab do g_backend.view_set_hidden(t.body, true)
+			overlay_put(h.inner, t.body, {h = .Fill, v = .Fill, sizes = true}, true)
+			if i != h.tab do view_hide(t.body, true)
 		}
 	} else {
 		assert(s.body != nil, "nv.scaffold_create: a body or tabs")
@@ -189,7 +190,8 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 		h.fab.ctx = context
 		scope_on_dispose(fab_dispose, h.fab)
 		g_backend.fab_init(h.fab)
-		g_backend.overlay_place(h.inner, h.fab.root, scaffold_fab_place(h), true)
+		node_new_measured(h.fab.root)
+		overlay_put(h.inner, h.fab.root, scaffold_fab_place(h), true)
 	}
 
 	h.snack_label = state(label_create({style = {color = {1, 1, 1, 1}}}))
@@ -200,8 +202,8 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 		child  = view(column_create({{view(top), 1}, {view(row), 0}, {view(bottom), 1}})),
 		color  = SNACK_COLOR, radius = 4, height = SNACK_HEIGHT, padding = {16, 0, 8, 0},
 	}))
-	g_backend.overlay_place(h.inner, h.snack.root, scaffold_snack_place(h), true)
-	g_backend.view_set_hidden(h.snack.root, true)
+	overlay_put(h.inner, h.snack.root, scaffold_snack_place(h), true)
+	view_hide(h.snack.root, true)
 
 	root := h.inner.root
 	if len(s.tabs) > 0 {
@@ -216,6 +218,7 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 		h.tabbar.scaffold = h
 		scope_on_dispose(tabbar_dispose, h.tabbar)
 		g_backend.tabbar_init(h.tabbar)
+		node_new_measured(h.tabbar.root)
 		root = state(column_create({{root, 1}, {h.tabbar.root, 0}})).root
 	}
 
@@ -223,10 +226,12 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 		h.outer = overlay_new(root)
 		h.outer.on_scrim, h.outer.user = scaffold_scrim_tapped, h
 		g_backend.overlay_scrim_init(h.outer)
-		g_backend.view_set_hidden(h.outer.scrim, true)
+		node_new(h.outer.scrim, Node_Leaf{})
+		node_overlay_place(h.outer.node, h.outer.scrim, {h = .Fill, v = .Fill}, true) // the backend added it
+		view_hide(h.outer.scrim, true)
 		h.panel = state(container_create({child = s.drawer, color = theme_palette().background}))
-		g_backend.overlay_place(h.outer, h.panel.root, {h = .Start, v = .Fill, width = DRAWER_WIDTH}, true)
-		g_backend.view_set_hidden(h.panel.root, true)
+		overlay_put(h.outer, h.panel.root, {h = .Start, v = .Fill, width = DRAWER_WIDTH}, true)
+		view_hide(h.panel.root, true)
 		root = h.outer.root
 		h.next = g_scaffolds
 		if g_scaffolds != nil do g_scaffolds.prev = h
@@ -262,8 +267,8 @@ scaffold_open_drawer :: proc(handle: Scaffold_Handle) {
 	if h.panel == nil || h.drawer_open do return
 	h.drawer_open = true
 	g_backend.view_set_enabled(h.outer.base, false)
-	g_backend.view_set_hidden(h.outer.scrim, false)
-	g_backend.view_set_hidden(h.panel.root, false)
+	view_hide(h.outer.scrim, false)
+	view_hide(h.panel.root, false)
 }
 
 scaffold_close_drawer :: proc(handle: Scaffold_Handle) {
@@ -271,8 +276,8 @@ scaffold_close_drawer :: proc(handle: Scaffold_Handle) {
 	if !ok do return
 	if h.panel == nil || !h.drawer_open do return
 	h.drawer_open = false
-	g_backend.view_set_hidden(h.panel.root, true)
-	g_backend.view_set_hidden(h.outer.scrim, true)
+	view_hide(h.panel.root, true)
+	view_hide(h.outer.scrim, true)
 	g_backend.view_set_enabled(h.outer.base, true)
 }
 
@@ -296,12 +301,12 @@ scaffold_show_snackbar :: proc(handle: Scaffold_Handle, s: Snackbar) -> (number:
 	button_set_title(handle_of(h.snack_button), s.action)
 	color := s.color.a > 0 ? s.color : SNACK_COLOR
 	if h.snack.container.color != color do container_set_color(handle_of(h.snack), color)
-	g_backend.view_set_hidden(h.snack_button.root, s.action == "")
+	view_hide(h.snack_button.root, s.action == "")
 	height := f64(SNACK_HEIGHT + SNACK_LINE * strings.count(s.message, "\n"))
 	resized := height != h.snack.container.height
 	if resized {
 		container_set_size(handle_of(h.snack), 0, height)
-		g_backend.overlay_place(h.inner, h.snack.root, scaffold_snack_place(h), false)
+		overlay_put(h.inner, h.snack.root, scaffold_snack_place(h), false)
 	}
 	h.snack_action, h.snack_user = s.on_action, s.user
 	if h.snack_timer != nil do h.snack_timer.cancelled = true
@@ -311,9 +316,9 @@ scaffold_show_snackbar :: proc(handle: Scaffold_Handle, s: Snackbar) -> (number:
 	if h.snack_shown && !resized do return
 	if !h.snack_shown {
 		h.snack_shown = true
-		g_backend.view_set_hidden(h.snack.root, false)
+		view_hide(h.snack.root, false)
 	}
-	if h.fab != nil do g_backend.overlay_place(h.inner, h.fab.root, scaffold_fab_place(h), false)
+	if h.fab != nil do overlay_put(h.inner, h.fab.root, scaffold_fab_place(h), false)
 	return
 }
 
@@ -331,8 +336,8 @@ scaffold_hide_snackbar :: proc(handle: Scaffold_Handle) {
 	if h.snack_timer != nil do h.snack_timer.cancelled = true
 	h.snack_timer = nil
 	h.snack_action, h.snack_user = nil, nil
-	g_backend.view_set_hidden(h.snack.root, true)
-	if h.fab != nil do g_backend.overlay_place(h.inner, h.fab.root, scaffold_fab_place(h), false)
+	view_hide(h.snack.root, true)
+	if h.fab != nil do overlay_put(h.inner, h.fab.root, scaffold_fab_place(h), false)
 }
 
 // Never touches the page: it may be freed by now (nav_detach_scaffold already cut the link).
@@ -366,8 +371,8 @@ scaffold_snack_place :: proc(h: ^Scaffold_State) -> Overlay_Place {
 
 @(private)
 scaffold_switch :: proc(h: ^Scaffold_State, index: int) {
-	g_backend.view_set_hidden(h.bodies[h.tab], true)
-	g_backend.view_set_hidden(h.bodies[index], false)
+	view_hide(h.bodies[h.tab], true)
+	view_hide(h.bodies[index], false)
 	h.tab = index
 }
 
@@ -424,7 +429,23 @@ overlay_new :: proc(base: View) -> ^Overlay_Handle {
 	o.base = base
 	o.ctx = context
 	g_backend.overlay_init(o)
+	layers := make([dynamic]Node_Layer, scope_allocator(scope_current()))
+	o.node = node_new(o.root, Node_Overlay{node_of(base), layers})
 	return o
+}
+
+// Adds `child` above the overlay's others (`add`) or places it again, for the core and the backend.
+@(private)
+overlay_put :: proc(o: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
+	node_overlay_place(o.node, child, place, add)
+	g_backend.overlay_place(o, child, place, add)
+}
+
+// Hides or shows a view, for the core and the backend.
+@(private)
+view_hide :: proc(v: View, hidden: bool) {
+	node_set_hidden(v, hidden)
+	g_backend.view_set_hidden(v, hidden)
 }
 
 // Called by the backends when the scrim was tapped.

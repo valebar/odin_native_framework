@@ -6,7 +6,7 @@ package nv
 // URL for <img>), so a Bitmap's size comes from the file's header (image_size, imagesize.odin) and
 // the pixels follow: a canvas that drew the bitmap before it was decoded draws again once it is.
 // The widget is an <img> filling its view with `object-fit` for the Fit; the view's natural size
-// is image_natural_size (--nv-w / --nv-h, nv.css), so the <img> itself sizes nothing. A bitmap from
+// is the core's (image_natural_size), so the <img> itself sizes nothing. A bitmap from
 // pixels is a <canvas> of its size that canvases draw at once; <img> shows a PNG of it made when it
 // is set (image_set_bitmap).
 
@@ -26,7 +26,7 @@ _bitmap_free :: proc(b: ^Bitmap) {
 
 @(private)
 _image_init :: proc(h: ^Image_State) {
-	view := web_create("div", "nv-image nv-fw nv-fh")
+	view := web_create("div", "nv-image")
 	img := web_create("img")
 	js_attr(img, "alt", "")
 	js_attr(img, "draggable", "false")
@@ -38,10 +38,6 @@ _image_init :: proc(h: ^Image_State) {
 
 @(private)
 _image_set_bitmap :: proc(h: ^Image_State) {
-	s := image_natural_size(h)
-	view := web_id(h.root)
-	js_style(view, "--nv-w", web_px(s.x))
-	js_style(view, "--nv-h", web_px(s.y))
 	bitmap: i32 = h.bitmap != nil ? i32(uintptr(h.bitmap.native)) : 0
 	js_image_set(Web_Id(uintptr(h.view)), bitmap, i32(h.image.fit))
 }

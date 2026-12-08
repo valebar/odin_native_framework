@@ -116,6 +116,7 @@ callback_enter :: proc "contextless" () {
 
 @(private)
 callback_exit :: proc() {
+	if g_callback_depth == 1 && g_layout_dirty do layout_flush() // still inside: on_layout nests
 	g_callback_depth -= 1
 	if g_callback_depth > 0 do return
 	scope_flush_retired()
@@ -199,6 +200,7 @@ Page_Handle :: Handle(Page_State)
 	bar_trailing: View,               // page_set_bar_trailing's view, nil for none
 	bar_hidden: bool,                 // page_set_bar_hidden
 	covered: bool,                    // a page was pushed over it (on_covered(true) was the last)
+	size:    [2]f64,                  // the root's (nav_layout_notify); {} before the first
 }
 
 // What of a shown page's bar changed (_nav_chrome_changed): the title, the actions, the leading /
@@ -408,6 +410,7 @@ page_bar_leading :: proc(handle: Page_Handle, view: View) {
 	h, ok := handle_get(handle, "page_set_bar_leading")
 	if !ok do return
 	h.bar_leading = view
+	g_layout_dirty = true // the core sizes the bar's views
 	if h.root != nil do g_backend.nav_chrome_changed(h, {.Leading}) // nil while `build` runs: the _nav_push that follows shows it
 }
 
@@ -448,6 +451,7 @@ page_bar_trailing :: proc(handle: Page_Handle, view: View) {
 	h, ok := handle_get(handle, "page_set_bar_trailing")
 	if !ok do return
 	h.bar_trailing = view
+	g_layout_dirty = true
 	if h.root != nil do g_backend.nav_chrome_changed(h, {.Trailing})
 }
 
@@ -461,6 +465,7 @@ page_set_bar_hidden :: proc(handle: Page_Handle, hidden: bool) {
 	if !ok do return
 	if h.bar_hidden == hidden do return
 	h.bar_hidden = hidden
+	g_layout_dirty = true // its views are laid out only while it shows
 	if h.root != nil do g_backend.nav_chrome_changed(h, {.Bar_Hidden})
 }
 
@@ -582,6 +587,7 @@ nav_finish_pop :: proc(top: ^Page_State) {
 	g_backend.nav_release(top) // retires top.scope now or later: the widget handles stay valid through on_pop
 	top.root, top.native, top.scope = nil, nil, nil // a page_set_* from on_pop has nothing to show
 	nav_detach_scaffold(top)
+	g_layout_dirty = true // the page below is on top again: laid out afresh
 	if top.page.on_pop != nil {
 		callback_enter()
 		defer callback_exit()
@@ -685,6 +691,7 @@ list_create :: proc(l: List) -> List_Handle {
 	if h.list.item_height <= 0 do h.list.item_height = 44
 	h.ctx = context
 	g_backend.list_init(h)
+	node_new(h.root, Node_Leaf{}) // no natural size
 	return handle_of(h)
 }
 
@@ -733,6 +740,9 @@ Flex :: struct {
 flex_create :: proc(f: Flex) -> Flex_Handle {
 	h := handle_new(Flex_State)
 	h.root = g_backend.flex_create(f)
+	children := make([]Node_Child, len(f.children), scope_allocator(scope_current()))
+	for c, i in f.children do children[i] = {node_of(c.view), c.flex}
+	node_new(h.root, Node_Flex{f.axis, f.spacing, children})
 	return handle_of(h)
 }
 
@@ -793,7 +803,7 @@ stack_create :: proc(children: []Stack_Child) -> Stack_Handle {
 	for c, i in children {
 		assert(c.view != nil, "nv.stack_create: a child is a view")
 		h.children[i] = c.view
-		g_backend.overlay_place(h.overlay, c.view, stack_overlay_place(c), true)
+		overlay_put(h.overlay, c.view, stack_overlay_place(c), true)
 	}
 	h.root = h.overlay.root
 	return handle_of(h)
@@ -824,7 +834,7 @@ stack_place :: proc(handle: Stack_Handle, child: Handle($T), place: Stack_Child)
 	if v == nil do return
 	_, found := slice.linear_search(h.children, v)
 	assert(found, "nv.stack_place: a child of this stack")
-	g_backend.overlay_place(h.overlay, v, stack_overlay_place(place), false)
+	overlay_put(h.overlay, v, stack_overlay_place(place), false)
 }
 
 @(private)
@@ -842,7 +852,7 @@ view_set_hidden :: proc(handle: Handle($T), hidden: bool) {
 	v := view_of(handle, "view_set_hidden")
 	if v == nil do return
 	if hidden do tip_hover_reset() // it may have been over the view
-	g_backend.view_set_hidden(v, hidden)
+	view_hide(v, hidden)
 }
 
 // Per-side distances in points / dp (Flutter's EdgeInsets).
@@ -862,7 +872,8 @@ insets_symmetric :: proc(horizontal, vertical: f64) -> Insets {
 // `color` background, both rounded by `radius`, then `padding`, then `child` filling what is left.
 // `width` / `height` are the natural size including the padding and the border but not the margin;
 // 0 takes it from the child. Like Image, the cross axis of a Row / Column still stretches and a
-// flex > 0 child ignores them on the main axis. GTK treats them as a minimum.
+// flex > 0 child ignores them on the main axis. GTK treats them as a minimum. A negative margin
+// or padding side counts as 0.
 Container :: struct {
 	child:        View,  // optional; the container owns it
 	padding:      Insets,
@@ -889,11 +900,21 @@ Container_Handle :: Handle(Container_State)
 @(private) Container_Part :: enum u8 {Color, Size}
 @(private) Container_Parts :: bit_set[Container_Part; u8]
 
+// Never negative, as Flutter asserts (a debug build warns).
+@(private)
+insets_clamped :: proc(i: Insets, name: string) -> Insets {
+	if ODIN_DEBUG && (i.left < 0 || i.top < 0 || i.right < 0 || i.bottom < 0) do log.warnf("nv: a negative %s counts as 0 (%v)", name, i)
+	return {max(i.left, 0), max(i.top, 0), max(i.right, 0), max(i.bottom, 0)}
+}
+
 container_create :: proc(c: Container) -> Container_Handle {
 	h := handle_new(Container_State)
 	h.container = c
+	h.container.margin = insets_clamped(c.margin, "Container.margin")
+	h.container.padding = insets_clamped(c.padding, "Container.padding")
 	h.ctx = context
 	g_backend.container_init(h)
+	node_new(h.root, Node_Box{&h.container, node_of(c.child)})
 	return handle_of(h)
 }
 
@@ -918,6 +939,7 @@ container_set_size :: proc(handle: Container_Handle, width, height: f64) {
 	if !ok do return
 	if h.container.width == width && h.container.height == height do return
 	h.container.width, h.container.height = width, height
+	g_layout_dirty = true
 	g_backend.container_update(h, {.Size})
 }
 
@@ -952,6 +974,7 @@ layout_create :: proc(l: Layout) -> Layout_Handle {
 	h.layout = l
 	h.ctx = context
 	g_backend.layout_init(h)
+	node_new(h.root, Node_Builder{node_of(l.child), proc(user: rawptr, width, height: f64) { layout_notify((^Layout_State)(user), width, height) }, h})
 	return handle_of(h)
 }
 
@@ -1032,6 +1055,7 @@ label_create :: proc(l: Label) -> Label_Handle {
 	font_retain(h.label.style.font)
 	scope_on_dispose(label_dispose, h)
 	g_backend.label_init(h)
+	node_new_measured(h.root)
 	auto_register(.Label, h, h.root)
 	return handle_of(h)
 }
@@ -1057,6 +1081,7 @@ label_set_text :: proc(handle: Label_Handle, text: string) {
 	old := h.label.text
 	h.label.text = strings.clone(text, nv_heap())
 	delete(old, nv_heap())
+	node_remeasure(h.root)
 	g_backend.label_update(h, {.Text})
 }
 
@@ -1101,6 +1126,7 @@ input_create :: proc(i: Input) -> Input_Handle {
 	font_retain(h.input.style.font)
 	scope_on_dispose(input_dispose, h)
 	g_backend.input_init(h)
+	node_new_measured(h.root)
 	auto_register(.Input, h, h.root, View(h.field))
 	return handle_of(h)
 }
@@ -1195,6 +1221,7 @@ button_create :: proc(b: Button) -> Button_Handle {
 	font_retain(h.button.style.font)
 	scope_on_dispose(button_dispose, h)
 	g_backend.button_init(h)
+	node_new_measured(h.root)
 	auto_register(.Button, h, h.root, View(h.control))
 	return handle_of(h)
 }
@@ -1220,6 +1247,7 @@ button_set_title :: proc(handle: Button_Handle, title: string) {
 	old := h.button.title
 	h.button.title = strings.clone(title, nv_heap())
 	delete(old, nv_heap())
+	node_remeasure(h.root)
 	g_backend.button_update(h, {.Title})
 }
 
@@ -1359,6 +1387,7 @@ canvas_create :: proc(c: Canvas) -> Canvas_Handle {
 	h.canvas = c
 	h.ctx = context
 	g_backend.canvas_init(h)
+	node_new(h.root, Node_Leaf{}) // no natural size
 	scope_on_dispose(tip_canvas_dispose, h)
 	auto_register(.Canvas, h, h.root)
 	return handle_of(h)
@@ -2510,6 +2539,7 @@ image_create :: proc(i: Image) -> Image_Handle {
 	h.bitmap = bitmap_retain(i.bitmap)
 	scope_on_dispose(image_dispose, h)
 	g_backend.image_init(h)
+	node_new(h.root, Node_Leaf{measure = proc(n: ^Node) -> [2]f64 { return image_natural_size((^Image_State)(n.kind.(Node_Leaf).user)) }, user = h, stale = true})
 	if i.bitmap == nil && i.url != "" {
 		// On the heap: the download can land after the page and its scope are gone.
 		t := new(Image_Fetch, nv_heap())
@@ -2541,6 +2571,7 @@ image_set_bitmap :: proc(handle: Image_Handle, b: ^Bitmap) {
 	h.seq += 1
 	old := h.bitmap
 	h.bitmap = bitmap_retain(b)
+	node_remeasure(h.root)
 	g_backend.image_set_bitmap(h)
 	bitmap_free(old)
 }
@@ -2728,12 +2759,15 @@ Dialog :: struct {
 	light:    bool,                // a white card in the light appearance (its controls too), whatever the theme
 	scrim:    Color,               // modal: the dimming layer; alpha 0 = black at 40%
 	dismissible: bool,             // modal: a tap on the scrim closes it (dialog_close; Flutter's barrierDismissible)
+	padding:  Maybe(Insets),       // around the title, content and buttons; nil = 16 on every side; negative counts as 0
 }
 
 @(private) DIALOG_WIDTH :: 320.0
 @(private) DIALOG_SCRIM :: Color{0, 0, 0, 0.4}
 @(private) DIALOG_LIGHT :: Color{1, 1, 1, 1} // the light card
 @(private) DIALOG_LIGHT_TEXT :: Color{0, 0, 0, 1}
+@(private) DIALOG_PADDING :: 16.0
+@(private) DIALOG_EDGE    :: 16.0 // the card's least distance from the window's sides
 
 // The card's width before the window clamps it.
 @(private)
@@ -2764,7 +2798,7 @@ Dialog_Handle :: Handle(Dialog_State)
 	dialog:  Dialog,               // dialog.title is an owned copy; dialog.buttons is not kept (see buttons)
 	ctx:     runtime.Context,
 	page:    ^Page_State,         // the page it was shown on
-	body:    View,                 // Column [title label, content, Row of buttons]; owned by the card
+	body:    View,                 // Container (Dialog.padding) of a Column [title label, content, Row of buttons]; owned by the card
 	title:   ^Label_State,        // nil without a title
 	buttons: []^Dialog_Button_Handle,
 	card:    rawptr,               // NSBox* / UIView* / FrameLayout global ref / GtkBox* / NVDialog HWND
@@ -2862,7 +2896,9 @@ dialog_present :: proc(h: ^Dialog_State) {
 		}
 		append(&children, Flex_Child{state(row_create(row, spacing = 8)).root, 0})
 	}
-	h.body = state(column_create(children[:], spacing = 12)).root
+	column := state(column_create(children[:], spacing = 12)).root
+	pad := insets_clamped(h.dialog.padding.? or_else insets_all(DIALOG_PADDING), "Dialog.padding")
+	h.body = state(container_create({child = column, padding = pad})).root
 	append(&g_dialogs, h)
 	g_backend.dialog_show(h)
 }

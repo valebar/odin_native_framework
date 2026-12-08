@@ -37,7 +37,6 @@ function release(id) {
 	if (!el) return;
 	if (el.nvCanvas) canvasDispose(el.nvCanvas);
 	if (el.nvList) listDispose(el.nvList);
-	if (el.nvLayout) { el.nvLayout.alive = false; layoutObserver.unobserve(el); }
 	el.remove();
 	els[id] = null;
 	freeIds.push(id);
@@ -123,23 +122,31 @@ function onPopState(e) {
 	historySync(ex.nv_web_depth());
 }
 
-// ---- Layout: reports its size before the canvases inside redraw ----
+// ---- Layout: the core places every view (node.odin) ----
 
-// Created before resizeObserver: observers deliver in creation order, so the app's answer to a new
-// size (hidden views, new widths) is in the DOM before the canvases measure themselves.
-const layoutObserver = new ResizeObserver((entries) => {
-	for (const e of entries) {
-		const l = e.target.nvLayout;
-		if (l && l.alive) ex.nv_web_layout(l.h, e.target.clientWidth, e.target.clientHeight);
+// A view's natural size: its CSS size, else its max-content box (unbounded by its parent), measured
+// in #nv-app (for the font and the classes) when it is not in the document yet.
+let measureHost = null;
+function measure(el) {
+	let top = null;
+	if (!el.isConnected) {
+		if (!measureHost) {
+			measureHost = document.createElement("div");
+			measureHost.style.cssText = "position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none";
+			document.getElementById("nv-app").append(measureHost);
+		}
+		for (top = el; top.parentElement; top = top.parentElement);
+		measureHost.append(top);
 	}
-});
-
-function layoutCreate(h) {
-	const el = document.createElement("div");
-	el.className = "nv-layout";
-	el.nvLayout = {h, alive: true};
-	layoutObserver.observe(el);
-	return put(el);
+	const s = el.style, w = s.width, h = s.height, mw = s.minWidth;
+	s.width = s.height = "";
+	s.minWidth = "max-content";
+	const r = el.getBoundingClientRect();
+	s.width = w;
+	s.height = h;
+	s.minWidth = mw;
+	if (top) top.remove();
+	return r;
 }
 
 // ---- lists: a virtualized scroller with recycled rows ----
@@ -545,6 +552,23 @@ const imports = {
 	},
 	js_release: release,
 	js_append: (p, c) => els[p].append(els[c]),
+	js_place: (id, x, y, w, h) => {
+		const s = els[id].style;
+		s.left = `${x}px`;
+		s.top = `${y}px`;
+		s.width = `${w}px`;
+		s.height = `${h}px`;
+	},
+	js_measure: (id, p) => {
+		const r = measure(els[id]), out = new Float64Array(mem.memory.buffer, p, 2);
+		out[0] = r.width;
+		out[1] = r.height;
+	},
+	js_observe_size: (id) => {
+		new ResizeObserver((entries) => {
+			for (const e of entries) ex.nv_web_resize(e.contentRect.width, e.contentRect.height);
+		}).observe(els[id]);
+	},
 	js_clear: (id) => els[id].replaceChildren(),
 	// A label is a box centering one line of text, which is cut with an ellipsis (nv.css).
 	js_label: (cp, cn) => {
@@ -613,7 +637,6 @@ const imports = {
 	js_list_count: (id, n) => listCount(els[id].nvList, n),
 
 	js_canvas_create: canvasCreate,
-	js_layout_create: layoutCreate,
 	js_canvas_redraw: (id) => canvasRedraw(els[id].nvCanvas),
 	js_canvas_focus: (id) => canvasFocus(els[id].nvCanvas),
 	js_tip_bubble_show: tipBubbleShow,
@@ -796,7 +819,7 @@ const imports = {
 		}
 		fonts.push(face);
 		document.fonts.add(face);
-		face.load().then(() => { for (const s of canvases) s.ascent.clear(); redrawAll(); }, () => {});
+		face.load().then(() => { for (const s of canvases) s.ascent.clear(); redrawAll(); ex.nv_web_fonts(); }, () => {});
 		return id;
 	},
 	js_font_release: (id) => {

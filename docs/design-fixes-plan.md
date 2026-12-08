@@ -144,3 +144,46 @@ whether a Container clips.
 - Per platform: screenshots of the example app and the consumer app's smoke modes before and after,
   compared by hand (not automated); its `when ODIN_OS` layout workarounds audited and removed where
   the core makes them unnecessary.
+
+**Decided.**
+- A negative Container margin or padding counts as 0 (a debug build warns), as Flutter asserts;
+  `Dialog.padding` replaces what the consumer app's `ed_bleed` did with one on Darwin.
+- A Container clips its child to its rounded border box on every platform.
+- A Layout's natural size is its child's (Windows' and Flutter's; Apple's had none).
+- Each node's view is placed in its parent node's view; a Container's view is its border box, so
+  the margin belongs to the parent.
+
+**Steps (branch `core-layout`).**
+- 3a: the engine (`node.odin`): natural sizes bottom-up, frames top-down; pure tests.
+- 3b: `Dialog.padding`, negative margins → 0; the consumer app's `ed_bleed` replaced.
+- 3c: widgets carry nodes; the core lays a page out on its size and on every invalidation, and
+  calls `on_layout`; backends get `view_place` / `view_measure` (no-ops until switched); the mock
+  logs placements.
+- 3d…: one backend at a time places views at the core's frames and drops its native layout.
+- Last: the consumer app's `when ODIN_OS` layout workarounds audited.
+
+**Progress (branch `core-layout`).**
+- 3a (done): `node.odin` with `node_test.odin` (flex weights and edges, hugging, stretch, hidden,
+  overflow, natural sizes, Container insets and fixed size, overlay places, Layout's report).
+- 3b (done): `Dialog.padding` (nil = 16): the core pads the body in a Container, the backends'
+  cards have none of their own (Windows keeps its 1px border outside it, so its card is 2px taller);
+  `container_create` counts a negative margin or padding side as 0. The consumer app's `.Editor`-header dialogs pass
+  `{0, 16, 0, 16}` and `ed_column` pads all but the header, so the Divider spans the card
+  everywhere. Verified: `ci`, the consumer app's check / test, the example's Tip dialog measured on macOS
+  (AX frames) and the web (headless Chrome), identical to `main`.
+- 3c (done): widgets carry nodes (`g_nodes`), the core lays out pages (`nav_layout_notify`) and
+  dialog bodies at the outermost `callback_exit` and calls `on_layout`; `Backend.core_layout` /
+  `view_place` / `view_measure` (stubs in `node_native.odin`, `core_layout` off on every real
+  backend, so nothing changes on a device); the mock places and measures (`node_page_test.odin`:
+  page frames, relayout on a change, on_layout, the Scaffold's FAB, dialog bodies, the off switch).
+  Not laid out by the core yet: the bars' leading / trailing views.
+- 3d web (done): `core_layout` on for js; `node_web.odin` places (`js_place`) and measures
+  (`js_measure`), `nv_web_resize` sizes the pages, `nv_web_fonts` re-measures; nv.css lost its
+  flexbox / grid layout, the Container is one div (inset-shadow border), the Layout observer is
+  gone. Core: only the top page is laid out (a pop re-lays out the page below), bar views at their
+  natural size. Verified in headless Chrome against the CSS layout (the committed tree): the
+  example's root page, Tip and Filter dialogs, every bar action's page, typing, the Scaffold flow
+  (FAB, SnackBar, drawer, tabs, back), viewport resizes, and the consumer app's connecting and connect
+  pages (Layout) narrow and wide match frame for frame, except: the dialog border no longer insets
+  the body (content 1px further out, as on the other platforms), and a fixed-width Image wider
+  than its Column now stretches to it (the CSS min-width let it overflow).

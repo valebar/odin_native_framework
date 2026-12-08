@@ -3,7 +3,7 @@
 package nv
 
 // Android dialog backend: the card is a FrameLayout with a rounded GradientDrawable background
-// in the theme's colorBackground, some elevation and padding, added to the window's decor view
+// in the theme's colorBackground and some elevation (the body's Container pads it), added to the window's decor view
 // (a FrameLayout covering the ActionBar and the content) with CENTER gravity; a modal dialog first
 // adds a full-size translucent black View, whose nv.NvTapListener reports a tap for a
 // dismissible dialog. Both are clickable, so a touch on them stops there instead of falling
@@ -42,8 +42,7 @@ _dialog_show :: proc(h: ^Dialog_State) {
 	gradient_drawable_set_corner_radius(env, bg, f32(android_dp(dialog_radius(h, 12))))
 	view_set_background(env, card, bg)
 	view_set_elevation(env, card, f32(android_dp(8)))
-	pad := android_dp(16)
-	view_set_padding(env, card, pad, pad, pad, pad)
+	view_set_clip_to_outline(env, card, true) // the background's rounded outline: a small Dialog.padding leaves the body at the corners
 	view_set_clickable(env, card, true)
 	body_lp := frame_lp_new(env, LAYOUT_MATCH_PARENT, LAYOUT_WRAP_CONTENT)
 	view_group_add_view(env, card, jobject(h.body), body_lp)

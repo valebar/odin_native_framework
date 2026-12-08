@@ -2,10 +2,8 @@
 #+private
 package nv
 
-// Web scaffold backend. The overlay is a one-cell grid (.nv-overlay, nv.css): the base and the
-// children that size it share the cell, placed by justify-self / align-self and margins; the others
-// (the FAB, the SnackBar, the scrim, the drawer) are absolutely placed layers that size nothing.
-// Every child is positioned, so the paint order is the add order. The scrim and the FAB report a
+// Web scaffold backend. The overlay is a div whose children the core places, in add order (the
+// paint order). The scrim and the FAB report a
 // click; the tab bar is a row of buttons; the timer is setTimeout. Hidden is `display: none`, and
 // a disabled subtree is `inert` (no pointer, focus or keyboard).
 
@@ -26,63 +24,17 @@ _overlay_init :: proc(h: ^Overlay_Handle) {
 	root := web_create("div", "nv-overlay")
 	h.root = web_view(root)
 	js_append(root, web_id(h.base))
-	_overlay_place(h, h.base, {h = .Fill, v = .Fill, sizes = true}, false)
 }
 
+// The core places the child (node.odin); the DOM order is the paint order.
 @(private)
 _overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
-	c := web_id(child)
-	if add do js_append(web_id(h.root), c)
-	m := place.margin
-	js_class(c, "nv-abs", !place.sizes)
-	// Each mode clears the other's properties, for a child placed again (a relative child still
-	// moves by left / top).
-	stale := place.sizes ? []string{"left", "right", "top", "bottom", "transform"} : []string{"justify-self", "align-self", "margin"}
-	for p in stale do js_style(c, p, "")
-	if place.sizes {
-		self :: proc(a: Align) -> string {
-			switch a {
-			case .Start:  return "start"
-			case .Center: return "center"
-			case .End:    return "end"
-			case .Fill:   return "stretch"
-			}
-			return "stretch"
-		}
-		js_style(c, "justify-self", self(place.h))
-		js_style(c, "align-self", self(place.v))
-		js_style(c, "margin", web_insets(m))
-	} else {
-		// Offsets from the aligned edges; a centered axis is moved back by half its own size.
-		edges :: proc(a: Align, near, far: f64) -> (start, end, shift: string) {
-			switch a {
-			case .Start:  return web_px(near), "auto", "0"
-			case .Center: return "50%", "auto", "-50%"
-			case .End:    return "auto", web_px(far), "0"
-			case .Fill:   return web_px(near), web_px(far), "0"
-			}
-			return "0", "0", "0"
-		}
-		left, right, tx := edges(place.h, m.left, m.right)
-		top, bottom, ty := edges(place.v, m.top, m.bottom)
-		js_style(c, "left", left)
-		js_style(c, "right", right)
-		js_style(c, "top", top)
-		js_style(c, "bottom", bottom)
-		js_style(c, "transform", tx == "0" && ty == "0" ? "none" : fmt.tprintf("translate(%s, %s)", tx, ty))
-	}
-	// A size on a non-Fill axis; Fill clears a fixed natural size (nv-fw), so the child stretches.
-	size :: proc(a: Align, v: f64) -> string {
-		if a == .Fill do return "auto"
-		return v > 0 ? web_px(v) : ""
-	}
-	js_style(c, "width", size(place.h, place.width))
-	js_style(c, "height", size(place.v, place.height))
+	if add do js_append(web_id(h.root), web_id(child))
 }
 
 @(private)
 _overlay_scrim_init :: proc(h: ^Overlay_Handle) {
-	scrim := web_create("div", "nv-scrim nv-abs")
+	scrim := web_create("div", "nv-scrim")
 	js_listen(scrim, .Scrim, h, 0)
 	js_append(web_id(h.root), scrim)
 	h.scrim = web_view(scrim)

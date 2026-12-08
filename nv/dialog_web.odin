@@ -8,8 +8,9 @@ package nv
 // is kept off the bar, the pages and the other dialogs by `inert` while the top page has a visible
 // modal dialog.
 // The card and the scrim are released at the close, which takes them out of the document; the
-// body's elements go with the dialog's scope. The width (--nv-dw), radius and scrim colour are
-// inline; a light card (.nv-light) sets the light palette's variables for everything inside.
+// body's elements go with the dialog's scope. The body's frame (the core's) sizes the card; the
+// radius and scrim colour are inline; a light card (.nv-light) sets the light palette's variables
+// for everything inside.
 
 @(private)
 _dialog_show :: proc(h: ^Dialog_State) {
@@ -21,7 +22,6 @@ _dialog_show :: proc(h: ^Dialog_State) {
 		h.scrim = rawptr(uintptr(scrim))
 	}
 	card := js_create("div", h.dialog.light ? "nv-dialog nv-light" : "nv-dialog")
-	js_style(card, "--nv-dw", web_px(dialog_width(h)))
 	js_style(card, "border-radius", web_px(dialog_radius(h, 12)))
 	js_attr(card, "role", "dialog")
 	if h.dialog.modal do js_attr(card, "aria-modal", "true")

@@ -66,7 +66,9 @@ foreign nv_js {
 	js_tip_bubble_show :: proc(canvas: Web_Id, text: string, x, y, w, h: f64, fill, ink: u32) ---
 	js_tip_bubble_hide :: proc() ---
 	js_canvas_redraw  :: proc(id: Web_Id) ---
-	js_layout_create  :: proc(h: ^Layout_State) -> Web_Id ---
+	js_place          :: proc(id: Web_Id, x, y, w, h: f64) ---
+	js_measure        :: proc(id: Web_Id, out: ^[2]f64) --- // the natural (max-content) size
+	js_observe_size   :: proc(id: Web_Id) --- // nv_web_resize on every change of its content box
 	js_fill_rect      :: proc(x, y, w, h: f64, argb: u32) ---
 	js_stroke_rect    :: proc(x, y, w, h: f64, argb: u32, width: f64) ---
 	js_line           :: proc(x0, y0, x1, y1: f64, argb: u32, width: f64) ---
@@ -121,6 +123,7 @@ foreign nv_js {
 	actions: Web_Id, // holds the top page's action buttons
 	buttons: [dynamic]Web_Id, // those buttons
 	pages:   Web_Id, // one .nv-page per page on the stack
+	size:    [2]f64, // the pages' content box (nv_web_resize)
 }
 
 @(private)
@@ -273,11 +276,24 @@ nv_web_draw :: proc "c" (h: ^Canvas_State, width, height: f64) {
 	canvas_draw_notify(h, nil, width, height)
 }
 
-// A Layout's size changed (layoutObserver in nv.js).
+// The page host's size changed: every page has that size, the top one is laid out again.
 @(private, export)
-nv_web_layout :: proc "c" (h: ^Layout_State, width, height: f64) {
-	context = h.ctx
-	layout_notify(h, width, height)
+nv_web_resize :: proc "c" (width, height: f64) {
+	context = g_web.ctx
+	g_web.size = {width, height}
+	if len(g_nav) == 0 do return
+	for e in g_nav[:len(g_nav) - 1] do e.size = g_web.size // laid out when on top again
+	nav_layout_notify(g_nav[len(g_nav) - 1], width, height)
+}
+
+// A font loaded: text measures again.
+@(private, export)
+nv_web_fonts :: proc "c" () {
+	if len(g_nav) == 0 do return // before run: nothing measured yet
+	context = g_web.ctx
+	callback_enter()
+	defer callback_exit()
+	node_remeasure_all()
 }
 
 @(private, export)

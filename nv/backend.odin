@@ -76,6 +76,11 @@ package nv
 	// The scaffold's pieces (see Scaffold): any view's visibility (a hidden child of a Row / Column
 	// takes no space), the overlay, the FAB, the tab bar and a one-shot timer
 	view_set_hidden:     proc(v: View, hidden: bool),
+	// The core's layout (node.odin): a view at its node's rect in its parent node's view; a leaf's
+	// natural size. Until `core_layout` the backend lays out natively and the core places nothing.
+	core_layout:         bool,
+	view_place:          proc(v: View, r: Rect),
+	view_measure:        proc(v: View) -> [2]f64,
 	view_set_enabled:    proc(v: View, enabled: bool), // keyboard / focus off a subtree (under the drawer)
 	overlay_init:        proc(h: ^Overlay_Handle),
 	overlay_place:       proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool), // add: first put child above the earlier ones
@@ -141,6 +146,9 @@ package nv
 	dialog_close        = _dialog_close,
 	dialog_set_hidden   = _dialog_set_hidden,
 	view_set_hidden     = _view_set_hidden,
+	core_layout         = ODIN_OS == .JS, // the backends that place views themselves (3d)
+	view_place          = _view_place,
+	view_measure        = _view_measure,
 	view_set_enabled    = _view_set_enabled,
 	overlay_init        = _overlay_init,
 	overlay_place       = _overlay_place,

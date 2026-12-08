@@ -2,10 +2,9 @@
 #+private
 package nv
 
-// Web container backend: the root (.nv-container) is the margin box, its padding the margin; the
-// box inside (.nv-box) has the border, the background, the corners and the padding and clips the
-// child, which fills it. A fixed width / height is the margin box's natural size (--nv-w / --nv-h,
-// nv.css), which the cross axis of a Row / Column still stretches.
+// Web container backend: one div, the border box the core places, with the background, the corners,
+// the border (an inset shadow, so the core's child offsets count from its outer edge) and a clip to
+// the rounded box. The margin, padding and size are the core's (node.odin).
 
 import "core:fmt"
 
@@ -13,39 +12,18 @@ import "core:fmt"
 _container_init :: proc(h: ^Container_State) {
 	c := &h.container
 	root := web_create("div", "nv-container")
-	m := c.margin
-	if m != {} do js_style(root, "padding", web_insets(m))
+	if c.border_width > 0 do js_style(root, "box-shadow", fmt.tprintf("inset 0 0 0 %s %s", web_px(c.border_width), web_color(c.border_color)))
+	if c.radius > 0 do js_style(root, "border-radius", web_px(c.radius))
 	h.root = web_view(root)
-	_container_update(h, {.Size})
-
-	box := web_create("div", "nv-box nv-col")
-	if c.border_width > 0 do js_style(box, "border", fmt_border(c.border_width, c.border_color))
-	if c.radius > 0 do js_style(box, "border-radius", web_px(c.radius))
-	if c.padding != {} do js_style(box, "padding", web_insets(c.padding))
-	js_append(root, box)
-	h.box = rawptr(uintptr(box))
+	h.box = rawptr(uintptr(root))
 	_container_update(h, {.Color})
-	if c.child != nil do js_append(box, web_id(c.child))
+	if c.child != nil do js_append(root, web_id(c.child))
 }
 
 @(private)
 _container_update :: proc(h: ^Container_State, parts: Container_Parts) {
 	if .Color in parts {
 		c := h.container.color
-		js_style(Web_Id(uintptr(h.box)), "background-color", c.a > 0 ? web_color(c) : "transparent")
-	}
-	if .Size in parts {
-		c := &h.container
-		root, m := web_id(h.root), c.margin
-		js_class(root, "nv-fw", c.width > 0)
-		js_class(root, "nv-fh", c.height > 0)
-		if c.width > 0 do js_style(root, "--nv-w", web_px(c.width + m.left + m.right))
-		if c.height > 0 do js_style(root, "--nv-h", web_px(c.height + m.top + m.bottom))
+		js_style(web_id(h.root), "background-color", c.a > 0 ? web_color(c) : "transparent")
 	}
 }
-
-@(private)
-fmt_border :: proc(width: f64, color: Color) -> string {
-	return fmt.tprintf("%s solid %s", web_px(width), web_color(color))
-}
-

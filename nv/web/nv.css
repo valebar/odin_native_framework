@@ -1,7 +1,7 @@
-/* nv's web backend: the layout and the look of the elements nv/*_web.odin creates. CSS does the
-   layout, as the toolkits do on the other platforms: Row / Column are flexboxes, a Stack and the
-   Scaffold's overlays a one-cell grid (children that size it) plus absolutely placed layers (ones
-   that don't). The palette arrives as custom properties on :root (theme_web.odin). */
+/* nv's web backend: the look of the elements nv/*_web.odin creates. The core lays them out
+   (node.odin): every child of a layout view (Row / Column, Container, Stack and the Scaffold's
+   overlays, Layout, a page) is absolutely placed at the frame it gets inline. The palette arrives
+   as custom properties on :root (theme_web.odin). */
 
 :root {
 	--nv-bg: #fff;
@@ -33,6 +33,7 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 .nv-bar-start { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .nv-bar-leading { display: flex; align-items: center; }
 .nv-bar-leading:empty { display: none; }
+.nv-bar-leading > *, .nv-bar-trailing > * { flex: none; }
 .nv-bar-title {
 	min-width: 0; padding: 0 8px; font-size: 18px; font-weight: 600; text-align: center;
 	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -51,39 +52,20 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 
 /* Pages: the top one shows, the ones below keep their state (scroll positions) unrendered. */
 .nv-pages { flex: 1 1 0; min-height: 0; position: relative; }
-.nv-page { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; }
-.nv-page > * { flex: 1 1 0; min-height: 0; min-width: 0; }
+.nv-page { position: absolute; inset: 0; overflow: hidden; }
 .nv-below { content-visibility: hidden; pointer-events: none; }
 
-/* Row / Column: the cross axis stretches; a flex child shares the main axis by weight. */
-.nv-row, .nv-col { display: flex; align-items: stretch; }
-.nv-row { flex-direction: row; }
-.nv-col { flex-direction: column; }
-.nv-grow { min-width: 0; min-height: 0; }
-
-/* Fixed natural sizes (Container, Image): --nv-w / --nv-h, which the cross axis of a Row / Column
-   (and a Fill axis of a Stack) still stretches beyond. */
-.nv-fw { width: var(--nv-w); }
-.nv-fh { height: var(--nv-h); }
-.nv-col > .nv-fw, .nv-page > .nv-fw, .nv-box > .nv-fw, .nv-dialog > .nv-fw { width: auto; min-width: var(--nv-w); }
-.nv-row > .nv-fh { height: auto; min-height: var(--nv-h); }
-
-/* Container: the root is the margin box (its padding is the margin), the box inside has the
-   border, background, corners and padding, and clips the child to them. */
-.nv-container { display: flex; flex-direction: column; }
-.nv-box { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.nv-box > * { flex: 1 1 auto; min-width: 0; min-height: 0; }
-
-/* Layout: the child fills it; it takes the size it is given, whatever the child's. */
-.nv-layout { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.nv-layout > * { flex: 1 1 0; min-width: 0; min-height: 0; }
+/* The layout views: positioned, so their children's frames count from them. A Container clips its
+   child to its rounded box. */
+.nv-row, .nv-col, .nv-container, .nv-overlay, .nv-layout { position: relative; }
+.nv-container, .nv-layout { overflow: hidden; }
 
 /* Label, Button, Input */
 .nv-label { display: flex; align-items: center; min-width: 0; }
 .nv-label > span { flex: 0 1 auto; min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .nv-heading { font-size: 20px; font-weight: 700; }
 .nv-button {
-	font: inherit; color: var(--nv-text); background: var(--nv-surface); white-space: nowrap;
+	margin: 0; font: inherit; color: var(--nv-text); background: var(--nv-surface); white-space: nowrap;
 	border: 1px solid var(--nv-sep); border-radius: 8px; padding: 6px 14px; cursor: pointer;
 }
 .nv-button:hover { background: color-mix(in srgb, var(--nv-text) 6%, var(--nv-surface)); }
@@ -92,7 +74,7 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 .nv-button.nv-accent:hover { background: color-mix(in srgb, #fff 12%, var(--nv-accent)); }
 .nv-button.nv-accent:active { background: color-mix(in srgb, #000 15%, var(--nv-accent)); }
 .nv-input {
-	font: inherit; color: var(--nv-text); background: var(--nv-bg); min-width: 0;
+	margin: 0; font: inherit; color: var(--nv-text); background: var(--nv-bg); min-width: 0;
 	border: 1px solid var(--nv-sep); border-radius: 8px; padding: 6px 10px; caret-color: var(--nv-accent);
 }
 .nv-input::placeholder { color: var(--nv-text2); }
@@ -122,16 +104,7 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 .nv-canvas:focus { outline: none; } /* on_key's focus, as Flutter shows none */
 .nv-image > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
-/* Overlay (Stack, Scaffold): one grid cell for the base and the children that size it, in paint
-   order (every child is positioned, so the DOM order is the paint order); nv-abs children are
-   layered over it without sizing it. */
-.nv-overlay {
-	display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
-	position: relative; min-width: 0; min-height: 0;
-}
-.nv-overlay > * { grid-area: 1 / 1; position: relative; min-width: 0; min-height: 0; }
-.nv-overlay > .nv-abs { position: absolute; }
-.nv-scrim { inset: 0; background: rgba(0, 0, 0, 0.4); }
+.nv-scrim { background: rgba(0, 0, 0, 0.4); }
 
 /* Scaffold: the FAB and the tab bar. */
 .nv-fab {
@@ -160,18 +133,20 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 	display: flex; align-items: center; white-space: pre-wrap;
 }
 
-/* Dialog: a card over the page, a scrim under it when modal. The width (--nv-dw), the radius and
-   the scrim's colour are inline (dialog_web.odin). */
+/* Dialog: a card over the page, a scrim under it when modal. The body's frame (the core's) sizes
+   the card; the radius and the scrim's colour are inline (dialog_web.odin). */
 .nv-dscrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.4); }
 .nv-dialog {
 	position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-	width: min(var(--nv-dw, 320px), calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto;
-	display: flex; flex-direction: column; padding: 16px; border-radius: 12px;
-	background: var(--nv-bg); border: 1px solid var(--nv-sep); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+	max-height: calc(100% - 32px); overflow: auto; border-radius: 12px;
+	background: var(--nv-bg); outline: 1px solid var(--nv-sep); outline-offset: -1px; /* over the body: the card is its size */
+	box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
 }
-.nv-dialog > * { flex: none; }
 /* A light card: the light palette (PALETTE_LIGHT) for everything inside, whatever the theme. */
 .nv-dialog.nv-light {
 	--nv-bg: #fff; --nv-surface: #f5f5fa; --nv-text: #1a1a1f; --nv-text2: #737380; --nv-sep: #ccccd4;
 	color-scheme: light; color: #000; background: #fff;
 }
+
+/* Last, over the views' own position: a layout view's children sit at the frames the core gives. */
+:is(.nv-row, .nv-col, .nv-container, .nv-overlay, .nv-layout, .nv-page) > * { position: absolute; }

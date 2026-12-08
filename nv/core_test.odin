@@ -426,3 +426,20 @@ test_lifecycle_handler_gets_states :: proc(t: ^testing.T) {
 	testing.expect_value(t, n, 3)
 	testing.expect(t, got[0] == .Inactive && got[1] == .Paused && got[2] == .Resumed)
 }
+
+// A negative margin or padding counts as 0, side by side (Flutter asserts it); Dialog.padding too.
+@(test)
+test_container_negative_insets :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root := Mock_Page{name = "Root"}
+	mock_launch(&root)
+	callback_enter()
+	h := container_create({margin = {-16, 4, -1, 0}, padding = {3, -2, 0, -8}})
+	d := dialog_show({title = "D", padding = Insets{-4, 16, 0, 16}})
+	callback_exit()
+	testing.expect_value(t, state(h).container.margin, Insets{0, 4, 0, 0})
+	testing.expect_value(t, state(h).container.padding, Insets{3, 0, 0, 0})
+	testing.expect_value(t, mock_view_of(state(d).body).box.container.padding, Insets{0, 16, 0, 16})
+	dialog_close(d)
+}

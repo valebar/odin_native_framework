@@ -510,6 +510,12 @@ view_set_elevation :: proc "contextless" (env: JNI_Env, self: jobject, elevation
 	jni_call_void(env, self, &jm_view_set_elevation, jv_float(elevation))
 }
 
+// android.view.View.setClipToOutline(boolean)
+jm_view_set_clip_to_outline := Jni_Method{cls = &jc_view, name = "setClipToOutline", sig = "(Z)V"}
+view_set_clip_to_outline :: proc "contextless" (env: JNI_Env, self: jobject, clip: bool) {
+	jni_call_void(env, self, &jm_view_set_clip_to_outline, jv_bool(clip))
+}
+
 // android.view.View.setVisibility(int)
 jm_view_set_visibility := Jni_Method{cls = &jc_view, name = "setVisibility", sig = "(I)V"}
 view_set_visibility :: proc "contextless" (env: JNI_Env, self: jobject, visibility: int) {

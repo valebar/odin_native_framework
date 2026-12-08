@@ -38,6 +38,7 @@ _run :: proc() {
 	js_append(g_web.app, bar)
 	js_append(g_web.app, pages)
 	g_web.bar, g_web.back, g_web.menu, g_web.title, g_web.actions, g_web.pages = bar, back, menu, title, actions, pages
+	js_observe_size(pages) // the pages are laid out once it reports their size, before the first paint
 
 	callback_enter()
 	defer callback_exit()

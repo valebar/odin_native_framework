@@ -260,14 +260,14 @@ layout_pin_insets :: proc "c" (child, parent: ^NS.Object, top, leading, bottom, 
 }
 
 // Places the dialog card in `host` (both Auto Layout): centered, `width` wide unless the host is
-// narrower than that plus the margins, with `body` inset by `pad` on every side. The card's height
-// follows the body.
-layout_dialog_card :: proc "c" (card, body, host: ^NS.Object, width, pad: NS.Float) {
+// narrower than that plus `margin` per side, with `body` filling it. The card's height follows the
+// body.
+layout_dialog_card :: proc "c" (card, body, host: ^NS.Object, width, margin: NS.Float) {
 	layout_anchor_equal(anchor_center_x(card), anchor_center_x(host))
 	layout_anchor_equal(anchor_center_y(card), anchor_center_y(host))
 	layout_anchor_constant(anchor_width(card), width, 999)
-	layout_anchor_at_most(anchor_width(card), anchor_width(host), -2 * pad)
-	layout_pin_insets(body, card, pad, pad, pad, pad)
+	layout_anchor_at_most(anchor_width(card), anchor_width(host), -2 * margin)
+	layout_pin_insets(body, card, 0, 0, 0, 0) // the body's Container pads it (dialog_present)
 }
 
 // Ties the main-axis size of every flex child to the first flex child, in the ratio of their

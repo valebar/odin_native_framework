@@ -110,6 +110,9 @@ mock_backend := Backend{
 	dialog_close        = mock_dialog_close,
 	dialog_set_hidden   = mock_dialog_set_hidden,
 	view_set_hidden     = mock_view_set_hidden,
+	core_layout         = true,
+	view_place          = mock_view_place,
+	view_measure        = mock_view_measure,
 	view_set_enabled    = mock_view_set_enabled,
 	overlay_init        = mock_overlay_init,
 	overlay_place       = mock_overlay_place,
@@ -141,6 +144,7 @@ mock_begin :: proc(t: ^testing.T) {
 	g_scope_override, g_scopes_retired = nil, {}
 	g_progress, g_scaffolds = nil, nil
 	g_slots, g_slot_free = {}, 0
+	g_nodes, g_layout_dirty = {}, false
 	g_file_request = nil
 	g_theme, g_dark, g_theme_live = {}, false, false
 	g_keyboard_inset = 0
@@ -202,6 +206,9 @@ mock_end :: proc(t: ^testing.T, loc := #caller_location) {
 		mock_publish_finish(i, .Failed)
 	}
 	mock_fire_timers() // the cancelled ones only free themselves
+	testing.expectf(t, len(g_nodes) == 0, "%d layout nodes outlived their scopes", len(g_nodes), loc = loc)
+	delete(g_nodes)
+	g_nodes = {}
 	delete(g_nav)
 	delete(g_nav_pending)
 	delete(g_dialogs)
@@ -258,6 +265,7 @@ Mock_View :: struct {
 	kind:   string,
 	text:   string, // what the widget shows (mock arena)
 	hidden: bool,
+	box:    ^Container_State, // a container's
 }
 
 mock_view :: proc(kind: string, text := "") -> View {
@@ -423,6 +431,7 @@ mock_flex_create :: proc(f: Flex) -> View {
 
 mock_container_init :: proc(h: ^Container_State) {
 	h.root = mock_view("container")
+	mock_view_of(h.root).box = h
 	mock_log("container_init")
 }
 
@@ -629,6 +638,32 @@ mock_view_set_hidden :: proc(v: View, hidden: bool) {
 	mock_require(v != nil, "_view_set_hidden gets a view")
 	mock_view_of(v).hidden = hidden
 	mock_log("%s %s", hidden ? "hide" : "show", mock_view_name(v))
+}
+
+// Logged as "place <view> x y w h".
+mock_view_place :: proc(v: View, r: Rect) {
+	mock_require(v != nil && r.w >= 0 && r.h >= 0, "_view_place gets a view and a size")
+	mock_log("place %s %v %v %v %v", mock_view_name(v), r.x, r.y, r.w, r.h)
+}
+
+// 8 per character by 20 for a label, a button 16 wider and 32 high, a field 120 by 28; the
+// FAB and the tab bar as Material's.
+mock_view_measure :: proc(v: View) -> [2]f64 {
+	m := mock_view_of(v)
+	n := f64(strings.rune_count(m.text))
+	switch m.kind {
+	case "label":  return {8 * n, 20}
+	case "button": return {8 * n + 16, 32}
+	case "input":  return {120, 28}
+	case "fab":    return {56, 56}
+	case "tabbar": return {0, 56}
+	}
+	return {}
+}
+
+// The backend's size for the top page's root.
+mock_page_size :: proc(w, h: f64) {
+	nav_layout_notify(g_nav[len(g_nav) - 1], w, h)
 }
 
 mock_view_set_enabled :: proc(v: View, enabled: bool) {

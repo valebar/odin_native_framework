@@ -33,6 +33,9 @@ _dialog_show :: proc(h: ^Dialog_State) {
 	card := gx_box_new(.Vertical, 0)
 	gx_add_css_class(card, "nv-dialog")
 	if h.dialog.light do gx_add_css_class(card, "nv-light")
+	when NV_GTK != 3 {
+		gtk_widget_set_overflow(card, .Hidden) // a small Dialog.padding leaves the body at the corners
+	}
 	dialog_load_css(h, card, (^GtkWidget)(h.scrim))
 	// Fill: on_dialog_position places and sizes it. With any other alignment GTK would shrink the
 	// card to its natural size inside that allocation (a canvas body's natural width is ~0).

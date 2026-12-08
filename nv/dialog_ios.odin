@@ -49,6 +49,7 @@ _dialog_show :: proc(h: ^Dialog_State) {
 		ui_view_set_background_color(card, ui_color_tertiary_system_background())
 	}
 	ui_view_set_corner_radius(card, NS.Float(dialog_radius(h, 14)))
+	ui_view_set_masks_to_bounds(card, true) // a small Dialog.padding leaves the body at the corners
 	ui_view_set_translates_autoresizing_mask(card, false)
 	ui_view_add_subview(host, card) // after the scrim: above it
 	card->release()

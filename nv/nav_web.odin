@@ -20,6 +20,7 @@ _nav_push :: proc(e: ^Page_State) {
 	page := js_create("div", "nv-page")
 	js_append(page, web_id(e.root))
 	js_append(g_web.pages, page)
+	e.size = g_web.size
 	e.native = rawptr(uintptr(page))
 	if len(g_nav) > 1 do js_class(web_page(g_nav[len(g_nav) - 2]), "nv-below", true)
 	nav_update_chrome(e)

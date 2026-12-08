@@ -49,7 +49,7 @@ test_pop_from_dialog_button :: proc(t: ^testing.T) {
 	button_notify(state(d.handle).buttons[1].handle)
 	expect_log(t, "nav_pop B -> Root", "dialog_close D", "on_close D", "nav_release B", "on_pop B",
 		// only after the click returned: the dialog's body (LIFO), then the page
-		"release flex", "release flex", "release button Leave", "release button Stay", "release label D",
+		"release container", "release flex", "release flex", "release button Leave", "release button Stay", "release label D",
 		"release label B")
 	testing.expect(t, mock.modal_after_close == nil && mock.views == 1)
 }
@@ -67,7 +67,7 @@ test_push_from_click_flushes :: proc(t: ^testing.T) {
 	mock_launch(&root)
 	callback_enter()
 	push(mock_page(&b))
-	expect_log(t, "build B", "label_init B", "nav_push B", "label_init D", "flex_create Vertical 1", "dialog_show D",
+	expect_log(t, "build B", "label_init B", "nav_push B", "label_init D", "flex_create Vertical 1", "container_init", "dialog_show D",
 		"build C", "label_init C", "dialog_set_hidden D true", "nav_push C")
 	callback_exit()
 	testing.expect(t, len(g_nav) == 3 && g_nav[2] == state(b.pushed) && state(d.handle).page == state(b.handle))
@@ -146,15 +146,15 @@ test_pop_closes_dialogs_first :: proc(t: ^testing.T) {
 	push(mock_page(&b))
 	mock_show(&d)
 	callback_exit()
-	expect_log(t, "label_init R", "flex_create Vertical 1", "dialog_show R", "build B", "label_init B",
-		"dialog_set_hidden R true", "nav_push B", "label_init D", "flex_create Vertical 1", "dialog_show D")
+	expect_log(t, "label_init R", "flex_create Vertical 1", "container_init", "dialog_show R", "build B", "label_init B",
+		"dialog_set_hidden R true", "nav_push B", "label_init D", "flex_create Vertical 1", "container_init", "dialog_show D")
 	testing.expect(t, dialog_top_modal() == nil, "the root's modal dialog hides under B")
 
 	callback_enter()
 	pop()
 	expect_log(t, "nav_pop B -> Root", "dialog_close D", "on_close D", "nav_release B", "on_pop B", "dialog_set_hidden R false")
 	callback_exit()
-	expect_log(t, "release flex", "release label D", "release label B")
+	expect_log(t, "release container", "release flex", "release label D", "release label B")
 	testing.expect(t, dialog_top_modal() == state(r.handle))
 }
 
@@ -195,7 +195,7 @@ test_dialog_in_build_waits_for_page :: proc(t: ^testing.T) {
 	root := Mock_Page{name = "Root", dialog = &d}
 	run(mock_page(&root))
 	expect_log(t, "theme_apply_mode System", "build Root", "label_init Root", "nav_push Root",
-		"label_init D", "flex_create Vertical 1", "dialog_show D")
+		"label_init D", "flex_create Vertical 1", "container_init", "dialog_show D")
 	testing.expect(t, state(d.handle).page == state(root.handle))
 }
 
@@ -213,10 +213,10 @@ test_dialog_content_belongs_to_page :: proc(t: ^testing.T) {
 	d := Mock_Dialog{name = "D", content = view(content), buttons = {{title = "OK", on_click = mock_close_clicked}}}
 	mock_show(&d)
 	callback_exit()
-	expect_log(t, "label_init D", "button_init OK", "flex_create Horizontal 1", "flex_create Vertical 3", "dialog_show D")
+	expect_log(t, "label_init D", "button_init OK", "flex_create Horizontal 1", "flex_create Vertical 3", "container_init", "dialog_show D")
 
 	button_notify(state(d.handle).buttons[0].handle)
-	expect_log(t, "dialog_close D", "on_close D", "release flex", "release flex", "release button OK", "release label D")
+	expect_log(t, "dialog_close D", "on_close D", "release container", "release flex", "release flex", "release button OK", "release label D")
 	testing.expect_value(t, state(content).label.text, "body")
 
 	callback_enter()
@@ -239,7 +239,7 @@ test_dialog_closes_once :: proc(t: ^testing.T) {
 	mock_show(&e)
 	dialog_close(e.handle)
 	callback_exit()
-	expect_log(t, "label_init E", "flex_create Vertical 1", "dialog_show E", "dialog_close E", "on_close E", "release flex", "release label E")
+	expect_log(t, "label_init E", "flex_create Vertical 1", "container_init", "dialog_show E", "dialog_close E", "on_close E", "release container", "release flex", "release label E")
 	testing.expect_value(t, len(g_dialogs), 0)
 }
 
@@ -268,7 +268,7 @@ test_modal_blocks_back_and_actions :: proc(t: ^testing.T) {
 	testing.expect(t, mock.modal_after_close == nil)
 	action_notify(state(b.handle).actions[0])
 	nav_back_notify()
-	expect_log(t, "dialog_close M", "on_close M", "release flex", "release label M",
+	expect_log(t, "dialog_close M", "on_close M", "release container", "release flex", "release label M",
 		"action", "nav_pop B -> Root", "nav_release B", "on_pop B", "release label B")
 }
 
@@ -698,10 +698,10 @@ test_dialog_build_belongs_to_dialog :: proc(t: ^testing.T) {
 	root := Mock_Page{name = "Root", dialog = &d}
 	run(mock_page(&root))
 	expect_log(t, "theme_apply_mode System", "build Root", "label_init Root", "nav_push Root",
-		"label_init built", "label_init D", "button_init OK", "flex_create Horizontal 1", "flex_create Vertical 3", "dialog_show D")
-	testing.expect_value(t, mock.views, 6)
+		"label_init built", "label_init D", "button_init OK", "flex_create Horizontal 1", "flex_create Vertical 3", "container_init", "dialog_show D")
+	testing.expect_value(t, mock.views, 7) // the body's Container too
 	button_notify(state(d.handle).buttons[0].handle)
-	expect_log(t, "dialog_close D", "on_close D", "release flex", "release flex", "release button OK", "release label D", "release label built")
+	expect_log(t, "dialog_close D", "on_close D", "release container", "release flex", "release flex", "release button OK", "release label D", "release label built")
 	testing.expect_value(t, mock.views, 1)
 
 	e := Mock_Dialog{name = "E", build = true, light = true}
@@ -710,8 +710,8 @@ test_dialog_build_belongs_to_dialog :: proc(t: ^testing.T) {
 	testing.expect(t, state(e.handle).title.label.style.color == DIALOG_LIGHT_TEXT && state(e.built).label.text == "built")
 	dialog_close(e.handle)
 	callback_exit()
-	expect_log(t, "label_init built", "label_init E", "flex_create Vertical 2", "dialog_show E", "dialog_close E", "on_close E",
-		"release flex", "release label E", "release label built")
+	expect_log(t, "label_init built", "label_init E", "flex_create Vertical 2", "container_init", "dialog_show E", "dialog_close E", "on_close E",
+		"release container", "release flex", "release label E", "release label built")
 	testing.expect_value(t, mock.views, 1)
 }
 
@@ -750,7 +750,7 @@ test_dismissible_dialog :: proc(t: ^testing.T) {
 	callback_exit()
 	mock_log_clear()
 	dialog_scrim_notify(scrim)
-	expect_log(t, "dialog_close D", "on_close D", "release flex", "release label D")
+	expect_log(t, "dialog_close D", "on_close D", "release container", "release flex", "release label D")
 	testing.expect(t, len(g_dialogs) == 2 && dialog_top_modal() == state(e.handle) && g_callback_depth == 0)
 	dialog_scrim_notify(scrim) // closed
 	expect_log(t)
@@ -859,4 +859,22 @@ test_window_set_immersive :: proc(t: ^testing.T) {
 	window_set_immersive(false)
 	expect_log(t, "immersive_changed false")
 	testing.expect(t, !g_immersive)
+}
+
+// The body sits in a Container padded by Dialog.padding, 16 per side when nil.
+@(test)
+test_dialog_padding :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root := Mock_Page{name = "Root"}
+	mock_launch(&root)
+	callback_enter()
+	a := dialog_show({title = "A"})
+	b := dialog_show({title = "B", padding = Insets{0, 16, 0, 8}})
+	callback_exit()
+	pad := proc(h: Dialog_Handle) -> Insets { return mock_view_of(state(h).body).box.container.padding }
+	testing.expect_value(t, pad(a), insets_all(16))
+	testing.expect_value(t, pad(b), Insets{0, 16, 0, 8})
+	dialog_close(a)
+	dialog_close(b)
 }
