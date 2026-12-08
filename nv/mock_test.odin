@@ -49,6 +49,8 @@ mock: struct {
 	parked:            [dynamic]^Scope, // .Later: until mock_retire_parked
 	fetches:           [dynamic]^Fetch, // in fetch_start order, nil once finished
 	files:             [dynamic]^File_Request, // in file_open / file_save order, nil once finished
+	publishes:         [dynamic]^Publish_Request, // in file_publish order, nil once finished
+	publish_copy:      bool,            // file_publish copies like the desktops (file_publish_copy) instead
 	nav_pop_ok:        bool,            // false: the platform refuses (UIKit mid-transition)
 	decode_ok:         bool,
 	font_ok:           bool,
@@ -103,6 +105,7 @@ mock_backend := Backend{
 	quit                = mock_quit,
 	immersive_changed   = mock_immersive_changed,
 	file_request        = mock_file_request,
+	file_publish        = mock_file_publish,
 	dialog_show         = mock_dialog_show,
 	dialog_close        = mock_dialog_close,
 	dialog_set_hidden   = mock_dialog_set_hidden,
@@ -154,6 +157,7 @@ mock_begin :: proc(t: ^testing.T) {
 	mock.parked = make([dynamic]^Scope, mock_allocator())
 	mock.fetches = make([dynamic]^Fetch, mock_allocator())
 	mock.files = make([dynamic]^File_Request, mock_allocator())
+	mock.publishes = make([dynamic]^Publish_Request, mock_allocator())
 	mock.timers = make([dynamic]^Timer, mock_allocator())
 	mock.overlaid = make([dynamic][2]View, mock_allocator())
 }
@@ -192,6 +196,7 @@ mock_end :: proc(t: ^testing.T, loc := #caller_location) {
 	mock_retire_parked()
 	for f, i in mock.fetches do if f != nil do mock_fetch_finish(i, nil)
 	for f, i in mock.files do if f != nil do mock_file_finish(i, .Cancelled)
+	for p, i in mock.publishes do if p != nil do mock_publish_finish(i, .Failed)
 	mock_fire_timers() // the cancelled ones only free themselves
 	delete(g_nav)
 	delete(g_nav_pending)
@@ -322,6 +327,15 @@ mock_file_finish :: proc(i: int, status: File_Status, name := "", data: []u8 = n
 	file_notify(r, status)
 }
 
+// Answers file_publish number `i` as a backend does: on the main thread, in a callback bracket.
+mock_publish_finish :: proc(i: int, status: File_Status, name := "") {
+	r := mock.publishes[i]
+	mock.publishes[i] = nil
+	callback_enter()
+	defer callback_exit()
+	publish_notify(r, status, name)
+}
+
 // ---- the backend ----
 
 // GTK's on_activate: the platform is up, so the theme starts and the root page is built.
@@ -377,6 +391,15 @@ mock_file_request :: proc(r: ^File_Request) {
 	case r.save:   mock_log("file_save %s %d", r.name, len(r.data))
 	case:          mock_log("file_open %s", strings.join(r.extensions, ",", context.temp_allocator))
 	}
+}
+
+mock_file_publish :: proc(r: ^Publish_Request) {
+	mock_log("file_publish %s from %s", r.target, r.from_path)
+	if mock.publish_copy {
+		file_publish_copy(r)
+		return
+	}
+	append(&mock.publishes, r)
 }
 
 mock_list_init :: proc(h: ^List_State) {

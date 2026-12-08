@@ -2336,7 +2336,7 @@ file_choose_location :: proc(l: File_Location) {
 file_publish :: proc(p: File_Publish) {
 	r := new(Publish_Request, nv_heap())
 	r^ = {target = strings.clone(p.target, nv_heap()), from_path = strings.clone(p.from_path, nv_heap()), on_done = p.on_done, user = p.user, ctx = context}
-	_file_publish(r)
+	g_backend.file_publish(r)
 }
 
 @(private) Publish_Request :: struct {

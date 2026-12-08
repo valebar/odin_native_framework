@@ -144,6 +144,7 @@ test_file_choose_location_keeps_full_path :: proc(t: ^testing.T) {
 test_file_publish_copies_to_path :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)
+	mock.publish_copy = true
 	run({title = "Root", build = proc(user: rawptr, _: Page_Handle) -> View { return view(label_create({text = "root"})) }})
 	tmp, _ := os.temp_directory(mock_allocator())
 	dir := fmt.aprintf("%s/nv_publish_test", tmp, allocator = mock_allocator()) // timers clear the temp allocator
@@ -161,6 +162,37 @@ test_file_publish_copies_to_path :: proc(t: ^testing.T) {
 	data, err := os.read_entire_file(dst, context.temp_allocator)
 	testing.expect_value(t, err, nil)
 	testing.expect_value(t, string(data), "payload")
+}
+
+// A publish goes through the backend and is answered once, later, inside a callback bracket; it is
+// not tied to the page that asked, so a pop leaves it alone. A failure names nothing.
+@(test)
+test_file_publish_reaches_backend :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	f: Mock_Files
+	defer delete(f.log)
+	run(mock_files_page(&f))
+	push(mock_files_page(&f))
+	mock_log_clear()
+	done :: proc(user: rawptr, status: File_Status, name: string) {
+		append(&(^Mock_Files)(user).log, fmt.aprintf("published %v %q depth %d", status, name, g_callback_depth, allocator = mock_allocator()))
+	}
+	file_publish({target = "content://docs/run.dxd", from_path = "/tmp/run.dxd", user = &f, on_done = done})
+	file_publish({target = "/tmp/out/run2.dxd", from_path = "/tmp/run2.dxd", user = &f, on_done = done})
+	file_publish({target = "/tmp/out/left.dxd", from_path = "/tmp/left.dxd"}) // never answered: mock_end ends it
+	expect_log(t, "file_publish content://docs/run.dxd from /tmp/run.dxd", "file_publish /tmp/out/run2.dxd from /tmp/run2.dxd",
+		"file_publish /tmp/out/left.dxd from /tmp/left.dxd")
+	testing.expect_value(t, len(f.log), 0)
+	pop()
+	mock_publish_finish(0, .Ok, "run.dxd")
+	mock_publish_finish(1, .Failed, "run2.dxd")
+	testing.expect_value(t, len(f.log), 3)
+	if len(f.log) == 3 {
+		testing.expect_value(t, f.log[0], "on_pop")
+		testing.expect_value(t, f.log[1], `published Ok "run.dxd" depth 1`)
+		testing.expect_value(t, f.log[2], `published Failed "" depth 1`)
+	}
 }
 
 // A path-only open hands back the whole path and reads nothing, where the desktop has it.

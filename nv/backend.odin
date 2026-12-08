@@ -66,6 +66,7 @@ package nv
 	quit:                proc(),
 	immersive_changed:   proc(), // g_immersive changed (any time, before run too: the backend applies it once it can)
 	file_request:        proc(r: ^File_Request), // see File_Request: a folder, else a save, else an open
+	file_publish:        proc(r: ^Publish_Request), // copy r.from_path to r.target; publish_notify once, after the call
 
 	// Dialogs (see Dialog)
 	dialog_show:         proc(h: ^Dialog_State),
@@ -135,6 +136,7 @@ package nv
 	quit                = _quit,
 	immersive_changed   = _immersive_changed,
 	file_request        = _file_request,
+	file_publish        = _file_publish,
 	dialog_show         = _dialog_show,
 	dialog_close        = _dialog_close,
 	dialog_set_hidden   = _dialog_set_hidden,

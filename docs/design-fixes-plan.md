@@ -118,9 +118,10 @@ it is native or drawn (Windows' owner-drawn bar, FAB and tabs today are ad hoc).
   filter label, detail title / actions / card colour, pop, canvas swatch, the tooltip (the touch
   bubble on iOS / Android / the web, hover elsewhere), Scaffold FAB / SnackBar / drawer; on macOS
   of 2a–2c.
-- Not yet: `file_publish` calls `_file_publish` directly, outside the contract (the mock can't see
-  it); bar leading / trailing / hidden, the menu part, `button_set_title` and `container_set_size`
-  are covered by the mock tests only (the example doesn't use them).
+- Afterwards (branch `file-publish-contract`): `file_publish` goes through the contract too
+  (`g_backend.file_publish`), so the mock sees it (`test_file_publish_reaches_backend`).
+- Not yet: bar leading / trailing / hidden, the menu part, `button_set_title` and
+  `container_set_size` are covered by the mock tests only (the example doesn't use them).
 
 ## 3. Layout in the core (later branch)
 
