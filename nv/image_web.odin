@@ -48,14 +48,12 @@ _image_set_bitmap :: proc(h: ^Image_State) {
 
 @(private)
 _bitmap_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
+	if b.native != nil {
+		js_bitmap_set_rgba(i32(uintptr(b.native)), raw_data(pixels))
+		return true
+	}
 	id := js_bitmap_rgba(i32(b.width), i32(b.height), raw_data(pixels))
 	if id == 0 do return false
 	b.native = rawptr(uintptr(id))
-	return true
-}
-
-@(private)
-_bitmap_set_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
-	js_bitmap_set_rgba(i32(uintptr(b.native)), raw_data(pixels))
 	return true
 }

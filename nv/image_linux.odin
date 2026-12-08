@@ -135,6 +135,10 @@ fetch_idle :: proc "c" (data: gpointer) -> gboolean {
 // Pixels go into the same kind of cairo surface a decode makes, so drawing needs nothing new.
 @(private)
 _bitmap_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
+	if b.native != nil {
+		surface_fill_rgba((^cairo_surface_t)(b.native), b.width, b.height, pixels)
+		return true
+	}
 	surface := cairo_image_surface_create(CAIRO_FORMAT_ARGB32, i32(b.width), i32(b.height))
 	if cairo_image_surface_get_data(surface) == nil { // an error surface (too large, out of memory)
 		cairo_surface_destroy(surface)
@@ -142,12 +146,6 @@ _bitmap_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
 	}
 	b.native = surface
 	surface_fill_rgba(surface, b.width, b.height, pixels)
-	return true
-}
-
-@(private)
-_bitmap_set_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
-	surface_fill_rgba((^cairo_surface_t)(b.native), b.width, b.height, pixels)
 	return true
 }
 

@@ -114,6 +114,7 @@ _bitmap_free :: proc(b: ^Bitmap) {
 
 @(private)
 _bitmap_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
+	if b.native != nil do return bitmap_write_rgba(b.native, b.width, b.height, pixels)
 	img: GpImage
 	if GdipCreateBitmapFromScan0(i32(b.width), i32(b.height), 0, GP_PIXEL_FORMAT_32BPP_ARGB, nil, &img) != 0 do return false
 	if !bitmap_write_rgba(img, b.width, b.height, pixels) {
@@ -123,11 +124,6 @@ _bitmap_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
 	b.native = img
 	bitmap_register(b)
 	return true
-}
-
-@(private)
-_bitmap_set_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
-	return bitmap_write_rgba(b.native, b.width, b.height, pixels)
 }
 
 // RGBA rows into the bitmap's BGRA rows (GDI+ keeps 32bppARGB unpremultiplied, so only R and B swap).

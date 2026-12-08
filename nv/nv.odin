@@ -1867,7 +1867,7 @@ bitmap_from_rgba :: proc(width, height: int, pixels: []u8) -> ^Bitmap {
 // pixels on their next draw (canvas_redraw); an Image widget needs image_set_bitmap again.
 bitmap_set_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
 	if b == nil || !b.rgba || len(pixels) != b.width * b.height * 4 do return false
-	if !g_backend.bitmap_set_rgba(b, pixels) do return false
+	if !g_backend.bitmap_rgba(b, pixels) do return false
 	bitmap_stamp(b)
 	return true
 }

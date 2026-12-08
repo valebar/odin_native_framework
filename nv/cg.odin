@@ -197,20 +197,13 @@ _bitmap_free :: proc(b: ^Bitmap) {
 }
 
 // Pixels: a CGImage over a copy of them (DeviceRGB, like the canvas's SetRGB colours; straight
-// alpha), which holds the provider and the data. CGImage is immutable, so a new set makes another.
+// alpha), which holds the provider and the data. CGImage is immutable, so a set makes another and
+// releases the old: canvases draw b.native as it is, and an iOS UIImage keeps its own.
 @(private)
 _bitmap_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
 	image := cg_image_rgba(b.width, b.height, pixels)
-	b.native = rawptr(image)
-	return image != nil
-}
-
-// The old CGImage is released: canvases draw b.native as it is, and an iOS UIImage keeps its own.
-@(private)
-_bitmap_set_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
-	image := cg_image_rgba(b.width, b.height, pixels)
 	if image == nil do return false
-	CGImageRelease(CGImageRef(b.native))
+	if b.native != nil do CGImageRelease(CGImageRef(b.native))
 	b.native = rawptr(image)
 	return true
 }

@@ -56,8 +56,7 @@ package nv
 	// Bitmaps, fonts, assets and downloads
 	bitmap_decode:       proc(b: ^Bitmap, data: []u8) -> bool,
 	bitmap_free:         proc(b: ^Bitmap),
-	bitmap_rgba:         proc(b: ^Bitmap, pixels: []u8) -> bool, // b.native from width * height * 4 RGBA bytes (straight alpha), copied
-	bitmap_set_rgba:     proc(b: ^Bitmap, pixels: []u8) -> bool, // replace an rgba bitmap's pixels (same size)
+	bitmap_rgba:         proc(b: ^Bitmap, pixels: []u8) -> bool, // width * height * 4 RGBA bytes (straight alpha), copied: b.native when nil, else its pixels in place
 	font_load:           proc(f: ^Font, data: []u8) -> bool,
 	font_free:           proc(f: ^Font),
 	asset_read:          proc(path: string, allocator := context.allocator) -> []u8,
@@ -129,7 +128,6 @@ package nv
 	bitmap_decode       = _bitmap_decode,
 	bitmap_free         = _bitmap_free,
 	bitmap_rgba         = _bitmap_rgba,
-	bitmap_set_rgba     = _bitmap_set_rgba,
 	font_load           = _font_load,
 	font_free           = _font_free,
 	asset_read          = _asset_read,

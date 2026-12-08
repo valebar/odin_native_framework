@@ -135,6 +135,7 @@ _clipboard_set :: proc(text: string) -> bool {
 @(private)
 _bitmap_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
 	env := g_android.env
+	if b.native != nil do return android_bitmap_copy(env, jobject(b.native), b.width, b.height, pixels)
 	config := bitmap_config_value_of(env, "ARGB_8888")
 	bmp := bitmap_create_bitmap(env, b.width, b.height, config)
 	jni_delete_local_ref(env, config)
@@ -143,11 +144,6 @@ _bitmap_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
 	if !android_bitmap_copy(env, bmp, b.width, b.height, pixels) do return false
 	b.native = rawptr(jni_new_global_ref(env, bmp))
 	return true
-}
-
-@(private)
-_bitmap_set_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
-	return android_bitmap_copy(g_android.env, jobject(b.native), b.width, b.height, pixels)
 }
 
 // Copies straight-alpha RGBA rows into the locked Bitmap, premultiplied as ARGB_8888 holds them

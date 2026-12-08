@@ -93,7 +93,6 @@ mock_backend := Backend{
 	bitmap_decode       = mock_bitmap_decode,
 	bitmap_free         = mock_bitmap_free,
 	bitmap_rgba         = mock_bitmap_rgba,
-	bitmap_set_rgba     = mock_bitmap_set_rgba,
 	font_load           = mock_font_load,
 	font_free           = mock_font_free,
 	asset_read          = mock_asset_read,
@@ -528,17 +527,18 @@ mock_bitmap_free :: proc(b: ^Bitmap) {
 	mock_log("bitmap_free %dx%d", b.width, b.height)
 }
 
-// The pixels' first byte stands for the image.
+// The pixels' first byte stands for the image; the native is the bitmap's own address. A set
+// (native already made) logs as bitmap_set_rgba.
 mock_bitmap_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
 	mock_require(b.rgba && len(pixels) == b.width * b.height * 4, "_bitmap_rgba gets width * height * 4 bytes")
+	if b.native != nil {
+		mock_require(b.native == rawptr(b), "_bitmap_rgba sets only a bitmap it made")
+		mock_log("bitmap_set_rgba %dx%d %d", b.width, b.height, pixels[0])
+		return true
+	}
 	mock_log("bitmap_rgba %dx%d %d", b.width, b.height, pixels[0])
+	if mock.decode_ok do b.native = rawptr(b)
 	return mock.decode_ok
-}
-
-mock_bitmap_set_rgba :: proc(b: ^Bitmap, pixels: []u8) -> bool {
-	mock_require(b.rgba && len(pixels) == b.width * b.height * 4, "_bitmap_set_rgba gets an rgba bitmap's size")
-	mock_log("bitmap_set_rgba %dx%d %d", b.width, b.height, pixels[0])
-	return true
 }
 
 mock_font_load :: proc(f: ^Font, data: []u8) -> bool {
