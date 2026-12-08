@@ -793,7 +793,7 @@ stack_create :: proc(children: []Stack_Child) -> Stack_Handle {
 	for c, i in children {
 		assert(c.view != nil, "nv.stack_create: a child is a view")
 		h.children[i] = c.view
-		g_backend.overlay_add(h.overlay, c.view, stack_overlay_place(c))
+		g_backend.overlay_place(h.overlay, c.view, stack_overlay_place(c), true)
 	}
 	h.root = h.overlay.root
 	return handle_of(h)
@@ -824,7 +824,7 @@ stack_place :: proc(handle: Stack_Handle, child: Handle($T), place: Stack_Child)
 	if v == nil do return
 	_, found := slice.linear_search(h.children, v)
 	assert(found, "nv.stack_place: a child of this stack")
-	g_backend.overlay_place(h.overlay, v, stack_overlay_place(place))
+	g_backend.overlay_place(h.overlay, v, stack_overlay_place(place), false)
 }
 
 @(private)

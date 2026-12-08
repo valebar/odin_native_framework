@@ -57,6 +57,7 @@ mock: struct {
 	system_accent:     Color,
 	modal_after_close: ^Dialog_State,  // dialog_top_modal() as _dialog_close saw it
 	timers:            [dynamic]^Timer, // in post_delayed order, until mock_fire_timers
+	overlaid:          [dynamic][2]View, // (overlay, child) per _overlay_place add
 }
 
 mock_backend := Backend{
@@ -109,7 +110,6 @@ mock_backend := Backend{
 	view_set_hidden     = mock_view_set_hidden,
 	view_set_enabled    = mock_view_set_enabled,
 	overlay_init        = mock_overlay_init,
-	overlay_add         = mock_overlay_add,
 	overlay_place       = mock_overlay_place,
 	overlay_scrim_init  = mock_overlay_scrim_init,
 	fab_init            = mock_fab_init,
@@ -156,6 +156,7 @@ mock_begin :: proc(t: ^testing.T) {
 	mock.fetches = make([dynamic]^Fetch, mock_allocator())
 	mock.files = make([dynamic]^File_Request, mock_allocator())
 	mock.timers = make([dynamic]^Timer, mock_allocator())
+	mock.overlaid = make([dynamic][2]View, mock_allocator())
 }
 
 // Ends a test, then fails on what it left. What is still up is torn down the way Android's relaunch
@@ -614,12 +615,17 @@ mock_overlay_init :: proc(h: ^Overlay_Handle) {
 	mock_log("overlay_init %s", mock_view_name(h.base))
 }
 
-mock_overlay_add :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
-	mock_require(h.root != nil && child != nil, "_overlay_add gets a made overlay and a view")
-	mock_log("overlay_add %s %v %v%s", mock_view_name(child), place.h, place.v, place.sizes ? " sizes" : "")
-}
-
-mock_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
+// An add logs as overlay_add; a place without one needs the child added to that overlay.
+mock_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
+	mock_require(h.root != nil && child != nil, "_overlay_place gets a made overlay and a view")
+	if add {
+		append(&mock.overlaid, [2]View{h.root, child})
+		mock_log("overlay_add %s %v %v%s", mock_view_name(child), place.h, place.v, place.sizes ? " sizes" : "")
+		return
+	}
+	added := false
+	for p in mock.overlaid do if p == {h.root, child} do added = true
+	mock_require(added, "_overlay_place without add gets a child of that overlay")
 	mock_log("overlay_place %s bottom %v", mock_view_name(child), place.margin.bottom)
 }
 

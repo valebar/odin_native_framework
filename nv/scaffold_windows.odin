@@ -71,19 +71,18 @@ _overlay_init :: proc(h: ^Overlay_Handle) {
 	h.root = View(wnd)
 }
 
+// Placed again, a `sizes` child (stack_place) may change the overlay's natural size: its ancestors
+// relayout too, the overlay first.
 @(private)
-_overlay_add :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
-	hwnd := win.HWND(child)
-	window_add_style(hwnd, win.WS_CLIPSIBLINGS)
-	win.SetParent(hwnd, win.HWND(h.root))
-	append(&(^Windows_Overlay)(h.native).children, Windows_Overlay_Child{hwnd, place})
-	overlay_layout(win.HWND(h.root))
-}
-
-// A `sizes` child (stack_place) may change the overlay's natural size: its ancestors relayout too,
-// the overlay first.
-@(private)
-_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
+_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
+	if add {
+		hwnd := win.HWND(child)
+		window_add_style(hwnd, win.WS_CLIPSIBLINGS)
+		win.SetParent(hwnd, win.HWND(h.root))
+		append(&(^Windows_Overlay)(h.native).children, Windows_Overlay_Child{hwnd, place})
+		overlay_layout(win.HWND(h.root))
+		return
+	}
 	for &c in (^Windows_Overlay)(h.native).children do if c.view == win.HWND(child) do c.place = place
 	if place.sizes do flex_relayout_ancestors(win.HWND(child))
 	else do overlay_layout(win.HWND(h.root))

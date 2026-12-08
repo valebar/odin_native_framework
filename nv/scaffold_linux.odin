@@ -32,15 +32,12 @@ _overlay_init :: proc(h: ^Overlay_Handle) {
 }
 
 @(private)
-_overlay_add :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
-	gtk_overlay_add_overlay((^GtkWidget)(h.root), (^GtkWidget)(child)) // above the earlier ones
-	gx_overlay_child_added((^GtkWidget)(h.root), (^GtkWidget)(child))
-	if place.sizes do gx_overlay_set_measure((^GtkWidget)(h.root), (^GtkWidget)(child)) // the main child always counts
-	_overlay_place(h, child, place)
-}
-
-@(private)
-_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
+_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
+	if add {
+		gtk_overlay_add_overlay((^GtkWidget)(h.root), (^GtkWidget)(child)) // above the earlier ones
+		gx_overlay_child_added((^GtkWidget)(h.root), (^GtkWidget)(child))
+		if place.sizes do gx_overlay_set_measure((^GtkWidget)(h.root), (^GtkWidget)(child)) // the main child always counts
+	}
 	align :: proc(a: Align) -> GtkAlign {
 		switch a {
 		case .Start:  return .Start

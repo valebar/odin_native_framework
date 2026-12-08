@@ -53,19 +53,15 @@ _overlay_init :: proc(h: ^Overlay_Handle) {
 }
 
 @(private)
-_overlay_add :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
-	env := g_android.env
-	view_set_clickable(env, jobject(child), true)
-	lp := overlay_lp(place)
-	view_group_add_view(env, jobject(h.root), jobject(child), lp) // above the earlier ones
-	jni_delete_local_ref(env, lp)
-}
-
-@(private)
-_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
+_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
 	env := g_android.env
 	lp := overlay_lp(place)
-	view_set_layout_params(env, jobject(child), lp)
+	if add {
+		view_set_clickable(env, jobject(child), true)
+		view_group_add_view(env, jobject(h.root), jobject(child), lp) // above the earlier ones
+	} else {
+		view_set_layout_params(env, jobject(child), lp)
+	}
 	jni_delete_local_ref(env, lp)
 }
 

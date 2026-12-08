@@ -78,8 +78,7 @@ package nv
 	view_set_hidden:     proc(v: View, hidden: bool),
 	view_set_enabled:    proc(v: View, enabled: bool), // keyboard / focus off a subtree (under the drawer)
 	overlay_init:        proc(h: ^Overlay_Handle),
-	overlay_add:         proc(h: ^Overlay_Handle, child: View, place: Overlay_Place),
-	overlay_place:       proc(h: ^Overlay_Handle, child: View, place: Overlay_Place),
+	overlay_place:       proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool), // add: first put child above the earlier ones
 	overlay_scrim_init:  proc(h: ^Overlay_Handle),
 	fab_init:            proc(h: ^Fab_Handle),
 	tabbar_init:         proc(h: ^Tabbar_Handle),
@@ -144,7 +143,6 @@ package nv
 	view_set_hidden     = _view_set_hidden,
 	view_set_enabled    = _view_set_enabled,
 	overlay_init        = _overlay_init,
-	overlay_add         = _overlay_add,
 	overlay_place       = _overlay_place,
 	overlay_scrim_init  = _overlay_scrim_init,
 	fab_init            = _fab_init,

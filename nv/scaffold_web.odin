@@ -26,18 +26,13 @@ _overlay_init :: proc(h: ^Overlay_Handle) {
 	root := web_create("div", "nv-overlay")
 	h.root = web_view(root)
 	js_append(root, web_id(h.base))
-	_overlay_place(h, h.base, {h = .Fill, v = .Fill, sizes = true})
+	_overlay_place(h, h.base, {h = .Fill, v = .Fill, sizes = true}, false)
 }
 
 @(private)
-_overlay_add :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
-	js_append(web_id(h.root), web_id(child))
-	_overlay_place(h, child, place)
-}
-
-@(private)
-_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
+_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
 	c := web_id(child)
+	if add do js_append(web_id(h.root), c)
 	m := place.margin
 	js_class(c, "nv-abs", !place.sizes)
 	// Each mode clears the other's properties, for a child placed again (a relative child still

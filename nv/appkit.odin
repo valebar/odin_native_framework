@@ -352,24 +352,20 @@ _overlay_init :: proc(h: ^Overlay_Handle) {
 }
 
 @(private)
-_overlay_add :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
+_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
 	o := (^Apple_Overlay)(h.native)
-	v := (^NS.Object)(child)
-	send(nil, v, "setTranslatesAutoresizingMaskIntoConstraints:", NS.BOOL(false))
-	send(nil, (^NS.Object)(h.root), "addSubview:", v) // above the earlier ones
-	append(&o.children, Apple_Overlay_Child{view = v})
-	_overlay_place(h, child, place)
-}
-
-@(private)
-_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
-	o := (^Apple_Overlay)(h.native)
+	if add {
+		v := (^NS.Object)(child)
+		send(nil, v, "setTranslatesAutoresizingMaskIntoConstraints:", NS.BOOL(false))
+		send(nil, (^NS.Object)(h.root), "addSubview:", v) // above the earlier ones
+		append(&o.children, Apple_Overlay_Child{view = v})
+	}
 	c: ^Apple_Overlay_Child
 	for &e in o.children do if e.view == (^NS.Object)(child) do c = &e
 	if c == nil do return
 	for k in c.constraints[:c.n] do send(nil, k, "setActive:", NS.BOOL(false))
 	c.n = 0
-	add :: proc "c" (c: ^Apple_Overlay_Child, k: ^Layout_Constraint) {
+	activate :: proc "c" (c: ^Apple_Overlay_Child, k: ^Layout_Constraint) {
 		send(nil, k, "setActive:", NS.BOOL(true))
 		c.constraints[c.n] = k
 		c.n += 1
@@ -386,31 +382,31 @@ _overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place) {
 	v, root := c.view, (^NS.Object)(h.root)
 	m := place.margin
 	if place.sizes && place.h != .Fill {
-		add(c, inside(anchor_leading(v), anchor_leading(root), NS.Float(m.left)))
-		add(c, inside(anchor_trailing(root), anchor_trailing(v), NS.Float(m.right)))
+		activate(c, inside(anchor_leading(v), anchor_leading(root), NS.Float(m.left)))
+		activate(c, inside(anchor_trailing(root), anchor_trailing(v), NS.Float(m.right)))
 	}
 	if place.sizes && place.v != .Fill {
-		add(c, inside(anchor_top(v), anchor_top(root), NS.Float(m.top)))
-		add(c, inside(anchor_bottom(root), anchor_bottom(v), NS.Float(m.bottom)))
+		activate(c, inside(anchor_top(v), anchor_top(root), NS.Float(m.top)))
+		activate(c, inside(anchor_bottom(root), anchor_bottom(v), NS.Float(m.bottom)))
 	}
 	switch place.h {
-	case .Start:  add(c, equal(anchor_leading(v), anchor_leading(root), NS.Float(m.left)))
-	case .End:    add(c, equal(anchor_trailing(root), anchor_trailing(v), NS.Float(m.right)))
-	case .Center: add(c, equal(anchor_center_x(v), anchor_center_x(root), 0))
+	case .Start:  activate(c, equal(anchor_leading(v), anchor_leading(root), NS.Float(m.left)))
+	case .End:    activate(c, equal(anchor_trailing(root), anchor_trailing(v), NS.Float(m.right)))
+	case .Center: activate(c, equal(anchor_center_x(v), anchor_center_x(root), 0))
 	case .Fill:
-		add(c, equal(anchor_leading(v), anchor_leading(root), NS.Float(m.left)))
-		add(c, equal(anchor_trailing(root), anchor_trailing(v), NS.Float(m.right)))
+		activate(c, equal(anchor_leading(v), anchor_leading(root), NS.Float(m.left)))
+		activate(c, equal(anchor_trailing(root), anchor_trailing(v), NS.Float(m.right)))
 	}
-	if place.h != .Fill && place.width > 0 do add(c, sized(anchor_width(v), NS.Float(place.width)))
+	if place.h != .Fill && place.width > 0 do activate(c, sized(anchor_width(v), NS.Float(place.width)))
 	switch place.v {
-	case .Start:  add(c, equal(anchor_top(v), anchor_top(root), NS.Float(m.top)))
-	case .End:    add(c, equal(anchor_bottom(root), anchor_bottom(v), NS.Float(m.bottom)))
-	case .Center: add(c, equal(anchor_center_y(v), anchor_center_y(root), 0))
+	case .Start:  activate(c, equal(anchor_top(v), anchor_top(root), NS.Float(m.top)))
+	case .End:    activate(c, equal(anchor_bottom(root), anchor_bottom(v), NS.Float(m.bottom)))
+	case .Center: activate(c, equal(anchor_center_y(v), anchor_center_y(root), 0))
 	case .Fill:
-		add(c, equal(anchor_top(v), anchor_top(root), NS.Float(m.top)))
-		add(c, equal(anchor_bottom(root), anchor_bottom(v), NS.Float(m.bottom)))
+		activate(c, equal(anchor_top(v), anchor_top(root), NS.Float(m.top)))
+		activate(c, equal(anchor_bottom(root), anchor_bottom(v), NS.Float(m.bottom)))
 	}
-	if place.v != .Fill && place.height > 0 do add(c, sized(anchor_height(v), NS.Float(place.height)))
+	if place.v != .Fill && place.height > 0 do activate(c, sized(anchor_height(v), NS.Float(place.height)))
 }
 
 // The scrim is a view subclass per backend (scaffold_macos.odin / scaffold_ios.odin): `scrim_new`

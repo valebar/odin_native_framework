@@ -174,7 +174,7 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 		for t, i in s.tabs {
 			assert(t.body != nil, "nv.scaffold_create: every tab has a body")
 			h.bodies[i] = t.body
-			g_backend.overlay_add(h.inner, t.body, {h = .Fill, v = .Fill, sizes = true})
+			g_backend.overlay_place(h.inner, t.body, {h = .Fill, v = .Fill, sizes = true}, true)
 			if i != h.tab do g_backend.view_set_hidden(t.body, true)
 		}
 	} else {
@@ -189,7 +189,7 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 		h.fab.ctx = context
 		scope_on_dispose(fab_dispose, h.fab)
 		g_backend.fab_init(h.fab)
-		g_backend.overlay_add(h.inner, h.fab.root, scaffold_fab_place(h))
+		g_backend.overlay_place(h.inner, h.fab.root, scaffold_fab_place(h), true)
 	}
 
 	h.snack_label = state(label_create({style = {color = {1, 1, 1, 1}}}))
@@ -200,7 +200,7 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 		child  = view(column_create({{view(top), 1}, {view(row), 0}, {view(bottom), 1}})),
 		color  = SNACK_COLOR, radius = 4, height = SNACK_HEIGHT, padding = {16, 0, 8, 0},
 	}))
-	g_backend.overlay_add(h.inner, h.snack.root, scaffold_snack_place(h))
+	g_backend.overlay_place(h.inner, h.snack.root, scaffold_snack_place(h), true)
 	g_backend.view_set_hidden(h.snack.root, true)
 
 	root := h.inner.root
@@ -225,7 +225,7 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 		g_backend.overlay_scrim_init(h.outer)
 		g_backend.view_set_hidden(h.outer.scrim, true)
 		h.panel = state(container_create({child = s.drawer, color = theme_palette().background}))
-		g_backend.overlay_add(h.outer, h.panel.root, {h = .Start, v = .Fill, width = DRAWER_WIDTH})
+		g_backend.overlay_place(h.outer, h.panel.root, {h = .Start, v = .Fill, width = DRAWER_WIDTH}, true)
 		g_backend.view_set_hidden(h.panel.root, true)
 		root = h.outer.root
 		h.next = g_scaffolds
@@ -301,7 +301,7 @@ scaffold_show_snackbar :: proc(handle: Scaffold_Handle, s: Snackbar) -> (number:
 	resized := height != h.snack.container.height
 	if resized {
 		container_set_size(handle_of(h.snack), 0, height)
-		g_backend.overlay_place(h.inner, h.snack.root, scaffold_snack_place(h))
+		g_backend.overlay_place(h.inner, h.snack.root, scaffold_snack_place(h), false)
 	}
 	h.snack_action, h.snack_user = s.on_action, s.user
 	if h.snack_timer != nil do h.snack_timer.cancelled = true
@@ -313,7 +313,7 @@ scaffold_show_snackbar :: proc(handle: Scaffold_Handle, s: Snackbar) -> (number:
 		h.snack_shown = true
 		g_backend.view_set_hidden(h.snack.root, false)
 	}
-	if h.fab != nil do g_backend.overlay_place(h.inner, h.fab.root, scaffold_fab_place(h))
+	if h.fab != nil do g_backend.overlay_place(h.inner, h.fab.root, scaffold_fab_place(h), false)
 	return
 }
 
@@ -332,7 +332,7 @@ scaffold_hide_snackbar :: proc(handle: Scaffold_Handle) {
 	h.snack_timer = nil
 	h.snack_action, h.snack_user = nil, nil
 	g_backend.view_set_hidden(h.snack.root, true)
-	if h.fab != nil do g_backend.overlay_place(h.inner, h.fab.root, scaffold_fab_place(h))
+	if h.fab != nil do g_backend.overlay_place(h.inner, h.fab.root, scaffold_fab_place(h), false)
 }
 
 // Never touches the page: it may be freed by now (nav_detach_scaffold already cut the link).
