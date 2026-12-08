@@ -45,6 +45,7 @@ foreign liblog {
 	bar_trailing: jobject, // the holder of the top page's bar_trailing (global ref; android_title_install)
 	ctx:      runtime.Context, // the app's, kept by _run; every JNI callback restores it
 	density:  f32,      // DisplayMetrics.density, read lazily by android_dp
+	screen:   [2]int,   // DisplayMetrics' size in px, the leaves' measure limit; read again on a page size change
 	cache_dir: string,  // Context.getCacheDir(), read lazily by _font_load
 	started:  bool,     // the runtime started: android_runtime_started ran
 	main_ran: bool,     // the app's main ran (the first onCreate)
@@ -146,6 +147,8 @@ jni_on_create :: proc "c" (env: JNI_Env, _: jclass, activity: jobject) {
 	nav_detach_scaffold(g_nav[0]) // its scaffold dies with them; the rebuild makes a new one
 	g_nav[0].scope = scope_new()
 	g_nav[0].root = nil // rebuilt by set_content; nil means "building" to page_set_*
+	g_nav[0].native = nil // its host too, for the new Activity (the old one went with the scope)
+	g_nav[0].bar_leading, g_nav[0].bar_trailing = nil, nil // old views: the rebuild sets them again
 	theme_notify() // a night mode change recreates the Activity
 	set_content()
 }

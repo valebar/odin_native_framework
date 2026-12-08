@@ -1,0 +1,63 @@
+package nv;
+
+import android.content.Context;
+import android.view.View;
+import android.view.ViewGroup;
+
+// A view whose children Odin places (nv's core layout): each child sits at the frame its
+// LayoutParams carry (px, in this view), measured exactly at that size. The view itself takes the
+// size its parent gives it.
+public class NvHolderView extends ViewGroup {
+    public NvHolderView(Context context) { super(context); }
+
+    static final class Frame extends ViewGroup.LayoutParams {
+        int x, y;
+        Frame() { super(0, 0); }
+    }
+
+    // `child`'s frame in its parent holder; a layout pass follows. A child of another ViewGroup is
+    // left alone: its layout would not take these params.
+    static void place(View child, int x, int y, int width, int height) {
+        if (child.getParent() != null && !(child.getParent() instanceof NvHolderView)) return;
+        ViewGroup.LayoutParams lp = child.getLayoutParams();
+        Frame f = lp instanceof Frame ? (Frame) lp : new Frame();
+        f.x = x;
+        f.y = y;
+        f.width = width;
+        f.height = height;
+        child.setLayoutParams(f);
+    }
+
+    @Override
+    protected ViewGroup.LayoutParams generateDefaultLayoutParams() { return new Frame(); }
+
+    @Override
+    protected ViewGroup.LayoutParams generateLayoutParams(ViewGroup.LayoutParams p) { return new Frame(); }
+
+    @Override
+    protected boolean checkLayoutParams(ViewGroup.LayoutParams p) { return p instanceof Frame; }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        for (int i = 0, n = getChildCount(); i < n; i++) {
+            View c = getChildAt(i);
+            if (c.getVisibility() == GONE) continue;
+            Frame f = (Frame) c.getLayoutParams();
+            c.measure(MeasureSpec.makeMeasureSpec(f.width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(f.height, MeasureSpec.EXACTLY));
+        }
+        setMeasuredDimension(getDefaultSize(0, widthSpec), getDefaultSize(0, heightSpec));
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        for (int i = 0, n = getChildCount(); i < n; i++) {
+            View c = getChildAt(i);
+            if (c.getVisibility() == GONE) continue;
+            Frame f = (Frame) c.getLayoutParams();
+            c.layout(f.x, f.y, f.x + f.width, f.y + f.height);
+        }
+    }
+
+    @Override
+    public boolean shouldDelayChildPressedState() { return false; }
+}

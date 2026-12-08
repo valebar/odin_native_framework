@@ -43,10 +43,12 @@ _theme_apply_mode :: proc() {
 @(private)
 _theme_recolor :: proc() {}
 
+@(private = "file") content_class: NS.Class
+
 // The window's content view: a flipped NSView that reports appearance changes and sizes the pages.
 @(private)
 content_view_new :: proc(frame: NS.Rect) -> ^AK.View {
-	@(static) cls: NS.Class
+	cls := content_class
 	if cls == nil {
 		cls = OBJC.objc_allocateClassPair(intrinsics.objc_find_class("NSView"), "NVContentView", 0)
 		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("viewDidChangeEffectiveAppearance"), auto_cast content_appearance_changed, "v@:")
@@ -54,6 +56,7 @@ content_view_new :: proc(frame: NS.Rect) -> ^AK.View {
 		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("isFlipped"), auto_cast canvas_yes, "B@:")
 		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("setFrameSize:"), auto_cast content_set_frame_size, "v@:{CGSize=dd}")
 		OBJC.objc_registerClassPair(cls)
+		content_class = cls
 	}
 	return send(^AK.View, (^AK.View)(OBJC.class_createInstance(cls, 0)), "initWithFrame:", frame) // owned
 }
@@ -69,7 +72,7 @@ content_window_resized :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
 // The pages take the content view's size; the dialog cards stay centred.
 @(private)
 content_set_frame_size :: proc "c" (self: NS.id, cmd: NS.SEL, size: NS.Size) {
-	sup := OBJC.objc_super{receiver = self, super_class = OBJC.class_getSuperclass(OBJC.object_getClass(self))}
+	sup := OBJC.objc_super{receiver = self, super_class = OBJC.class_getSuperclass(content_class)} // not the isa's: a KVO subclass would recurse
 	(proc "c" (^OBJC.objc_super, NS.SEL, NS.Size))(rawptr(OBJC.objc_msgSendSuper))(&sup, cmd, size)
 	context = g_macos.ctx
 	if len(g_nav) == 0 do return

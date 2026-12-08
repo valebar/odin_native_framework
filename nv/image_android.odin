@@ -4,8 +4,7 @@ package nv
 
 // Android image backend. BitmapFactory decodes into an android.graphics.Bitmap (a global ref);
 // pixels go into a mutable ARGB_8888 Bitmap through AndroidBitmap_lockPixels (libjnigraphics).
-// The widget is an nv.NvImageView (an ImageView whose natural size comes from here, so an
-// explicit size can be smaller than the bitmap) scaled by its ScaleType. Downloads and assets go
+// The widget is an ImageView at the core's frame, scaled by its ScaleType. Downloads and assets go
 // through nv.NvFetch (Java): a download runs on a Java thread and comes back to
 // nativeOnFetch on the UI thread.
 
@@ -69,7 +68,7 @@ _draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alph
 @(private)
 _image_init :: proc(h: ^Image_State) {
 	env := g_android.env
-	v := nv_image_view_new(env, g_android.activity)
+	v := image_view_new(env, g_android.activity)
 	scale := image_view_scale_type_value_of(env, image_scale_types[h.image.fit])
 	image_view_set_scale_type(env, v, scale)
 	h.root = View(android_own_ref(env, v))
@@ -84,8 +83,6 @@ _image_set_bitmap :: proc(h: ^Image_State) {
 	env := g_android.env
 	v := jobject(h.view)
 	image_view_set_image_bitmap(env, v, h.bitmap != nil ? jobject(h.bitmap.native) : nil)
-	s := image_natural_size(h)
-	nv_image_view_set_natural_size(env, v, android_dp(s.x), android_dp(s.y))
 }
 
 // A relative path names an APK asset (app/assets, packaged by android/build.sh).

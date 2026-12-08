@@ -79,7 +79,7 @@ package nv
 	// The core's layout (node.odin): a view at its node's rect in its parent node's view; a leaf's
 	// natural size. Until `core_layout` the backend lays out natively and the core places nothing.
 	core_layout:         bool,
-	bar_view_height:     f64, // the most a bar's leading / trailing view gets (iOS's 44), 0 = its natural height
+	bar_view_height:     f64, // the most a bar's leading / trailing view gets (iOS's 44, Android's ActionBar height, set when a page reports its size), 0 = its natural height
 	view_place:          proc(v: View, r: Rect),
 	view_measure:        proc(v: View) -> [2]f64,
 	view_set_enabled:    proc(v: View, enabled: bool), // keyboard / focus off a subtree (under the drawer)
@@ -147,7 +147,7 @@ package nv
 	dialog_close        = _dialog_close,
 	dialog_set_hidden   = _dialog_set_hidden,
 	view_set_hidden     = _view_set_hidden,
-	core_layout         = ODIN_OS == .JS || ODIN_OS == .Darwin, // the backends that place views themselves (3d)
+	core_layout         = ODIN_OS == .JS || ODIN_OS == .Darwin || ODIN_PLATFORM_SUBTARGET == .Android, // the backends that place views themselves (3d)
 	bar_view_height     = ODIN_PLATFORM_SUBTARGET_IOS ? 44 : 0,
 	view_place          = _view_place,
 	view_measure        = _view_measure,

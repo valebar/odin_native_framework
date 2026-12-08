@@ -3,8 +3,9 @@
 package nv
 
 // Android dialog backend: the card is a FrameLayout with a rounded GradientDrawable background
-// in the theme's colorBackground and some elevation (the body's Container pads it), added to the window's decor view
-// (a FrameLayout covering the ActionBar and the content) with CENTER gravity; a modal dialog first
+// in the theme's colorBackground and some elevation (the body's Container pads it), added to the
+// window's decor view (a FrameLayout covering the ActionBar and the content) with CENTER gravity at
+// the size the core gives the body (dialog_body_place); a modal dialog first
 // adds a full-size translucent black View, whose nv.NvTapListener reports a tap for a
 // dismissible dialog. Both are clickable, so a touch on them stops there instead of falling
 // through to the page (a ViewGroup offers a touch to lower siblings when the top child doesn't
@@ -16,6 +17,7 @@ package nv
 @(private) ANDROID_VIEW_GONE    :: 8
 @(private) ANDROID_GRAVITY_CENTER :: 17
 @(private) ANDROID_SCRIM_ARGB :: 0x66000000
+@(private) DIALOG_ELEVATION :: 8 // dp, a card's and its scrim's
 
 @(private)
 _dialog_show :: proc(h: ^Dialog_State) {
@@ -28,6 +30,7 @@ _dialog_show :: proc(h: ^Dialog_State) {
 	if h.dialog.modal {
 		scrim := view_new(env, activity)
 		view_set_background_color(env, scrim, android_argb(dialog_scrim(h)))
+		view_set_elevation(env, scrim, f32(android_dp(DIALOG_ELEVATION))) // the cards' Z: else every card draws (and takes touches) above every scrim
 		h.scrim = rawptr(jni_new_global_ref(env, scrim))
 		android_on_tap(env, scrim, h.scrim, TAP_DIALOG) // clickable; the listener is the dialog scope's
 		lp := frame_lp_new(env, LAYOUT_MATCH_PARENT, LAYOUT_MATCH_PARENT)
@@ -41,23 +44,15 @@ _dialog_show :: proc(h: ^Dialog_State) {
 	gradient_drawable_set_color(env, bg, h.dialog.light ? android_argb(DIALOG_LIGHT) : int(android_theme_color("colorBackground", -1)))
 	gradient_drawable_set_corner_radius(env, bg, f32(android_dp(dialog_radius(h, 12))))
 	view_set_background(env, card, bg)
-	view_set_elevation(env, card, f32(android_dp(8)))
+	view_set_elevation(env, card, f32(android_dp(DIALOG_ELEVATION)))
 	view_set_clip_to_outline(env, card, true) // the background's rounded outline: a small Dialog.padding leaves the body at the corners
 	view_set_clickable(env, card, true)
-	body_lp := frame_lp_new(env, LAYOUT_MATCH_PARENT, LAYOUT_WRAP_CONTENT)
+	body_lp := frame_lp_new(env, LAYOUT_MATCH_PARENT, LAYOUT_MATCH_PARENT)
 	view_group_add_view(env, card, jobject(h.body), body_lp)
 	jni_delete_local_ref(env, body_lp)
 	if h.dialog.light do nv_dialog_lighten(env, jobject(h.body))
 
-	// The dialog's width (320dp), or the screen width less the margins on a narrow screen. The
-	// decor view may not be laid out yet, so the width comes from the display metrics.
-	res := context_get_resources(env, activity)
-	metrics := resources_get_display_metrics(env, res)
-	screen_w := int(display_metrics_width_pixels(env, metrics))
-	jni_delete_local_ref(env, metrics)
-	jni_delete_local_ref(env, res)
-	width := min(android_dp(dialog_width(h)), screen_w - android_dp(32))
-	lp := frame_lp_new_gravity(env, width, LAYOUT_WRAP_CONTENT, ANDROID_GRAVITY_CENTER)
+	lp := frame_lp_new_gravity(env, 0, 0, ANDROID_GRAVITY_CENTER) // sized by dialog_body_place
 	view_group_add_view(env, decor, card, lp) // after the scrim: above it
 	jni_delete_local_ref(env, lp)
 	h.card = rawptr(jni_new_global_ref(env, card))
@@ -81,6 +76,21 @@ _dialog_close :: proc(h: ^Dialog_State) {
 		jni_delete_global_ref(env, jobject(v))
 	}
 	scope_retire(h.scope) // the body's global refs
+}
+
+// The core places a dialog's body: the card takes its size, centred.
+@(private)
+dialog_body_place :: proc(v: View, r: Rect) -> bool {
+	for h in g_dialogs {
+		if h.body != v || h.card == nil do continue
+		env := g_android.env
+		x0, y0, x1, y1 := android_px_rect(r)
+		lp := frame_lp_new_gravity(env, x1 - x0, y1 - y0, ANDROID_GRAVITY_CENTER)
+		view_set_layout_params(env, jobject(h.card), lp)
+		jni_delete_local_ref(env, lp)
+		return true
+	}
+	return false
 }
 
 @(private)

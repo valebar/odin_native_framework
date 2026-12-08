@@ -223,3 +223,25 @@ whether a Container clips.
   canvas at its natural 30 × 28 instead of UIKit's 44 × 36 (it draws nothing there). Not verified:
   a device, a real on-screen keyboard, the consumer app's live / config tabs' bar views on iOS (the smoke
   modes stop at the setups page there).
+- 3d Android (done): `core_layout` on for the android subtarget (`node_native.odin` is
+  `linux:default` now); `node_android.odin` puts a view's frame (px edges rounded from dp) into
+  its `nv.NvHolderView.Frame` params, and the holder (Row / Column, Container, the overlays, Layout)
+  measures each child exactly at it; leaves are measured at most the screen's size (a long text
+  wraps as before). Each page's root sits in an `nv.NvPageView` host (the content view, made per
+  Activity, owned by the page's scope) whose `onPreDraw` reports its size and cancels that frame.
+  LinearLayout weights, `NvContainerView` (margin as padding, an `InsetDrawable`), `NvLayoutView`,
+  `NvImageView`'s natural size and the overlay's gravity params are gone; the Container is one
+  holder (GradientDrawable background, clip to its outline); the dialog card and the bar views take
+  the core's sizes (a bar view no taller than the ActionBar, `bar_view_height` read with the page's
+  size, as is the screen size that bounds the leaves' measure); the tab bar's titles are single-line (measured at their own width, "Favorites"
+  wrapped and made the bar 14dp taller) and labels no longer wrap (horizontal scrolling: a line per
+  "\n" as elsewhere, since the core sizes a label by its lines; wrapping at the placed width would
+  need a height-for-width measure in the core, left for later). Verified on the Pixel_10 emulator against this tree's HEAD
+  by every view's bounds (uiautomator, 3 px tolerance): the example's walk (dialogs, bar actions,
+  push / pop, Bench, Scaffold, drawer, Theme), the FAB / SnackBar, the tabs, landscape, the soft
+  keyboard (the page shrinks), theme flips and a relaunch after Back (both rebuild the root), by
+  eye on screenshots; the consumer app's connecting, drawer, group menu, settings / about (bar view),
+  manual, search, setups and CONFIG (bar view). Differences: the consumer app's connecting column is
+  centred at its natural width as on iOS (the LinearLayout stretched it; it looks the same), and
+  its search row now shows (the old build focused it but left it hidden). Not verified: a device,
+  The consumer app's LIVE (its walkthrough blocks it after a fresh install), a light dialog.

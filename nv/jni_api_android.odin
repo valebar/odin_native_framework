@@ -66,9 +66,8 @@ jc_nv_input_listener := Jni_Class{name = "nv/NvInputListener"}
 jc_nv_list_adapter := Jni_Class{name = "nv/NvListAdapter"}
 jc_nv_canvas_view := Jni_Class{name = "nv/NvCanvasView"}
 jc_nv_dialog := Jni_Class{name = "nv/NvDialog"}
-jc_nv_container_view := Jni_Class{name = "nv/NvContainerView"}
-jc_nv_layout_view := Jni_Class{name = "nv/NvLayoutView"}
-jc_nv_image_view := Jni_Class{name = "nv/NvImageView"}
+jc_nv_holder_view := Jni_Class{name = "nv/NvHolderView"}
+jc_nv_page_view := Jni_Class{name = "nv/NvPageView"}
 jc_nv_fetch := Jni_Class{name = "nv/NvFetch"}
 jc_nv_files := Jni_Class{name = "nv/NvFiles"}
 jc_nv_tap_listener := Jni_Class{name = "nv/NvTapListener"}
@@ -200,6 +199,12 @@ display_metrics_width_pixels :: proc "contextless" (env: JNI_Env, self: jobject)
 	return jni_get_int_field(env, self, &jf_display_metrics_width_pixels)
 }
 
+// android.util.DisplayMetrics.heightPixels
+jf_display_metrics_height_pixels := Jni_Field{cls = &jc_display_metrics, name = "heightPixels", sig = "I"}
+display_metrics_height_pixels :: proc "contextless" (env: JNI_Env, self: jobject) -> jint {
+	return jni_get_int_field(env, self, &jf_display_metrics_height_pixels)
+}
+
 // android.util.TypedValue.<init>()
 jm_typed_value_new := Jni_Method{cls = &jc_typed_value, name = "<init>", sig = "()V"}
 typed_value_new :: proc "contextless" (env: JNI_Env) -> jobject {
@@ -252,6 +257,12 @@ window_insets_system_bars :: proc "contextless" (env: JNI_Env) -> jint {
 jm_action_bar_set_display_home_as_up_enabled := Jni_Method{cls = &jc_action_bar, name = "setDisplayHomeAsUpEnabled", sig = "(Z)V"}
 action_bar_set_display_home_as_up_enabled :: proc "contextless" (env: JNI_Env, self: jobject, enabled: bool) {
 	jni_call_void(env, self, &jm_action_bar_set_display_home_as_up_enabled, jv_bool(enabled))
+}
+
+// android.app.ActionBar.getHeight()
+jm_action_bar_get_height := Jni_Method{cls = &jc_action_bar, name = "getHeight", sig = "()I"}
+action_bar_get_height :: proc "contextless" (env: JNI_Env, self: jobject) -> jint {
+	return jni_call_int(env, self, &jm_action_bar_get_height)
 }
 
 // android.app.ActionBar.setHomeAsUpIndicator(int)
@@ -620,6 +631,12 @@ view_group_add_view :: proc "contextless" (env: JNI_Env, self: jobject, child: j
 	jni_call_void(env, self, &jm_view_group_add_view, jv_obj(child), jv_obj(params))
 }
 
+// android.view.ViewGroup.addView(android.view.View)
+jm_view_group_add_view_simple := Jni_Method{cls = &jc_view_group, name = "addView", sig = "(Landroid/view/View;)V"}
+view_group_add_view_simple :: proc "contextless" (env: JNI_Env, self: jobject, child: jobject) {
+	jni_call_void(env, self, &jm_view_group_add_view_simple, jv_obj(child))
+}
+
 // android.view.ViewGroup.removeView(android.view.View)
 jm_view_group_remove_view := Jni_Method{cls = &jc_view_group, name = "removeView", sig = "(Landroid/view/View;)V"}
 view_group_remove_view :: proc "contextless" (env: JNI_Env, self: jobject, child: jobject) {
@@ -742,6 +759,12 @@ text_view_set_text_color :: proc "contextless" (env: JNI_Env, self: jobject, arg
 jm_text_view_set_single_line := Jni_Method{cls = &jc_text_view, name = "setSingleLine", sig = "()V"}
 text_view_set_single_line :: proc "contextless" (env: JNI_Env, self: jobject) {
 	jni_call_void(env, self, &jm_text_view_set_single_line)
+}
+
+// android.widget.TextView.setHorizontallyScrolling(boolean)
+jm_text_view_set_horizontally_scrolling := Jni_Method{cls = &jc_text_view, name = "setHorizontallyScrolling", sig = "(Z)V"}
+text_view_set_horizontally_scrolling :: proc "contextless" (env: JNI_Env, self: jobject, whether: bool) {
+	jni_call_void(env, self, &jm_text_view_set_horizontally_scrolling, jv_bool(whether))
 }
 
 // android.widget.TextView.setImeOptions(int)
@@ -1190,34 +1213,22 @@ nv_dialog_lighten :: proc "contextless" (env: JNI_Env, v: jobject) {
 	jni_call_void(env, nil, &jm_nv_dialog_lighten, jv_obj(v))
 }
 
-// nv.NvContainerView.<init>(android.content.Context)
-jm_nv_container_view_new := Jni_Method{cls = &jc_nv_container_view, name = "<init>", sig = "(Landroid/content/Context;)V"}
-nv_container_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
-	return jni_new_object(env, &jm_nv_container_view_new, jv_obj(ctx))
+// nv.NvHolderView.<init>(android.content.Context)
+jm_nv_holder_view_new := Jni_Method{cls = &jc_nv_holder_view, name = "<init>", sig = "(Landroid/content/Context;)V"}
+nv_holder_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
+	return jni_new_object(env, &jm_nv_holder_view_new, jv_obj(ctx))
 }
 
-// nv.NvContainerView.setNaturalSize(int, int)
-jm_nv_container_view_set_natural_size := Jni_Method{cls = &jc_nv_container_view, name = "setNaturalSize", sig = "(II)V"}
-nv_container_view_set_natural_size :: proc "contextless" (env: JNI_Env, self: jobject, width: int, height: int) {
-	jni_call_void(env, self, &jm_nv_container_view_set_natural_size, jv_int(width), jv_int(height))
+// static nv.NvHolderView.place(android.view.View, int, int, int, int)
+jm_nv_holder_view_place := Jni_Method{cls = &jc_nv_holder_view, name = "place", sig = "(Landroid/view/View;IIII)V", static = true}
+nv_holder_view_place :: proc "contextless" (env: JNI_Env, child: jobject, x: int, y: int, width: int, height: int) {
+	jni_call_void(env, nil, &jm_nv_holder_view_place, jv_obj(child), jv_int(x), jv_int(y), jv_int(width), jv_int(height))
 }
 
-// nv.NvLayoutView.<init>(android.content.Context, long)
-jm_nv_layout_view_new := Jni_Method{cls = &jc_nv_layout_view, name = "<init>", sig = "(Landroid/content/Context;J)V"}
-nv_layout_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject, handle: i64) -> jobject {
-	return jni_new_object(env, &jm_nv_layout_view_new, jv_obj(ctx), jv_long(handle))
-}
-
-// nv.NvImageView.<init>(android.content.Context)
-jm_nv_image_view_new := Jni_Method{cls = &jc_nv_image_view, name = "<init>", sig = "(Landroid/content/Context;)V"}
-nv_image_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
-	return jni_new_object(env, &jm_nv_image_view_new, jv_obj(ctx))
-}
-
-// nv.NvImageView.setNaturalSize(int, int)
-jm_nv_image_view_set_natural_size := Jni_Method{cls = &jc_nv_image_view, name = "setNaturalSize", sig = "(II)V"}
-nv_image_view_set_natural_size :: proc "contextless" (env: JNI_Env, self: jobject, width: int, height: int) {
-	jni_call_void(env, self, &jm_nv_image_view_set_natural_size, jv_int(width), jv_int(height))
+// nv.NvPageView.<init>(android.content.Context, long)
+jm_nv_page_view_new := Jni_Method{cls = &jc_nv_page_view, name = "<init>", sig = "(Landroid/content/Context;J)V"}
+nv_page_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject, handle: i64) -> jobject {
+	return jni_new_object(env, &jm_nv_page_view_new, jv_obj(ctx), jv_long(handle))
 }
 
 // static nv.NvFetch.readAsset(android.content.Context, java.lang.String)

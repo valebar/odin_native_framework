@@ -54,10 +54,46 @@ _nav_release :: proc(e: ^Page_State) {
 	scope_retire(e.scope) // setContentView already detached it; the scope holds the global refs
 }
 
+// The page's host (an nv.NvPageView reporting its size, made for the current Activity and owned
+// by the page's scope) is the content view.
 @(private)
 android_show :: proc(e: ^Page_State) {
-	activity_set_content_view(g_android.env, g_android.activity, jobject(e.root))
+	env := g_android.env
+	if e.native == nil {
+		host := nv_page_view_new(env, g_android.activity, i64(uintptr(e)))
+		ref := jni_new_global_ref(env, host)
+		scope_on_dispose_in(e.scope, android_release_ref, rawptr(ref))
+		jni_delete_local_ref(env, host)
+		view_group_add_view_simple(env, ref, jobject(e.root))
+		e.native = rawptr(ref)
+	}
+	activity_set_content_view(env, g_android.activity, jobject(e.native))
 	android_chrome(e)
+}
+
+// NvPageView.onPreDraw: the host's size (px). Only the content view is attached, so `handle` is
+// a page on the stack.
+@(export, link_name="Java_nv_NvPageView_nativeOnSize")
+jni_page_on_size :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, width, height: jint) {
+	context = g_android.ctx
+	g_android.env = env
+	e := (^Page_State)(uintptr(handle))
+	for p in g_nav {
+		if p != e do continue
+		callback_enter() // its exit lays out: the bar's height may change alone
+		defer callback_exit()
+		d := android_density()
+		android_screen_read(env) // a configuration change resizes the page
+		if bar := activity_get_action_bar(env, g_android.activity); bar != nil {
+			if bh := f64(action_bar_get_height(env, bar)) / d; bh > 0 && bh != g_backend.bar_view_height {
+				g_backend.bar_view_height = bh // the bar views' cap, as iOS's 44
+				g_layout_dirty = true
+			}
+			jni_delete_local_ref(env, bar)
+		}
+		nav_layout_notify(e, f64(width) / d, f64(height) / d)
+		return
+	}
 }
 
 // Title, up arrow and (deferred by the framework, so an item can replace the menu from inside its
@@ -117,7 +153,7 @@ android_set_leading :: proc(env: JNI_Env, e: ^Page_State) {
 	if holder == nil do return
 	view_group_remove_all_views(env, holder)
 	if e.bar_leading == nil do return
-	lp := frame_lp_new(env, LAYOUT_WRAP_CONTENT, LAYOUT_WRAP_CONTENT)
+	lp := bar_view_lp(env, e.bar_leading)
 	view_group_add_view(env, holder, jobject(e.bar_leading), lp)
 	jni_delete_local_ref(env, lp)
 }
@@ -129,9 +165,32 @@ android_set_trailing :: proc(env: JNI_Env, e: ^Page_State) {
 	if holder == nil do return
 	view_group_remove_all_views(env, holder)
 	if e.bar_trailing == nil do return
-	lp := frame_lp_new(env, LAYOUT_WRAP_CONTENT, LAYOUT_WRAP_CONTENT)
+	lp := bar_view_lp(env, e.bar_trailing)
 	view_group_add_view(env, holder, jobject(e.bar_trailing), lp)
 	jni_delete_local_ref(env, lp)
+}
+
+// A bar view's params in its holder: the size the core gave it, else (not laid out yet) its own.
+@(private)
+bar_view_lp :: proc(env: JNI_Env, v: View) -> jobject {
+	r := node_of(v).rect
+	if r.w <= 0 && r.h <= 0 do return frame_lp_new(env, LAYOUT_WRAP_CONTENT, LAYOUT_WRAP_CONTENT)
+	x0, y0, x1, y1 := android_px_rect(r)
+	return frame_lp_new(env, x1 - x0, y1 - y0)
+}
+
+// The core places the top page's bar view at its natural size: its params in the bar's holder.
+@(private)
+nav_bar_view_place :: proc(v: View, r: Rect) -> bool {
+	if len(g_nav) == 0 do return false
+	e := g_nav[len(g_nav) - 1]
+	if v != e.bar_leading && v != e.bar_trailing do return false
+	env := g_android.env
+	x0, y0, x1, y1 := android_px_rect(r)
+	lp := frame_lp_new(env, x1 - x0, y1 - y0)
+	view_set_layout_params(env, jobject(v), lp)
+	jni_delete_local_ref(env, lp)
+	return true
 }
 
 // The bar's custom view (nv.NvBarView: the leading view's holder, then nv.NvTitleView, centred as

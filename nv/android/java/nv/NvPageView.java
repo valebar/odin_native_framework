@@ -2,17 +2,17 @@ package nv;
 
 import android.content.Context;
 import android.view.ViewTreeObserver;
-import android.widget.FrameLayout;
 
-// FrameLayout that reports its size to Odin (`handle` is a ^Layout_State) before a frame at that
-// size is drawn: a new size cancels the draw (onPreDraw returns false), so the traversal Odin's
-// answer asks for runs first. Reporting from onLayout would request a layout during layout.
-public final class NvLayoutView extends FrameLayout implements ViewTreeObserver.OnPreDrawListener {
+// A page's host (the Activity's content): an NvHolderView that reports its size to Odin
+// (`handle` is a ^Page_State) before a frame at that size is drawn. A new size cancels the draw
+// (onPreDraw returns false), so the layout Odin's answer asks for runs first; reporting from
+// onLayout would request a layout during layout.
+public final class NvPageView extends NvHolderView implements ViewTreeObserver.OnPreDrawListener {
     private final long handle;
     private ViewTreeObserver observer;
     private int reportedWidth = -1, reportedHeight = -1;
 
-    public NvLayoutView(Context context, long handle) {
+    public NvPageView(Context context, long handle) {
         super(context);
         this.handle = handle;
     }
@@ -38,9 +38,9 @@ public final class NvLayoutView extends FrameLayout implements ViewTreeObserver.
         reportedWidth = w;
         reportedHeight = h;
         if (w <= 0 || h <= 0) return true;
-        nativeOnLayout(handle, w, h);
+        nativeOnSize(handle, w, h);
         return false;
     }
 
-    private static native void nativeOnLayout(long handle, int width, int height);
+    private static native void nativeOnSize(long handle, int width, int height);
 }

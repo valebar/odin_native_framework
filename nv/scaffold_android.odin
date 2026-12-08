@@ -2,23 +2,17 @@
 #+private
 package nv
 
-// Android scaffold backend: the overlay is a FrameLayout (the base MATCH_PARENT, the children
-// placed by FrameLayout.LayoutParams gravity, size and margins), the scrim a clickable translucent
-// View, the FAB an ImageButton (or a Button when it has a title) on an accent GradientDrawable, the
-// tab bar a LinearLayout of clickable icon + title items (the platform has no BottomNavigationView;
-// that is Material Components), and the timer nv.NvTimer (Handler.postDelayed). Every child of the
-// overlay is clickable, so a touch on it stops there instead of reaching the views under it (a
-// ViewGroup offers a touch to lower siblings when the top child ignores it). nv.NvTapListener
-// forwards the clicks; its `kind` says which handle it carries.
+// Android scaffold backend: the overlay is an nv.NvHolderView whose children the core places, the
+// scrim a clickable translucent View, the FAB an ImageButton (or a Button when it has a title) on an
+// accent GradientDrawable (56dp by its minimum size), the tab bar a LinearLayout of clickable icon +
+// title items (the platform has no BottomNavigationView; that is Material Components), and the
+// timer nv.NvTimer (Handler.postDelayed). Every child of the overlay is clickable, so a touch on it
+// stops there instead of reaching the views under it (a ViewGroup offers a touch to lower siblings
+// when the top child ignores it). nv.NvTapListener forwards the clicks; its `kind` says which
+// handle it carries.
 
 import "core:sys/posix"
 
-@(private) ANDROID_GRAVITY_START  :: 0x00800003
-@(private) ANDROID_GRAVITY_END    :: 0x00800005
-@(private) ANDROID_GRAVITY_CENTER_HORIZONTAL :: 0x01
-@(private) ANDROID_GRAVITY_TOP    :: 0x30
-@(private) ANDROID_GRAVITY_BOTTOM :: 0x50
-@(private) ANDROID_GRAVITY_CENTER_VERTICAL :: 0x10
 @(private) ANDROID_SHAPE_OVAL     :: 1 // GradientDrawable.OVAL
 
 @(private) TAP_SCRIM :: 0
@@ -41,55 +35,22 @@ _view_set_enabled :: proc(v: View, enabled: bool) {
 	view_group_set_descendant_focusability(g_android.env, jobject(v), enabled ? ANDROID_FOCUS_BEFORE_DESCENDANTS : ANDROID_FOCUS_BLOCK_DESCENDANTS)
 }
 
+// An nv.NvHolderView holding the base; the core places the children.
 @(private)
 _overlay_init :: proc(h: ^Overlay_Handle) {
 	env := g_android.env
-	frame := frame_layout_new(env, g_android.activity)
-	lp := frame_lp_new(env, LAYOUT_MATCH_PARENT, LAYOUT_MATCH_PARENT)
-	view_group_add_view(env, frame, jobject(h.base), lp)
-	jni_delete_local_ref(env, lp)
-	h.root = View(android_own_ref(env, frame))
-	jni_delete_local_ref(env, frame)
+	root := holder_view_new(env)
+	view_group_add_view_simple(env, root, jobject(h.base))
+	h.root = View(root)
 }
 
+// An added child goes above the earlier ones; the place is the core's.
 @(private)
 _overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
+	if !add do return
 	env := g_android.env
-	lp := overlay_lp(place)
-	if add {
-		view_set_clickable(env, jobject(child), true)
-		view_group_add_view(env, jobject(h.root), jobject(child), lp) // above the earlier ones
-	} else {
-		view_set_layout_params(env, jobject(child), lp)
-	}
-	jni_delete_local_ref(env, lp)
-}
-
-// A local ref to the child's FrameLayout.LayoutParams.
-@(private)
-overlay_lp :: proc(place: Overlay_Place) -> jobject {
-	env := g_android.env
-	size :: proc(a: Align, s: f64) -> int {
-		if a == .Fill do return LAYOUT_MATCH_PARENT
-		return s > 0 ? android_dp(s) : LAYOUT_WRAP_CONTENT
-	}
-	gravity := 0
-	switch place.h {
-	case .Start:  gravity |= ANDROID_GRAVITY_START
-	case .Center: gravity |= ANDROID_GRAVITY_CENTER_HORIZONTAL
-	case .End:    gravity |= ANDROID_GRAVITY_END
-	case .Fill:
-	}
-	switch place.v {
-	case .Start:  gravity |= ANDROID_GRAVITY_TOP
-	case .Center: gravity |= ANDROID_GRAVITY_CENTER_VERTICAL
-	case .End:    gravity |= ANDROID_GRAVITY_BOTTOM
-	case .Fill:
-	}
-	lp := frame_lp_new_gravity(env, size(place.h, place.width), size(place.v, place.height), gravity)
-	m := place.margin
-	view_group_margin_layout_params_set_margins(env, lp, android_dp(m.left), android_dp(m.top), android_dp(m.right), android_dp(m.bottom))
-	return lp
+	view_set_clickable(env, jobject(child), true)
+	view_group_add_view_simple(env, jobject(h.root), jobject(child))
 }
 
 @(private)
@@ -98,9 +59,7 @@ _overlay_scrim_init :: proc(h: ^Overlay_Handle) {
 	scrim := view_new(env, g_android.activity)
 	view_set_background_color(env, scrim, ANDROID_SCRIM_ARGB)
 	android_on_tap(env, scrim, h, TAP_SCRIM) // clickable: the touch stops at the scrim
-	lp := frame_lp_new(env, LAYOUT_MATCH_PARENT, LAYOUT_MATCH_PARENT)
-	view_group_add_view(env, jobject(h.root), scrim, lp)
-	jni_delete_local_ref(env, lp)
+	view_group_add_view_simple(env, jobject(h.root), scrim)
 	h.scrim = View(android_own_ref(env, scrim))
 	jni_delete_local_ref(env, scrim)
 }
@@ -177,6 +136,7 @@ _tabbar_init :: proc(h: ^Tabbar_Handle) {
 		title := text_view_new(env, activity)
 		text_view_set_text(env, title, t.title)
 		text_view_set_text_size(env, title, 12)
+		text_view_set_single_line(env, title) // measured at the titles' width, a wrapped one would make the bar taller
 		lp := linear_lp_new(env, LAYOUT_WRAP_CONTENT, LAYOUT_WRAP_CONTENT, 0)
 		view_group_add_view(env, item, title, lp)
 		jni_delete_local_ref(env, lp)
