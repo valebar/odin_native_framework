@@ -892,8 +892,8 @@ Container_Handle :: Handle(Container_State)
 	slot: Slot_Id,
 	container: Container,
 	ctx:       runtime.Context,
-	root:      View,   // the outer view, which includes the margin; embedded by the app
-	box:       rawptr, // backend: NSBox* / UIView* / GradientDrawable global ref / ^Linux_Container / HBRUSH
+	root:      View,   // embedded by the app: the margin box natively, the border box under the core's layout
+	box:       rawptr, // backend: GradientDrawable global ref / ^Linux_Container / HBRUSH; nil on Apple and the web
 }
 
 // What _container_update re-applies from h.container: the background color, the width / height.

@@ -15,7 +15,6 @@ _container_init :: proc(h: ^Container_State) {
 	if c.border_width > 0 do js_style(root, "box-shadow", fmt.tprintf("inset 0 0 0 %s %s", web_px(c.border_width), web_color(c.border_color)))
 	if c.radius > 0 do js_style(root, "border-radius", web_px(c.radius))
 	h.root = web_view(root)
-	h.box = rawptr(uintptr(root))
 	_container_update(h, {.Color})
 	if c.child != nil do js_append(root, web_id(c.child))
 }

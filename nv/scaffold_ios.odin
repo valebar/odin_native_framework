@@ -3,17 +3,18 @@
 package nv
 
 // iOS scaffold backend; the visibility and the timer are shared (appkit.odin). The overlay is a
-// UIView whose children are placed by anchor constraints. The scrim is an NVScrimView (a UIView)
-// whose touchesEnded:withEvent: reports the tap; a UIView takes the touches that land on it, so
-// the page under it gets nothing. The FAB is a system
-// UIButton with the accent background and a 28pt corner radius on its layer, its SF Symbol tinted
-// white. The tab bar is a standalone UITabBar whose NVTabBarDelegate reports the selection; it sits
+// plain UIView whose children the core places. The scrim is an NVScrimView (a UIView) whose
+// touchesEnded:withEvent: reports the tap; a UIView takes the touches that land on it, so the page
+// under it gets nothing. The FAB is an NVFabButton (a system UIButton whose intrinsic size is
+// Material's) with the accent background and a 28pt corner radius on its layer, its SF Symbol
+// tinted white. The tab bar is a standalone UITabBar whose NVTabBarDelegate reports the selection; it sits
 // at the bottom of the page's safe area, so it ends above the home indicator.
 
 import "base:intrinsics"
 import NS "core:sys/darwin/Foundation"
+import OBJC "core:sys/darwin/ObjectiveC"
 
-@(private) scrim_class, fab_target_class, tab_delegate_class: NS.Class
+@(private) scrim_class, fab_target_class, fab_button_class, tab_delegate_class: NS.Class
 
 // Owned by the current scope.
 // The scrim already takes the touches; this keeps a hardware keyboard's focus off the page too.
@@ -47,7 +48,10 @@ _fab_init :: proc(h: ^Fab_Handle) {
 	})
 	t := objc_own(objc_alloc_with_handle(cls, h)) // not retained by the button
 	f := &h.fab
-	button := ui_button_system() // autoreleased
+	fab := (^NS.Object)(rawptr(objc_class(&fab_button_class, "NVFabButton", "UIButton", {
+		{"intrinsicContentSize", auto_cast fab_intrinsic_size, "{CGSize=dd}@:"},
+	})))
+	button := send(^UI_Button, fab, "buttonWithType:", UI_BUTTON_TYPE_SYSTEM) // autoreleased
 	objc_own(button)->retain()
 	if image := fab_symbol(f.icon); image != nil do send(nil, button, "setImage:forState:", image, UI_CONTROL_STATE_NORMAL)
 	if f.title != "" {
@@ -58,11 +62,20 @@ _fab_init :: proc(h: ^Fab_Handle) {
 		send(nil, button, "setTitleEdgeInsets:", UI_Edge_Insets{0, 8, 0, -8})
 	}
 	send(nil, button, "setTintColor:", canvas_color({1, 1, 1, 1}))
-	fab_style(button, f.title != "", theme_palette().accent)
+	fab_style(button, theme_palette().accent)
 	ui_control_add_target(button, t, intrinsics.objc_find_selector("nvFab:"), UI_CONTROL_EVENT_TOUCH_UP_INSIDE)
 	h.root = View(button)
 	h.control = button
 	h.target = t
+}
+
+// Material's 56 × 56, or 56 high and the content's width (with its edge insets) for an extended one.
+@(private)
+fab_intrinsic_size :: proc "c" (self: NS.id, cmd: NS.SEL) -> NS.Size {
+	if send(^NS.Object, (^NS.Object)(self), "titleForState:", UI_CONTROL_STATE_NORMAL) == nil do return {56, 56}
+	sup := OBJC.objc_super{receiver = self, super_class = OBJC.class_getSuperclass(fab_button_class)}
+	size := (proc "c" (^OBJC.objc_super, NS.SEL) -> NS.Size)(rawptr(OBJC.objc_msgSendSuper))(&sup, cmd)
+	return {max(size.width, 56), 56}
 }
 
 // UIEdgeInsets: top, left, bottom, right.
@@ -116,104 +129,24 @@ tab_selected :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id, item: NS.id) {
 	tabbar_notify(h, int(object_tag((^NS.Object)(item))))
 }
 
-// The overlay's children with their constraints, so overlay_place can swap them: the array grows in
-// the scope it was made in at overlay_init (a later _overlay_place may run while another page's
-// scope is current).
-@(private) Apple_Overlay :: struct {
-	children: [dynamic]Apple_Overlay_Child,
-}
-
-// Per axis: the edge (or center) equality, a fixed size, and for a `sizes` child the inequalities
-// that keep it inside the overlay on both sides.
-@(private) Apple_Overlay_Child :: struct {
-	view:        ^NS.Object,
-	constraints: [8]^Layout_Constraint, // active; held by the views, deactivated on a new place
-	n:           int,
-}
-
-// A plain UIView with the base pinned to its edges.
+// A plain UIView holding the base; the core places the children.
 @(private)
 _overlay_init :: proc(h: ^Overlay_Handle) {
-	alloc := send(^NS.Object, objc_class_object("UIView"), "alloc")
-	root := objc_own(send(^NS.Object, alloc, "initWithFrame:", NS.Rect{}))
-	base := (^NS.Object)(h.base)
-	send(nil, base, "setTranslatesAutoresizingMaskIntoConstraints:", NS.BOOL(false))
-	send(nil, root, "addSubview:", base) // retains it; the base's +1 belongs to its creator's scope
-	layout_pin_edges(base, root)
-	// No intrinsic size of its own: the base and the `sizes` children's inequalities push it out,
-	// and this pulls it in to the largest of them.
-	layout_anchor_constant(anchor_width(root), 0, LAYOUT_PRIORITY_FITTING)
-	layout_anchor_constant(anchor_height(root), 0, LAYOUT_PRIORITY_FITTING)
-	o := scope_new_in(Apple_Overlay)
-	o.children = make([dynamic]Apple_Overlay_Child, scope_allocator(scope_current()))
-	h.native = o
+	root := objc_own(holder_view_new())
+	send(nil, root, "addSubview:", (^NS.Object)(h.base)) // retains it; the base's +1 belongs to its creator's scope
 	h.root = View(root)
 }
 
+// An added child goes above the earlier ones; the place is the core's.
 @(private)
 _overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
-	o := (^Apple_Overlay)(h.native)
-	if add {
-		v := (^NS.Object)(child)
-		send(nil, v, "setTranslatesAutoresizingMaskIntoConstraints:", NS.BOOL(false))
-		send(nil, (^NS.Object)(h.root), "addSubview:", v) // above the earlier ones
-		append(&o.children, Apple_Overlay_Child{view = v})
-	}
-	c: ^Apple_Overlay_Child
-	for &e in o.children do if e.view == (^NS.Object)(child) do c = &e
-	if c == nil do return
-	for k in c.constraints[:c.n] do send(nil, k, "setActive:", NS.BOOL(false))
-	c.n = 0
-	activate :: proc "c" (c: ^Apple_Overlay_Child, k: ^Layout_Constraint) {
-		send(nil, k, "setActive:", NS.BOOL(true))
-		c.constraints[c.n] = k
-		c.n += 1
-	}
-	equal :: proc "c" (a, b: ^Layout_Anchor, constant: NS.Float) -> ^Layout_Constraint {
-		return send(^Layout_Constraint, a, "constraintEqualToAnchor:constant:", b, constant)
-	}
-	sized :: proc "c" (a: ^Layout_Anchor, constant: NS.Float) -> ^Layout_Constraint {
-		return send(^Layout_Constraint, a, "constraintEqualToConstant:", constant)
-	}
-	inside :: proc "c" (a, b: ^Layout_Anchor, constant: NS.Float) -> ^Layout_Constraint { // a >= b + constant
-		return send(^Layout_Constraint, a, "constraintGreaterThanOrEqualToAnchor:constant:", b, constant)
-	}
-	v, root := c.view, (^NS.Object)(h.root)
-	m := place.margin
-	if place.sizes && place.h != .Fill {
-		activate(c, inside(anchor_leading(v), anchor_leading(root), NS.Float(m.left)))
-		activate(c, inside(anchor_trailing(root), anchor_trailing(v), NS.Float(m.right)))
-	}
-	if place.sizes && place.v != .Fill {
-		activate(c, inside(anchor_top(v), anchor_top(root), NS.Float(m.top)))
-		activate(c, inside(anchor_bottom(root), anchor_bottom(v), NS.Float(m.bottom)))
-	}
-	switch place.h {
-	case .Start:  activate(c, equal(anchor_leading(v), anchor_leading(root), NS.Float(m.left)))
-	case .End:    activate(c, equal(anchor_trailing(root), anchor_trailing(v), NS.Float(m.right)))
-	case .Center: activate(c, equal(anchor_center_x(v), anchor_center_x(root), 0))
-	case .Fill:
-		activate(c, equal(anchor_leading(v), anchor_leading(root), NS.Float(m.left)))
-		activate(c, equal(anchor_trailing(root), anchor_trailing(v), NS.Float(m.right)))
-	}
-	if place.h != .Fill && place.width > 0 do activate(c, sized(anchor_width(v), NS.Float(place.width)))
-	switch place.v {
-	case .Start:  activate(c, equal(anchor_top(v), anchor_top(root), NS.Float(m.top)))
-	case .End:    activate(c, equal(anchor_bottom(root), anchor_bottom(v), NS.Float(m.bottom)))
-	case .Center: activate(c, equal(anchor_center_y(v), anchor_center_y(root), 0))
-	case .Fill:
-		activate(c, equal(anchor_top(v), anchor_top(root), NS.Float(m.top)))
-		activate(c, equal(anchor_bottom(root), anchor_bottom(v), NS.Float(m.bottom)))
-	}
-	if place.v != .Fill && place.height > 0 do activate(c, sized(anchor_height(v), NS.Float(place.height)))
+	if add do send(nil, (^NS.Object)(h.root), "addSubview:", (^NS.Object)(child))
 }
 
 // The scrim (`scrim_new`) is owned by the scope, black at 40% and reporting a tap.
 @(private)
 _overlay_scrim_init :: proc(h: ^Overlay_Handle) {
 	scrim := scrim_new(h)
-	send(nil, scrim, "setTranslatesAutoresizingMaskIntoConstraints:", NS.BOOL(false))
 	send(nil, (^NS.Object)(h.root), "addSubview:", scrim)
-	layout_pin_edges(scrim, (^NS.Object)(h.root))
 	h.scrim = View(scrim)
 }

@@ -46,9 +46,6 @@ UI_List_Content_Configuration :: struct { using _: NS.Object }
 @(objc_class="NSIndexPath")
 Index_Path :: struct { using _: NS.Object }
 
-@(objc_class="UIStackView")
-UI_Stack_View :: struct { using _: UI_View }
-
 @(objc_class="UILabel")
 UI_Label :: struct { using _: UI_View }
 
@@ -72,9 +69,6 @@ UI_Bar_Button_Item :: struct { using _: NS.Object }
 
 @(objc_class="UINavigationItem")
 UI_Navigation_Item :: struct { using _: NS.Object }
-
-@(objc_class="UILayoutGuide")
-UI_Layout_Guide :: struct { using _: NS.Object }
 
 @(objc_class="UIGestureRecognizer")
 UI_Gesture_Recognizer :: struct { using _: NS.Object }
@@ -100,6 +94,7 @@ UI_USER_INTERFACE_STYLE_LIGHT           :: NS.Integer(1)
 UI_BUTTON_TYPE_SYSTEM                   :: NS.Integer(1)
 UI_BAR_BUTTON_ITEM_STYLE_PLAIN          :: NS.Integer(0)
 UI_CONTROL_STATE_NORMAL                 :: NS.UInteger(0)
+UI_VIEW_AUTORESIZING_FLEXIBLE_SIZE      :: NS.UInteger(2 | 16) // FlexibleWidth | FlexibleHeight
 UI_CONTROL_EVENT_TOUCH_UP_INSIDE        :: NS.UInteger(1 << 6)
 UI_CONTROL_EVENT_EDITING_CHANGED        :: NS.UInteger(1 << 17)
 UI_CONTROL_EVENT_EDITING_DID_END_ON_EXIT :: NS.UInteger(1 << 19) // Return; also dismisses the keyboard
@@ -157,10 +152,6 @@ ui_view_set_hidden :: proc "c" (v: ^UI_View, hidden: NS.BOOL) {
 	send(nil, v, "setHidden:", hidden)
 }
 
-ui_view_set_translates_autoresizing_mask :: proc "c" (v: ^UI_View, translates: NS.BOOL) {
-	send(nil, v, "setTranslatesAutoresizingMaskIntoConstraints:", translates)
-}
-
 // Makes any first responder in the view's tree resign, which dismisses the keyboard.
 ui_view_end_editing :: proc "c" (v: ^UI_View) {
 	send(nil, v, "endEditing:", NS.BOOL(true))
@@ -183,14 +174,6 @@ ui_view_set_layer_border :: proc "c" (v: ^UI_View, c: ^UI_Color, width: NS.Float
 ui_view_set_masks_to_bounds :: proc "c" (v: ^UI_View, masks: NS.BOOL) {
 	layer := send(^NS.Object, v, "layer")
 	send(nil, layer, "setMasksToBounds:", masks)
-}
-
-// Adds `child` to `parent` and pins its edges to the parent's safe area.
-ui_view_pin_to_safe_area :: proc "c" (child, parent: ^UI_View) {
-	ui_view_set_translates_autoresizing_mask(child, false)
-	ui_view_add_subview(parent, child)
-	guide := send(^UI_Layout_Guide, parent, "safeAreaLayoutGuide")
-	layout_pin_edges(child, guide)
 }
 
 // The controller's view, loaded on first access.
@@ -331,35 +314,6 @@ ui_list_content_set_secondary_text :: proc "c" (cfg: ^UI_List_Content_Configurat
 
 index_path_row :: proc "c" (ip: ^Index_Path) -> NS.Integer {
 	return send(NS.Integer, ip, "row")
-}
-
-// axis: UILayoutConstraintAxis, same values as Axis.
-ui_view_set_content_hugging_priority :: proc "c" (v: ^UI_View, priority: f32, axis: NS.Integer) {
-	send(nil, v, "setContentHuggingPriority:forAxis:", priority, axis)
-}
-
-ui_view_set_content_compression_resistance_priority :: proc "c" (v: ^UI_View, priority: f32, axis: NS.Integer) {
-	send(nil, v, "setContentCompressionResistancePriority:forAxis:", priority, axis)
-}
-
-// Returns an owned (+1) stack view. Distribution and alignment default to Fill.
-ui_stack_view_new :: proc "c" () -> ^UI_Stack_View {
-	sv := send(^UI_Stack_View, UI_Stack_View, "alloc")
-	return send(^UI_Stack_View, sv, "initWithFrame:", NS.Rect{})
-}
-
-// UILayoutConstraintAxis, same values as Axis.
-ui_stack_view_set_axis :: proc "c" (sv: ^UI_Stack_View, axis: NS.Integer) {
-	send(nil, sv, "setAxis:", axis)
-}
-
-ui_stack_view_set_spacing :: proc "c" (sv: ^UI_Stack_View, spacing: NS.Float) {
-	send(nil, sv, "setSpacing:", spacing)
-}
-
-// Also clears translatesAutoresizingMaskIntoConstraints on the child.
-ui_stack_view_add_arranged_subview :: proc "c" (sv: ^UI_Stack_View, v: ^UI_View) {
-	send(nil, sv, "addArrangedSubview:", v)
 }
 
 // Returns an owned (+1) label.

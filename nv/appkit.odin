@@ -3,11 +3,12 @@
 package nv
 
 // Objective-C helpers shared by the macOS and iOS backends: `send`, `ns_string`, runtime classes
-// and ownership (objc_class, objc_own), the bar's action target and the Auto Layout helpers (iOS;
-// macOS is laid out by the core, node_macos.odin).
+// and ownership (objc_class, objc_own), the bar's action target and the anchor helpers (inside a
+// few macOS controls; the core lays out the widgets, node_macos.odin / node_ios.odin).
 // The AppKit-only bindings are in appkit_macos.odin, the UIKit ones in uikit.odin.
 
 import "base:intrinsics"
+import "core:math"
 import NS "core:sys/darwin/Foundation"
 import OBJC "core:sys/darwin/ObjectiveC"
 
@@ -154,25 +155,11 @@ array_with_objects :: proc "c" (objects: [^]^NS.Object, count: int) -> ^NS.Array
 @(objc_class="NSLayoutConstraint")
 Layout_Constraint :: struct { using _: NS.Object }
 
-// NSLayoutAttribute / NSLayoutRelation
-LAYOUT_ATTRIBUTE_WIDTH  :: NS.Integer(7)
-LAYOUT_ATTRIBUTE_HEIGHT :: NS.Integer(8)
-LAYOUT_RELATION_EQUAL   :: NS.Integer(0)
-
 // NSLayoutPriority / UILayoutPriority
 LAYOUT_PRIORITY_REQUIRED :: f32(1000)
-LAYOUT_PRIORITY_FLEX     :: f32(1)
-LAYOUT_PRIORITY_FIXED    :: f32(751) // a container's fixed size: above a child's default 750, below the stack's required stretch
-LAYOUT_PRIORITY_FITTING  :: f32(50)  // NSLayoutPriorityFittingSizeCompression: an overlay shrinks to its largest child
+LAYOUT_PRIORITY_FITTING  :: f32(50) // NSLayoutPriorityFittingSizeCompression
 
-// Activates `a.attr == b.attr * multiplier`.
-layout_constraint_equal :: proc "c" (a: NS.id, b: NS.id, attr: NS.Integer, multiplier: NS.Float) {
-	c := send(^Layout_Constraint, Layout_Constraint, "constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:",
-		a, attr, LAYOUT_RELATION_EQUAL, b, attr, multiplier, NS.Float(0))
-	send(nil, c, "setActive:", NS.BOOL(true))
-}
-
-// NSLayoutAnchor exists in both AppKit and UIKit: the anchor API positions the dialog card on both.
+// NSLayoutAnchor exists in both AppKit and UIKit.
 @(objc_class="NSLayoutAnchor")
 Layout_Anchor :: struct { using _: NS.Object }
 
@@ -217,72 +204,13 @@ layout_anchor_equal_priority :: proc "c" (a, b: ^Layout_Anchor, priority: f32) {
 	send(nil, c, "setActive:", NS.BOOL(true))
 }
 
-// Pins every edge of `child` to `parent` (both already in the same hierarchy).
-layout_pin_edges :: proc "c" (child, parent: ^NS.Object) {
-	layout_anchor_equal(anchor_top(child), anchor_top(parent))
-	layout_anchor_equal(anchor_bottom(child), anchor_bottom(parent))
-	layout_anchor_equal(anchor_leading(child), anchor_leading(parent))
-	layout_anchor_equal(anchor_trailing(child), anchor_trailing(parent))
-}
-
-// Pins a Layout's child (layout_ios.odin): top and leading required, trailing
-// and bottom at LAYOUT_PRIORITY_CHILD, below everything that sizes a view from outside (a stack's
-// cross-axis fill, the page's 499, the window's), so the Layout takes the size its parent gives it,
-// whatever the child's natural size (Flutter's LayoutBuilder); the child, whose hugging the
-// backends drop to 1, still stretches to it, and on_layout resizes what is fixed inside.
-LAYOUT_PRIORITY_CHILD :: f32(100)
-
-layout_pin_child :: proc "c" (child, parent: ^NS.Object) {
-	layout_anchor_equal(anchor_top(child), anchor_top(parent))
-	layout_anchor_equal(anchor_leading(child), anchor_leading(parent))
-	layout_anchor_equal_priority(anchor_bottom(child), anchor_bottom(parent), LAYOUT_PRIORITY_CHILD)
-	layout_anchor_equal_priority(anchor_trailing(child), anchor_trailing(parent), LAYOUT_PRIORITY_CHILD)
-}
-
-// Pins `child` inside `parent` (both already in the same hierarchy) at the given distances from
-// each edge.
-layout_pin_insets :: proc "c" (child, parent: ^NS.Object, top, leading, bottom, trailing: NS.Float) {
-	layout_anchor_equal_offset(anchor_top(child), anchor_top(parent), top)
-	layout_anchor_equal_offset(anchor_leading(child), anchor_leading(parent), leading)
-	layout_anchor_equal_offset(anchor_bottom(parent), anchor_bottom(child), bottom)
-	layout_anchor_equal_offset(anchor_trailing(parent), anchor_trailing(child), trailing)
-}
-
-// Places the dialog card in `host` (both Auto Layout): centered, `width` wide unless the host is
-// narrower than that plus `margin` per side, with `body` filling it. The card's height follows the
-// body.
-layout_dialog_card :: proc "c" (card, body, host: ^NS.Object, width, margin: NS.Float) {
-	layout_anchor_equal(anchor_center_x(card), anchor_center_x(host))
-	layout_anchor_equal(anchor_center_y(card), anchor_center_y(host))
-	layout_anchor_constant(anchor_width(card), width, 999)
-	layout_anchor_at_most(anchor_width(card), anchor_width(host), -2 * margin)
-	layout_pin_insets(body, card, 0, 0, 0, 0) // the body's Container pads it (dialog_present)
-}
-
-// Ties the main-axis size of every flex child to the first flex child, in the ratio of their
-// weights. Together with a low hugging priority this gives exact Flutter weights in a stack view.
-flex_link_sizes :: proc(children: []Flex_Child, axis: Axis) {
-	attr := axis == .Vertical ? LAYOUT_ATTRIBUTE_HEIGHT : LAYOUT_ATTRIBUTE_WIDTH
-	first: Flex_Child
-	for c in children {
-		if c.flex <= 0 do continue
-		if first.view == nil {
-			first = c
-			continue
-		}
-		layout_constraint_equal(NS.id(c.view), NS.id(first.view), attr, NS.Float(c.flex) / NS.Float(first.flex))
-	}
-}
-
-// The root's intrinsic size: a fixed width / height plus the margin, or -1 (NSViewNoIntrinsicMetric,
-// UIViewNoIntrinsicMetric) for an axis that follows the child.
-@(private)
-container_intrinsic :: proc "c" (h: ^Container_State) -> NS.Size {
-	c := &h.container
-	return {
-		c.width > 0 ? NS.Float(c.width + c.margin.left + c.margin.right) : -1,
-		c.height > 0 ? NS.Float(c.height + c.margin.top + c.margin.bottom) : -1,
-	}
+// `r` with its edges on whole pixels at `scale`. A half pixel (a centred view) rounds up on both
+// edges, whatever the float noise, so the size stays.
+pixel_rect :: proc(r: NS.Rect, scale: f64) -> NS.Rect {
+	snap :: proc(x, scale: f64) -> f64 { return math.floor(x * scale + 0.5 + 1e-6) / scale }
+	x0, y0 := snap(f64(r.origin.x), scale), snap(f64(r.origin.y), scale)
+	x1, y1 := snap(f64(r.origin.x + r.size.width), scale), snap(f64(r.origin.y + r.size.height), scale)
+	return {{NS.Float(x0), NS.Float(y0)}, {NS.Float(x1 - x0), NS.Float(y1 - y0)}}
 }
 
 // ---- Scaffold pieces shared by both backends (see Scaffold); setHidden: is the same selector on
@@ -340,24 +268,13 @@ fab_symbol :: proc "c" (icon: Icon) -> ^NS.Object {
 }
 
 // The FAB's round accent background and shadow, on its layer (the macOS button is made
-// layer-backed first). Fixed 56 high; 56 wide for an icon-only one, else at least that (iOS by
-// constraints, macOS by NVFabButton's intrinsic size).
+// layer-backed first). Its size is NVFabButton's intrinsic one.
 @(private)
-fab_style :: proc "c" (v: ^NS.Object, extended: bool, accent: Color) {
+fab_style :: proc "c" (v: ^NS.Object, accent: Color) {
 	layer := send(^NS.Object, v, "layer")
 	send(nil, layer, "setBackgroundColor:", send(rawptr, canvas_color(accent), "CGColor"))
 	send(nil, layer, "setCornerRadius:", NS.Float(28))
 	send(nil, layer, "setShadowOpacity:", f32(0.3))
 	send(nil, layer, "setShadowRadius:", NS.Float(4))
 	send(nil, layer, "setShadowOffset:", NS.Size{0, IS_IOS ? 2 : -2}) // the macOS layer is not flipped
-	when IS_IOS {
-		send(nil, v, "setTranslatesAutoresizingMaskIntoConstraints:", NS.BOOL(false))
-		layout_anchor_constant(anchor_height(v), 56, LAYOUT_PRIORITY_REQUIRED)
-		if !extended {
-			layout_anchor_constant(anchor_width(v), 56, LAYOUT_PRIORITY_REQUIRED)
-		} else {
-			c := send(^Layout_Constraint, anchor_width(v), "constraintGreaterThanOrEqualToConstant:", NS.Float(56))
-			send(nil, c, "setActive:", NS.BOOL(true))
-		}
-	}
 }

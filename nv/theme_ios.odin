@@ -64,5 +64,8 @@ theme_install :: proc(w: ^UI_Window) {
 @(private)
 trait_view_changed :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
 	context = g_app.ctx
+	callback_enter()
+	defer callback_exit()
+	node_remeasure_all() // a size class changes intrinsic sizes (a landscape tab bar is shorter)
 	theme_notify()
 }

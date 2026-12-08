@@ -9,7 +9,6 @@ package nv
 // their holders (dialog_macos.odin, nav_macos.odin).
 
 import NS "core:sys/darwin/Foundation"
-import "core:math"
 
 _view_place :: proc(v: View, r: Rect) {
 	if dialog_body_place(v, r) || nav_bar_view_place(v, r) do return
@@ -33,11 +32,7 @@ _view_measure :: proc(v: View) -> [2]f64 {
 // `r` with its edges on the window's backing pixels.
 macos_pixel_rect :: proc(r: NS.Rect) -> NS.Rect {
 	scale := f64(send(NS.Float, g_macos.window, "backingScaleFactor"))
-	if scale <= 0 do scale = 2
-	snap :: proc(x, scale: f64) -> f64 { return math.round(x * scale) / scale }
-	x0, y0 := snap(f64(r.origin.x), scale), snap(f64(r.origin.y), scale)
-	x1, y1 := snap(f64(r.origin.x + r.size.width), scale), snap(f64(r.origin.y + r.size.height), scale)
-	return {{NS.Float(x0), NS.Float(y0)}, {NS.Float(x1 - x0), NS.Float(y1 - y0)}}
+	return pixel_rect(r, scale > 0 ? scale : 2)
 }
 
 // A flipped NSView: the core's views that hold others (Row / Column, Container, the overlays,

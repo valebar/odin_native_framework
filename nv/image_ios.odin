@@ -2,12 +2,10 @@
 #+private
 package nv
 
-// iOS image backend: a UIImageView subclass, NVImageView, registered at runtime only to report the
-// natural size as its intrinsicContentSize. UIKit scales the image by contentMode and clips.
+// iOS image backend: a UIImageView, which the core places at its natural size. UIKit scales the
+// image by contentMode and clips.
 
 import NS "core:sys/darwin/Foundation"
-
-@(private) image_class: NS.Class
 
 // UIViewContentMode, indexed by Fit.
 @(private) image_content_modes := [Fit]NS.Integer{
@@ -18,11 +16,8 @@ import NS "core:sys/darwin/Foundation"
 
 @(private)
 _image_init :: proc(h: ^Image_State) {
-	cls := objc_class(&image_class, "NVImageView", "UIImageView", {
-		{"intrinsicContentSize", auto_cast image_intrinsic_size, "{CGSize=dd}@:"},
-	})
-	obj := objc_alloc_with_handle(cls, h)
-	view := objc_own(send(^UI_View, (^UI_View)(obj), "initWithFrame:", NS.Rect{}))
+	alloc := send(^UI_View, objc_class_object("UIImageView"), "alloc")
+	view := objc_own(send(^UI_View, alloc, "initWithFrame:", NS.Rect{}))
 	send(nil, view, "setContentMode:", image_content_modes[h.image.fit])
 	send(nil, view, "setClipsToBounds:", NS.BOOL(true))
 
@@ -37,11 +32,4 @@ _image_set_bitmap :: proc(h: ^Image_State) {
 	image: ^NS.Object
 	if h.bitmap != nil do image = send(^NS.Object, UI_Image, "imageWithCGImage:", h.bitmap.native)
 	send(nil, view, "setImage:", image)
-	send(nil, view, "invalidateIntrinsicContentSize")
-}
-
-@(private)
-image_intrinsic_size :: proc "c" (self: NS.id, _: NS.SEL) -> NS.Size {
-	s := image_natural_size(objc_handle(self, Image_State))
-	return {NS.Float(s.x), NS.Float(s.y)}
 }

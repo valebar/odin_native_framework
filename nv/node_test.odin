@@ -118,14 +118,15 @@ test_node_container :: proc(t: ^testing.T) {
 @(test)
 test_node_overlay :: proc(t: ^testing.T) {
 	base := leaf(0, 0)
-	fab, title, snack, free := leaf(56, 56), leaf(100, 20), leaf(300, 10), leaf(500, 500)
+	fab, title, snack, free, wide := leaf(56, 56), leaf(100, 20), leaf(300, 10), leaf(500, 500), leaf(450, 20)
 	o := new(Node, context.temp_allocator)
 	layers := make([dynamic]Node_Layer, context.temp_allocator)
 	append(&layers,
 		Node_Layer{fab, {h = .End, v = .End, margin = insets_all(16), sizes = true}},
 		Node_Layer{title, {h = .Center, v = .Center, sizes = true}},
 		Node_Layer{snack, {h = .Fill, v = .End, margin = insets_all(8), height = 48}},
-		Node_Layer{free, {h = .Start, v = .Start, width = 30, height = 40, margin = {left = 5, top = 6}}})
+		Node_Layer{free, {h = .Start, v = .Start, width = 30, height = 40, margin = {left = 5, top = 6}}},
+		Node_Layer{wide, {h = .Start, v = .End, margin = {left = 16, bottom = 16}}})
 	o.kind = Node_Overlay{base, layers}
 	node_place(o, {0, 0, 400, 300})
 	testing.expect_value(t, base.rect, Rect{0, 0, 400, 300})
@@ -133,6 +134,7 @@ test_node_overlay :: proc(t: ^testing.T) {
 	testing.expect_value(t, title.rect, Rect{150, 140, 100, 20})
 	testing.expect_value(t, snack.rect, Rect{8, 244, 384, 48})
 	testing.expect_value(t, free.rect, Rect{5, 6, 30, 40})
+	testing.expect_value(t, wide.rect, Rect{16, 264, 384, 20}) // a natural size no wider than fits
 
 	// Only `sizes` layers count, with their margins; a hidden one doesn't.
 	testing.expect_value(t, node_natural(o), [2]f64{100, 88})

@@ -1,4 +1,4 @@
-#+build linux, windows, darwin:ios
+#+build linux, windows
 #+private
 package nv
 

@@ -203,3 +203,23 @@ whether a Container clips.
   and the Scaffold demo is laid out right (Auto Layout ended its page short, on `main` too, so the
   FAB and the tab bar sat at the top). Scaffold flow (FAB, SnackBar, drawer, tabs, full screen)
   checked by eye on the new build only.
+- 3d iOS (done): `core_layout` on for every Darwin target; `node_ios.odin` sets frames (alignment
+  rect, screen pixels, `pixel_rect` shared with macOS, which now rounds a half pixel the same way
+  on both edges) in plain holder views (`holder_view_new`) and measures by `intrinsicContentSize`,
+  else `sizeThatFits:`. UIStackView, NVContainerView, NVLayoutView, the overlay's constraints, the
+  FAB's size constraints and the safe-area pinning are gone (with the Auto Layout helpers only iOS
+  used); the page root sits in a holder that `viewDidLayoutSubviews` frames to the safe area (the
+  keyboard's inset included); the dialog card and the bar views' wrappers take their sizes from the
+  core's (a bar view no taller than `Backend.bar_view_height`, 44, children included); a page
+  revealed under the top one (a swipe back) is laid out at once (`nav_layout_shown`); a trait
+  change (rotation) re-measures every leaf. Core change: an overlay child's natural
+  size is clamped to the space inside the margins (`overlay_span`, `test_node_overlay`), as
+  Android, GTK and the old iOS did. Verified on the iPhone 17 simulator against this tree's HEAD by
+  every view's window frame through lldb: the example's 20-step walk (dialogs, bar actions,
+  push / pop, Bench, Scaffold, drawer, Theme), the FAB / SnackBar, the three tabs, landscape
+  (Scaffold, root, dialogs, a dialog open across rotations) and a keyboard-sized safe-area inset;
+  The consumer app's connecting, drawer, group menu, search and setups screens. Differences: the
+  landscape Add page (Auto Layout crushed its buttons to 0pt), and the consumer app's settings / about bar
+  canvas at its natural 30 × 28 instead of UIKit's 44 × 36 (it draws nothing there). Not verified:
+  a device, a real on-screen keyboard, the consumer app's live / config tabs' bar views on iOS (the smoke
+  modes stop at the setups page there).

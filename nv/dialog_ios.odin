@@ -4,9 +4,9 @@ package nv
 
 // iOS dialog backend: the card is a UIView (tertiary system background, or white with the light
 // interface style for a light dialog, which its subviews inherit; rounded layer) added to the
-// navigation controller's view, which puts it over the navigation bar too, and placed by Auto
-// Layout (layout_dialog_card in appkit.odin); a modal dialog first adds a translucent black view
-// pinned to the host's edges, with a UITapGestureRecognizer that reports a tap for a dismissible
+// navigation controller's view, which puts it over the navigation bar too, centred at its body's
+// size (the core's); a modal dialog first adds a translucent black view over the whole host, with a
+// UITapGestureRecognizer that reports a tap for a dismissible
 // dialog (a tap on the card is the card's). A UIView takes the touches that land on it, so the
 // scrim blocks the page and the bar by existing; the swipe-back gesture is turned off while a
 // modal dialog is visible. The card and the scrim are retained and autoreleased before removal,
@@ -34,10 +34,10 @@ _dialog_show :: proc(h: ^Dialog_State) {
 		tap = send(^NS.Object, tap, "initWithTarget:action:", g_dialog_scrim_target, intrinsics.objc_find_selector("nvScrim:"))
 		send(nil, scrim, "addGestureRecognizer:", tap)
 		tap->release() // the scrim owns it
-		ui_view_set_translates_autoresizing_mask(scrim, false)
+		send(nil, scrim, "setFrame:", send(NS.Rect, host, "bounds"))
+		send(nil, scrim, "setAutoresizingMask:", UI_VIEW_AUTORESIZING_FLEXIBLE_SIZE)
 		ui_view_add_subview(host, scrim)
 		scrim->release() // the host owns it
-		layout_pin_edges(scrim, host)
 		h.scrim = scrim
 	}
 
@@ -50,15 +50,11 @@ _dialog_show :: proc(h: ^Dialog_State) {
 	}
 	ui_view_set_corner_radius(card, NS.Float(dialog_radius(h, 14)))
 	ui_view_set_masks_to_bounds(card, true) // a small Dialog.padding leaves the body at the corners
-	ui_view_set_translates_autoresizing_mask(card, false)
 	ui_view_add_subview(host, card) // after the scrim: above it
 	card->release()
 	h.card = card
 
-	body := (^UI_View)(h.body)
-	ui_view_set_translates_autoresizing_mask(body, false)
-	ui_view_add_subview(card, body) // the body keeps its own +1 until _dialog_close
-	layout_dialog_card(card, body, host, NS.Float(dialog_width(h)), 16)
+	ui_view_add_subview(card, (^UI_View)(h.body)) // the body keeps its own +1 until _dialog_close
 	if h.dialog.modal do ui_view_end_editing(host) // the page's field gives up the keyboard
 	ios_dialog_apply_modal()
 }
@@ -75,6 +71,35 @@ _dialog_close :: proc(h: ^Dialog_State) {
 	}
 	scope_retire(h.scope)
 	ios_dialog_apply_modal()
+}
+
+// The core places a dialog's body: the card takes its size, centred in the host.
+@(private)
+dialog_body_place :: proc(v: View, r: Rect) -> bool {
+	for h in g_dialogs {
+		if h.body != v || h.card == nil do continue
+		dialog_card_center(h, r.w, r.h)
+		send(nil, (^NS.Object)(v), "setFrame:", NS.Rect{{0, 0}, {NS.Float(r.w), NS.Float(r.h)}})
+		return true
+	}
+	return false
+}
+
+// After the host's size changed.
+@(private)
+dialog_cards_center :: proc() {
+	for h in g_dialogs {
+		if h.card == nil do continue
+		size := send(NS.Rect, (^NS.Object)(h.body), "frame").size
+		dialog_card_center(h, f64(size.width), f64(size.height))
+	}
+}
+
+@(private)
+dialog_card_center :: proc(h: ^Dialog_State, w, height: f64) {
+	host := send(NS.Rect, ui_view_controller_view(g_app.nav), "bounds").size
+	r := NS.Rect{{NS.Float((f64(host.width) - w) / 2), NS.Float((f64(host.height) - height) / 2)}, {NS.Float(w), NS.Float(height)}}
+	send(nil, (^NS.Object)(h.card), "setFrame:", ios_pixel_rect(r))
 }
 
 @(private)

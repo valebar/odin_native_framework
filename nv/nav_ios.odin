@@ -22,17 +22,20 @@ import OBJC "core:sys/darwin/ObjectiveC"
 	scope: ^Scope,
 }
 
-// Returns an owned (+1) controller showing the page's view, pinned to the safe area and above the
-// keyboard: a stack view doesn't inset itself like a table view does, so it would slide under the
-// navigation bar.
+// Returns an owned (+1) controller showing the page's view in a holder that page_did_layout frames
+// to the safe area, which ends above the bar and the keyboard (app_ios.odin).
 @(private)
 page_controller_new :: proc(e: ^Page_State) -> ^UI_View_Controller {
 	cls := objc_class(&page_controller_class, "NVPageController", "UIViewController", {
 		{"didMoveToParentViewController:", auto_cast page_did_move, "v@:@"},
+		{"viewDidLayoutSubviews", auto_cast page_did_layout, "v@:"},
 	})
 	container := ui_view_new()
 	ui_view_set_background_color(container, ui_color_system_background())
-	ui_view_pin_to_safe_area((^UI_View)(e.root), container)
+	holder := holder_view_new()
+	ui_view_add_subview(container, holder)
+	holder->release()
+	ui_view_add_subview(holder, (^UI_View)(e.root)) // retains it; the root's +1 belongs to the page's scope
 	vc := send(^UI_View_Controller, (^UI_View_Controller)(OBJC.class_createInstance(cls, 0)), "init")
 	ui_view_controller_set_view(vc, container)
 	container->release()
@@ -72,15 +75,15 @@ ios_apply_leading :: proc(vc: ^UI_View_Controller, e: ^Page_State) {
 }
 
 // An owned (+1) bar item showing `view` (a page's bar_leading or bar_trailing) in a wrapper of its
-// natural size, at most the bar's height.
+// natural size, at most the bar's height; the bar sizes the item from the wrapper's frame.
 @(private)
 ios_custom_item :: proc(view: ^UI_View) -> ^NS.Object {
+	size := bar_view_size(node_natural(node_of(View(view))))
+	frame := NS.Rect{{0, 0}, {NS.Float(size.x), NS.Float(size.y)}}
 	wrapper := ui_view_new()
-	ui_view_set_translates_autoresizing_mask(view, false)
+	send(nil, wrapper, "setFrame:", frame)
 	ui_view_add_subview(wrapper, view)
-	layout_pin_edges(view, wrapper)
-	at_most := send(^Layout_Constraint, anchor_height(view), "constraintLessThanOrEqualToConstant:", NS.Float(44)) // the bar's height
-	send(nil, at_most, "setActive:", NS.BOOL(true))
+	send(nil, view, "setFrame:", frame)
 	alloc := send(^NS.Object, objc_class_object("UIBarButtonItem"), "alloc")
 	item := send(^NS.Object, alloc, "initWithCustomView:", wrapper)
 	wrapper->release()
@@ -88,6 +91,49 @@ ios_custom_item :: proc(view: ^UI_View) -> ^NS.Object {
 		send(nil, item, "setHidesSharedBackground:", NS.BOOL(true)) // iOS 26: no glass capsule around it
 	}
 	return item
+}
+
+// viewDidLayoutSubviews: the holder takes the safe area and the page its size.
+@(private)
+page_did_layout :: proc "c" (self: NS.id, cmd: NS.SEL) {
+	objc_send_super(self, page_controller_class, cmd)
+	context = g_app.ctx
+	view := send(^NS.Object, (^NS.Object)(self), "view")
+	frame := ios_pixel_rect(send(NS.Rect, send(^NS.Object, view, "safeAreaLayoutGuide"), "layoutFrame"))
+	holder := send(^NS.Object, send(^NS.Array, view, "subviews"), "firstObject")
+	send(nil, holder, "setFrame:", frame)
+	w, h := f64(frame.size.width), f64(frame.size.height)
+	for e, i in g_nav do if e.native == rawptr(self) {
+		// UIKit lays out a covered page's view only while it shows (a swipe back reveals it).
+		if i == len(g_nav) - 1 do nav_layout_notify(e, w, h)
+		else do nav_layout_shown(e, w, h)
+		return
+	}
+}
+
+// A bar view's size: at most the bar's height (the core places it so).
+@(private)
+bar_view_size :: proc(size: [2]f64) -> [2]f64 {
+	return {size.x, min(size.y, g_backend.bar_view_height)}
+}
+
+// The core places the top page's bar view at its natural size: its item is made again for a new one.
+@(private)
+nav_bar_view_place :: proc(v: View, r: Rect) -> bool {
+	if len(g_nav) == 0 do return false
+	e := g_nav[len(g_nav) - 1]
+	if v != e.bar_leading && v != e.bar_trailing do return false
+	size := bar_view_size({r.w, r.h})
+	view := (^NS.Object)(v)
+	if wrapper := send(^NS.Object, view, "superview"); wrapper != nil {
+		have := send(NS.Rect, wrapper, "frame").size
+		if f64(have.width) == size.x && f64(have.height) == size.y do return true // already that size (just made)
+	}
+	if vc := (^UI_View_Controller)(e.native); vc != nil {
+		if v == e.bar_leading do ios_apply_leading(vc, e)
+		else do ios_apply_actions(vc, e)
+	}
+	return true
 }
 
 // Every page has its own controller, so a lower page can be updated too.

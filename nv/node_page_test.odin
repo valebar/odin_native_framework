@@ -175,6 +175,34 @@ test_layout_covered_page_waits :: proc(t: ^testing.T) {
 	testing.expect_value(t, g_nodes[view(p.b)].rect, Rect{74, 0, 226, 100})
 }
 
+// A covered page the platform shows (iOS's swipe back) is laid out at once, at its new size.
+@(test)
+test_layout_shown_covered_page :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	p: Change_Page
+	run({title = "P", user = &p, build = proc(user: rawptr, _: Page_Handle) -> View {
+		p := (^Change_Page)(user)
+		p.a, p.b = label_create({text = "A"}), label_create({text = "B"})
+		p.box = container_create({width = 50})
+		return view(row_create({{view(p.a), 0}, {view(p.box), 0}, {view(p.b), 1}}))
+	}})
+	mock_page_size(300, 100)
+	b := Mock_Page{name = "B"}
+	callback_enter()
+	push(mock_page(&b))
+	callback_exit()
+	mock_page_size(300, 100)
+
+	callback_enter()
+	label_set_text(p.a, "AAA")
+	callback_exit()
+	nav_layout_shown(g_nav[0], 500, 80)
+	testing.expect_value(t, g_nav[0].size, [2]f64{500, 80})
+	testing.expect_value(t, g_nodes[view(p.a)].rect, Rect{0, 0, 24, 80})
+	testing.expect_value(t, g_nodes[view(p.b)].rect, Rect{74, 0, 426, 80})
+}
+
 @(private = "file")
 Bar_Page :: struct {
 	lead: Label_Handle,
@@ -198,6 +226,12 @@ test_layout_bar_view :: proc(t: ^testing.T) {
 	label_set_text(p.lead, "leading")
 	callback_exit()
 	testing.expect_value(t, g_nodes[view(p.lead)].rect, Rect{0, 0, 56, 20})
+
+	g_backend.bar_view_height = 12 // the bar's room (iOS): the view and what is inside it get no more
+	callback_enter()
+	label_set_text(p.lead, "lead")
+	callback_exit()
+	testing.expect_value(t, g_nodes[view(p.lead)].rect, Rect{0, 0, 32, 12})
 }
 
 @(private = "file")

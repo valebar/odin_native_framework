@@ -185,11 +185,12 @@ flex_place :: proc(k: ^Node_Flex, w, h: f64) {
 	}
 }
 
-// One axis of an overlay layer between `start` and `end`: `size`, else `natural`; Fill stretches.
+// One axis of an overlay layer between `start` and `end`: `size`, else `natural` but no more than
+// fits (Android's WRAP_CONTENT, GTK's overlay); Fill stretches.
 @(private = "file")
 overlay_span :: proc(a: Align, start, end, size, natural: f64) -> (pos, length: f64) {
 	avail := max(end - start, 0)
-	length = a == .Fill ? avail : (size > 0 ? size : natural)
+	length = a == .Fill ? avail : (size > 0 ? size : min(natural, avail))
 	switch a {
 	case .Start, .Fill: pos = start
 	case .Center:       pos = start + (avail - length) / 2
@@ -296,6 +297,7 @@ layout_flush :: proc() {
 				if v == nil do continue
 				n := node_of(v)
 				natural := node_natural(n)
+				if g_backend.bar_view_height > 0 do natural.y = min(natural.y, g_backend.bar_view_height)
 				node_place(n, {0, 0, natural.x, natural.y})
 				if layout_top_moved(top) do break
 			}
@@ -327,6 +329,16 @@ node_remeasure_all :: proc() {
 		if leaf, ok := &n.kind.(Node_Leaf); ok && leaf.measure != nil do leaf.stale = true
 	}
 	g_layout_dirty = true
+}
+
+// A page the platform shows before it is the top (iOS's swipe back reveals the page below): its
+// size, and its root laid out now rather than once it is the top.
+nav_layout_shown :: proc(e: ^Page_State, width, height: f64) {
+	e.size = {width, height}
+	if e.root == nil || width <= 0 || height <= 0 do return
+	callback_enter()
+	defer callback_exit()
+	node_place(node_of(e.root), {0, 0, width, height})
 }
 
 // The backend's size for a page's root view (points / dp), whenever it may have changed.

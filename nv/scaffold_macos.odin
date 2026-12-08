@@ -103,7 +103,7 @@ _fab_init :: proc(h: ^Fab_Handle) {
 	send(nil, button, "setBordered:", NS.BOOL(false))
 	send(nil, button, "setContentTintColor:", canvas_color({1, 1, 1, 1}))
 	send(nil, button, "setWantsLayer:", NS.BOOL(true))
-	fab_style(button, f.title != "", theme_palette().accent)
+	fab_style(button, theme_palette().accent)
 	h.root = View(button)
 	h.control = button
 	h.target = t
