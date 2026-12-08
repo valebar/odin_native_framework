@@ -1,4 +1,4 @@
-#+build linux:default, windows
+#+build windows
 #+private
 package nv
 

@@ -37,12 +37,8 @@ _dialog_show :: proc(h: ^Dialog_State) {
 		gtk_widget_set_overflow(card, .Hidden) // a small Dialog.padding leaves the body at the corners
 	}
 	dialog_load_css(h, card, (^GtkWidget)(h.scrim))
-	// Fill: on_dialog_position places and sizes it. With any other alignment GTK would shrink the
-	// card to its natural size inside that allocation (a canvas body's natural width is ~0).
-	gtk_widget_set_halign(card, .Fill)
+	gtk_widget_set_halign(card, .Fill) // on_dialog_position places and sizes it
 	gtk_widget_set_valign(card, .Fill)
-	gtk_widget_set_margin_start(card, 16)
-	gtk_widget_set_margin_end(card, 16)
 	gx_box_append(card, (^GtkWidget)(h.body))
 	g_object_ref_sink(card)
 	gtk_overlay_add_overlay(g_linux.overlay, card) // after the scrim: above it
@@ -58,22 +54,33 @@ on_dialog_scrim_pressed :: proc "c" (_: ^GtkEventController, _: i32, _, _: f64, 
 	dialog_scrim_notify(rawptr(scrim))
 }
 
-// The window overlay's child placement for a card: its width (the 16px margins included) is
-// dialog_width, at most the window's, at least what the body needs; centred at the height for that
-// width. A size request would be a minimum, which GtkOverlay never allocates below. The scrims
-// keep the default (they fill the window).
+// The window overlay's child placement for a card: its natural size (the body's size request, from
+// the core, and the card's border), at most the window's but at least its minimum, centred. The
+// scrims keep the default (they fill the window).
 @(private)
 on_dialog_position :: proc "c" (overlay, widget: ^GtkWidget, alloc: ^GdkRectangle, _: gpointer) -> gboolean {
-	h: ^Dialog_State
-	for d in g_dialogs do if d.card == rawptr(widget) do h = d
-	if h == nil do return false
+	found: bool
+	for d in g_dialogs do if d.card == rawptr(widget) do found = true
+	if !found do return false
 	ow, oh := gx_widget_width(overlay), gx_widget_height(overlay)
-	min_w, _ := gx_measure(widget, .Horizontal, -1)
-	w := max(min_w, min(i32(dialog_width(h) + 0.5) + 32, ow))
+	min_w, nat_w := gx_measure(widget, .Horizontal, -1)
+	w := max(min_w, min(nat_w, ow))
 	min_h, nat_h := gx_measure(widget, .Vertical, w)
 	hh := max(min_h, min(nat_h, oh))
 	alloc^ = {(ow - w) / 2, (oh - hh) / 2, w, hh}
 	return true
+}
+
+// The core places a dialog's body: its size request sizes the card.
+@(private)
+dialog_body_place :: proc(v: View, r: Rect) -> bool {
+	for h in g_dialogs {
+		if h.body != v || h.card == nil do continue
+		_, _, w, hh := gtk_px_rect(r)
+		gtk_widget_set_size_request((^GtkWidget)(v), w, hh)
+		return true
+	}
+	return false
 }
 
 @(private) g_dialog_seq: int

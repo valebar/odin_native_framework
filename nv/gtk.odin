@@ -204,6 +204,8 @@ foreign gtk {
 	gtk_widget_set_margin_top    :: proc(widget: ^GtkWidget, margin: i32) ---
 	gtk_widget_set_margin_bottom :: proc(widget: ^GtkWidget, margin: i32) ---
 	gtk_widget_set_size_request  :: proc(widget: ^GtkWidget, width, height: i32) ---
+	gtk_widget_get_parent        :: proc(widget: ^GtkWidget) -> ^GtkWidget ---
+	gtk_widget_queue_allocate    :: proc(widget: ^GtkWidget) --- // 3.20
 	gtk_widget_get_size_request  :: proc(widget: ^GtkWidget, width, height: ^i32) ---
 	gtk_widget_set_vexpand       :: proc(widget: ^GtkWidget, expand: gboolean) ---
 	gtk_widget_set_hexpand       :: proc(widget: ^GtkWidget, expand: gboolean) ---

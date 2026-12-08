@@ -2,11 +2,12 @@
 #+private
 package nv
 
-// Linux container backend: a GtkBox that is the margin box (the GTK margin properties keep the
-// box's own CSS background inside them), decorated through CSS, since GTK has no API for a
-// widget's background. Every container gets a class of its own ("nv-c<N>") and a GtkCssProvider
-// added for the display (the per-widget provider API is deprecated); container_set_color reloads
-// that provider. The size request is a minimum: a larger child grows the container.
+// Linux container backend: a holder (node_linux.odin) that is the border box, its child placed by
+// the core, decorated through CSS, since GTK has no API for a widget's background: background,
+// border and radius, no padding (the core's). It clips its child to the rounded inside of the
+// border (GTK 4's overflow, GTK 3's NvHolder draw). Every container gets a class of its own
+// ("nv-c<N>") and a GtkCssProvider added for the display (the per-widget provider API is
+// deprecated); container_set_color reloads that provider.
 
 import "core:fmt"
 import "core:strings"
@@ -22,16 +23,11 @@ import "core:strings"
 @(private)
 _container_init :: proc(h: ^Container_State) {
 	c := &h.container
-	box := gx_clip_box_new() // clips the child to the corners
-	g_object_set_data(box, "nv-container", h) // GTK 3's clip reads the radius and border
-	gtk_widget_set_margin_start(box, i32(c.margin.left + 0.5))
-	gtk_widget_set_margin_end(box, i32(c.margin.right + 0.5))
-	gtk_widget_set_margin_top(box, i32(c.margin.top + 0.5))
-	gtk_widget_set_margin_bottom(box, i32(c.margin.bottom + 0.5))
-	gtk_widget_set_size_request(box, c.width > 0 ? i32(c.width + 0.5) : -1, c.height > 0 ? i32(c.height + 0.5) : -1)
-	// Explicit, so the child's expand flags below don't propagate up; _flex_create sets the main axis.
-	gtk_widget_set_hexpand(box, false)
-	gtk_widget_set_vexpand(box, false)
+	box := gx_holder_new()
+	when NV_GTK != 3 {
+		gtk_widget_set_overflow(box, .Hidden) // clips the child to the corners
+	}
+	g_object_set_data(box, "nv-container", h) // the holder reads the radius and border
 
 	g_container_seq += 1
 	lc := scope_new_in(Linux_Container)
@@ -43,12 +39,7 @@ _container_init :: proc(h: ^Container_State) {
 	h.root = View(box)
 	container_load_css(h)
 
-	if c.child != nil {
-		child := (^GtkWidget)(c.child)
-		gtk_widget_set_hexpand(child, true)
-		gtk_widget_set_vexpand(child, true)
-		gx_box_append(box, child)
-	}
+	if c.child != nil do gx_box_append(box, (^GtkWidget)(c.child))
 }
 
 // The provider stays on the display (and keeps its rule) until the container's scope dies.
@@ -61,11 +52,7 @@ container_dispose :: proc(data: rawptr) {
 
 @(private)
 _container_update :: proc(h: ^Container_State, parts: Container_Parts) {
-	if .Color in parts do container_load_css(h)
-	if .Size in parts {
-		c := &h.container
-		gtk_widget_set_size_request((^GtkWidget)(h.root), c.width > 0 ? i32(c.width + 0.5) : -1, c.height > 0 ? i32(c.height + 0.5) : -1)
-	}
+	if .Color in parts do container_load_css(h) // the size is the core's
 }
 
 // Loads the container's decoration as the one rule of its provider (a reload replaces it).
@@ -79,9 +66,8 @@ container_load_css :: proc(h: ^Container_State) {
 	}
 	background := c.color.a > 0 ? rgba(c.color) : "transparent"
 	border := c.border_width > 0 ? fmt.tprintf("%dpx solid %s", int(c.border_width + 0.5), rgba(c.border_color)) : "none"
-	css := fmt.tprintf(".nv-c%d {{ background-color: %s; border: %s; border-radius: %dpx; padding: %dpx %dpx %dpx %dpx; }}", // fmt escapes braces doubled
-		lc.seq, background, border, int(c.radius + 0.5),
-		int(c.padding.top + 0.5), int(c.padding.right + 0.5), int(c.padding.bottom + 0.5), int(c.padding.left + 0.5))
+	css := fmt.tprintf(".nv-c%d {{ background-color: %s; border: %s; border-radius: %dpx; }}", // fmt escapes braces doubled
+		lc.seq, background, border, int(c.radius + 0.5))
 	gx_css_load(lc.provider, strings.clone_to_cstring(css, context.temp_allocator))
 }
 

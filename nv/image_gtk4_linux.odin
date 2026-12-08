@@ -3,8 +3,7 @@
 package nv
 
 // GTK 4's image decode (gdk_texture_new_from_bytes, GTK 4.6, downloaded into the cairo surface)
-// and widget: a GtkDrawingArea rather than a GtkPicture, since its natural size
-// (gtk_drawing_area_set_content_width / height) can then be exactly the requested one.
+// and widget: a GtkDrawingArea the core sizes.
 
 when NV_GTK == 4 {
 
@@ -32,13 +31,6 @@ _image_init :: proc(h: ^Image_State) {
 	gtk_drawing_area_set_draw_func(area, rawptr(on_image_draw), h, nil)
 	h.root = View(area)
 	h.view = area // owned by the tree; a download that lands after the scope died is dropped (image_dispose)
-	image_update_size(h)
-}
-
-image_update_size :: proc(h: ^Image_State) {
-	s := image_natural_size(h)
-	gtk_drawing_area_set_content_width((^GtkWidget)(h.view), i32(s.x + 0.5))
-	gtk_drawing_area_set_content_height((^GtkWidget)(h.view), i32(s.y + 0.5))
 }
 
 on_image_draw :: proc "c" (_: ^GtkWidget, cr: ^cairo_t, width, height: i32, user: gpointer) {

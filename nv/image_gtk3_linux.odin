@@ -4,8 +4,7 @@ package nv
 
 // GTK 3's image decode (a GdkPixbufLoader, painted into the ARGB32 cairo surface the bitmap keeps:
 // gdk_cairo_surface_create_from_pixbuf would make an RGB24 one for an opaque image, whose alpha
-// byte the GPU canvas reads) and widget: an NVImageArea (gtk3_linux.odin), a drawing area whose
-// natural size is the image's.
+// byte the GPU canvas reads) and widget: a drawing area the core sizes.
 
 when NV_GTK == 3 {
 
@@ -41,16 +40,11 @@ _bitmap_decode :: proc(b: ^Bitmap, data: []u8) -> bool {
 }
 
 _image_init :: proc(h: ^Image_State) {
-	area := (^GtkWidget)(g_object_new(nv_image_area_type(), nil))
-	gtk_widget_show(area)
-	g_object_set_data(area, "nv-image", h)
+	area := gtk_drawing_area_new()
+	gx_show(area)
 	g_signal_connect(area, "draw", rawptr(on_image_draw), h)
 	h.root = View(area)
 	h.view = area // owned by the tree; a download that lands after the scope died is dropped (image_dispose)
-}
-
-image_update_size :: proc(h: ^Image_State) {
-	gtk_widget_queue_resize((^GtkWidget)(h.view))
 }
 
 on_image_draw :: proc "c" (area: ^GtkWidget, cr: ^cairo_t, user: gpointer) -> gboolean {

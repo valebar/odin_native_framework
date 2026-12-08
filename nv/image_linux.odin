@@ -4,8 +4,7 @@ package nv
 
 // Linux image backend. GTK decodes (image_gtk4_linux.odin / image_gtk3_linux.odin), and the pixels
 // go once into a cairo image surface, which is all the bitmap keeps: both the canvas and the
-// widget draw with cairo. The widget is a drawing area whose natural size is exactly the requested
-// one. Downloads use libcurl on the worker thread (fetch_thread.odin) and come back through
+// widget draw with cairo. The widget is a drawing area the core sizes. Downloads use libcurl on the worker thread (fetch_thread.odin) and come back through
 // g_idle_add_full at the paint's priority, which is thread-safe.
 
 import "base:runtime"
@@ -61,7 +60,6 @@ _draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alph
 
 @(private)
 _image_set_bitmap :: proc(h: ^Image_State) {
-	image_update_size(h)
 	gtk_widget_queue_draw((^GtkWidget)(h.view))
 }
 

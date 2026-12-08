@@ -39,16 +39,18 @@ import "core:strings"
 
 @(private)
 _nav_push :: proc(e: ^Page_State) {
-	root := (^GtkWidget)(e.root)
-	gx_show(root) // GTK 3: a stack ignores a hidden child as its visible one
-	gx_stack_add(g_linux.stack, root) // the stack owns the page from here on
-	gtk_stack_set_visible_child(g_linux.stack, root) // a later child: slides left
+	host := gx_holder_new() // its allocation is the page's size (holder_allocated)
+	g_object_set_data(host, "nv-page", e)
+	gx_box_append(host, (^GtkWidget)(e.root))
+	e.native = host
+	gx_stack_add(g_linux.stack, host) // the stack owns the page from here on
+	gtk_stack_set_visible_child(g_linux.stack, host) // a later child: slides left
 	nav_update_chrome(e)
 }
 
 @(private)
 _nav_pop :: proc(top, below: ^Page_State) -> bool {
-	gtk_stack_set_visible_child(g_linux.stack, (^GtkWidget)(below.root)) // an earlier child: slides right
+	gtk_stack_set_visible_child(g_linux.stack, (^GtkWidget)(below.native)) // an earlier child: slides right
 	nav_update_chrome(below)
 	return true
 }
@@ -64,7 +66,8 @@ _nav_pop :: proc(top, below: ^Page_State) -> bool {
 // sliding page still draws and lays out, so its scope waits with it.
 @(private)
 _nav_release :: proc(e: ^Page_State) {
-	root := (^GtkWidget)(e.root)
+	root := (^GtkWidget)(e.native)
+	g_object_set_data(root, "nv-page", nil) // the handle goes after on_pop
 	if gtk_stack_get_transition_running(g_linux.stack) {
 		append(&g_linux.dying, Linux_Dying{root, e.scope})
 	} else {
@@ -141,6 +144,17 @@ nav_set_trailing :: proc(e: ^Page_State) {
 		scope_on_dispose_in(e.scope, unref_widget, v)
 	}
 	gx_box_append(g_linux.trailing, v)
+}
+
+// The core sizes the top page's bar views: their size requests (the bar holders centre them).
+@(private)
+nav_bar_view_place :: proc(v: View, r: Rect) -> bool {
+	if len(g_nav) == 0 do return false
+	e := g_nav[len(g_nav) - 1]
+	if v != e.bar_leading && v != e.bar_trailing do return false
+	_, _, w, h := gtk_px_rect(r)
+	gtk_widget_set_size_request((^GtkWidget)(v), w, h)
+	return true
 }
 
 @(private)

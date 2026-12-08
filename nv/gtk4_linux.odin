@@ -36,7 +36,6 @@ foreign gtk4 {
 
 	gtk_overlay_set_child      :: proc(overlay: ^GtkWidget, child: ^GtkWidget) ---
 	gtk_overlay_remove_overlay :: proc(overlay: ^GtkWidget, widget: ^GtkWidget) ---
-	gtk_overlay_set_measure_overlay :: proc(overlay: ^GtkWidget, widget: ^GtkWidget, measure: gboolean) ---
 
 	gtk_css_provider_load_from_data   :: proc(provider: ^GtkCssProvider, data: cstring, length: int) --- // every 4.x (4.12+ prefers load_from_string)
 	gtk_style_context_add_provider_for_display :: proc(display: ^GdkDisplay, provider: gpointer, priority: guint) ---
@@ -62,6 +61,8 @@ foreign gtk4 {
 	gtk_widget_get_height         :: proc(widget: ^GtkWidget) -> i32 ---
 	gtk_widget_measure            :: proc(widget: ^GtkWidget, orientation: GtkOrientation, for_size: i32, minimum, natural, minimum_baseline, natural_baseline: ^i32) ---
 	gtk_widget_allocate           :: proc(widget: ^GtkWidget, width, height, baseline: i32, transform: rawptr) ---
+	gtk_widget_size_allocate      :: proc(widget: ^GtkWidget, allocation: ^GdkRectangle, baseline: i32) ---
+	gtk_widget_should_layout      :: proc(widget: ^GtkWidget) -> gboolean ---
 
 	gtk_button_new_from_icon_name :: proc(icon_name: cstring) -> ^GtkWidget ---
 	gtk_button_set_child          :: proc(button: ^GtkWidget, child: ^GtkWidget) ---
@@ -193,18 +194,50 @@ gx_stack_new :: proc "contextless" () -> ^GtkWidget { return gtk_stack_new() }
 gx_overlay_new :: proc "contextless" () -> ^GtkWidget { return gtk_overlay_new() }
 gx_header_bar_new :: proc "contextless" () -> ^GtkWidget { return gtk_header_bar_new() }
 
-// An overlay whose natural size takes the children gx_overlay_set_measure marked into account.
-gx_measuring_overlay_new :: proc "contextless" () -> ^GtkWidget { return gtk_overlay_new() }
+// The core's holder (node_linux.odin): a box whose custom layout asks for no size and allocates
+// each child at the core's frame.
+gx_holder_new :: proc "contextless" () -> ^GtkWidget {
+	box := gtk_box_new(.Vertical, 0)
+	gtk_widget_set_layout_manager(box, gtk_custom_layout_new(nil, holder_measure, holder_allocate))
+	return box
+}
+
+// The core's overlay over `base`: a holder, whose later children draw and take the pointer on top.
+gx_core_overlay_new :: proc "contextless" (base: ^GtkWidget) -> ^GtkWidget {
+	o := gx_holder_new()
+	gtk_box_append(o, base)
+	return o
+}
+
+gx_core_overlay_add :: proc "contextless" (overlay, child: ^GtkWidget) { gtk_box_append(overlay, child) }
+
+@(private = "file")
+holder_measure :: proc "c" (_: ^GtkWidget, _: GtkOrientation, _: i32, minimum, natural, minimum_baseline, natural_baseline: ^i32) {
+	minimum^, natural^ = 0, 0
+	minimum_baseline^, natural_baseline^ = -1, -1
+}
+
+// The frames count from the border box; the layout's from the content box, inside a Container's
+// CSS border. A child gets at least its minimum.
+@(private = "file")
+holder_allocate :: proc "c" (w: ^GtkWidget, width, height, _: i32) {
+	context = g_linux.ctx
+	holder_allocated(w, width, height)
+	border: i32
+	if h := (^Container_State)(g_object_get_data(w, "nv-container")); h != nil do border = i32(h.container.border_width + 0.5)
+	for c := gtk_widget_get_first_child(w); c != nil; c = gtk_widget_get_next_sibling(c) {
+		if !gtk_widget_should_layout(c) do continue
+		x, y, cw, ch := holder_child_rect(c)
+		min_w, min_h, nat, mb, nb: i32
+		gtk_widget_measure(c, .Horizontal, -1, &min_w, &nat, &mb, &nb)
+		gtk_widget_measure(c, .Vertical, -1, &min_h, &nat, &mb, &nb)
+		a := GdkRectangle{x - border, y - border, max(cw, min_w), max(ch, min_h)}
+		gtk_widget_size_allocate(c, &a, -1)
+	}
+}
 
 // A full-size widget that takes presses (gx_on_press) and draws its CSS background.
 gx_scrim_new :: proc "contextless" () -> ^GtkWidget { return gtk_box_new(.Vertical, 0) }
-
-// A vertical box that clips its child to its rounded corners (a Container's box).
-gx_clip_box_new :: proc "contextless" () -> ^GtkWidget {
-	box := gtk_box_new(.Vertical, 0)
-	gtk_widget_set_overflow(box, .Hidden)
-	return box
-}
 
 // A tab bar button: one of a group (nil for the first), only one active.
 gx_tab_button_new :: proc "contextless" (group: ^GtkWidget) -> ^GtkWidget {
@@ -221,7 +254,6 @@ gx_box_remove :: proc "contextless" (box, child: ^GtkWidget) { gtk_box_remove(bo
 gx_window_set_child :: proc "contextless" (window, child: ^GtkWidget) { gtk_window_set_child(window, child) }
 gx_overlay_set_child :: proc "contextless" (overlay, child: ^GtkWidget) { gtk_overlay_set_child(overlay, child) }
 gx_overlay_remove :: proc "contextless" (overlay, child: ^GtkWidget) { gtk_overlay_remove_overlay(overlay, child) }
-gx_overlay_set_measure :: proc "contextless" (overlay, child: ^GtkWidget) { gtk_overlay_set_measure_overlay(overlay, child, true) }
 gx_button_set_child :: proc "contextless" (button, child: ^GtkWidget) { gtk_button_set_child(button, child) }
 gx_stack_add :: proc "contextless" (stack, child: ^GtkWidget) { gtk_stack_add_child(stack, child) }
 gx_stack_remove :: proc "contextless" (stack, child: ^GtkWidget) { gtk_stack_remove(stack, child) }
@@ -271,9 +303,6 @@ gx_press_target :: proc "contextless" (gesture: ^GtkEventController, x, y: f64) 
 
 // A widget the pointer passes through (a chart over a page).
 gx_widget_set_can_target :: proc "contextless" (w: ^GtkWidget, can: bool) { gtk_widget_set_can_target(w, gboolean(can)) }
-
-// After gtk_overlay_add_overlay: GTK 3 lets the pointer through a child that can't be a target.
-gx_overlay_child_added :: proc "contextless" (overlay, child: ^GtkWidget) {}
 
 gx_entry_get_text :: proc "contextless" (e: ^GtkWidget) -> cstring { return gtk_editable_get_text(e) }
 gx_entry_set_text :: proc "contextless" (e: ^GtkWidget, text: cstring) { gtk_editable_set_text(e, text) }

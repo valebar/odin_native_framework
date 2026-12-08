@@ -4,13 +4,9 @@ package nv
 
 // GTK 3.24's bindings and side of the gx_* procs (gtk.odin; gtk4_linux.odin has the same names for
 // GTK 4), plus the runtime subclasses that stand in for what GTK 3 lacks:
-// - NvLayout (a GtkBin) for GTK 4's GtkCustomLayout: the Layout widget (layout_gtk3_linux.odin);
-// - NvContainer (a GtkBox) for gtk_widget_set_overflow: draws its CSS background and border, then
-//   its child clipped to the rounded padding box (a Container's box);
-// - NvOverlay (a GtkOverlay) for gtk_overlay_set_measure_overlay: its natural size also takes the
-//   children gx_overlay_set_measure marked (a Stack's, a Scaffold's overlay);
-// - NVImageArea (a GtkDrawingArea), the Image widget, whose natural size is the image's
-//   (image_gtk3_linux.odin).
+// - NvHolder (a GtkFixed) for GTK 4's GtkCustomLayout and gtk_widget_set_overflow: the core's
+//   holder (node_linux.odin), which also draws a Container's CSS background and border and clips
+//   its child to the rounded padding box.
 // Their vfuncs are written into the class structs through Gtk3_Widget_Class, whose offsets are
 // GTK 3's frozen ABI (checked against 3.24's headers).
 //
@@ -102,6 +98,7 @@ foreign gtk3 {
 	gtk_box_get_type             :: proc() -> GType ---
 	gtk_overlay_get_type         :: proc() -> GType ---
 	gtk_drawing_area_get_type    :: proc() -> GType ---
+	gtk_fixed_get_type           :: proc() -> GType ---
 	gtk_overlay_set_overlay_pass_through :: proc(overlay, widget: ^GtkWidget, pass_through: gboolean) ---
 
 	gtk_widget_show                  :: proc(widget: ^GtkWidget) ---
@@ -353,18 +350,23 @@ gx_header_bar_new :: proc "contextless" () -> ^GtkWidget {
 	return shown(bar)
 }
 
-gx_measuring_overlay_new :: proc "contextless" () -> ^GtkWidget {
-	return shown((^GtkWidget)(g_object_new(nv_overlay_type(), nil)))
+gx_holder_new :: proc "contextless" () -> ^GtkWidget { return shown((^GtkWidget)(g_object_new(nv_holder_type(), nil))) }
+
+// The core's overlay over `base` (on_overlay_position); gx_core_overlay_add puts a child on top.
+gx_core_overlay_new :: proc "contextless" (base: ^GtkWidget) -> ^GtkWidget {
+	o := shown(gtk_overlay_new())
+	gtk_container_add(o, base)
+	g_signal_connect(o, "get-child-position", rawptr(on_overlay_position), nil)
+	return o
+}
+
+gx_core_overlay_add :: proc "contextless" (overlay, child: ^GtkWidget) {
+	gtk_overlay_add_overlay(overlay, child)
+	if g_object_get_data(child, NV_NO_TARGET) != nil do gtk_overlay_set_overlay_pass_through(overlay, child, true)
 }
 
 // A GtkEventBox: a plain box has no window of its own, so it never sees a press.
 gx_scrim_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_event_box_new()) }
-
-gx_clip_box_new :: proc "contextless" () -> ^GtkWidget {
-	box := (^GtkWidget)(g_object_new(nv_container_type(), nil))
-	gtk_orientable_set_orientation(box, .Vertical)
-	return shown(box)
-}
 
 // Radio buttons drawn as buttons (CSS `button.radio`, :checked when active). A lone active radio
 // button refuses to turn off, so the group always has one.
@@ -389,13 +391,6 @@ gx_button_set_child :: proc "contextless" (button, child: ^GtkWidget) { gtk_cont
 gx_stack_add :: proc "contextless" (stack, child: ^GtkWidget) { gtk_container_add(stack, child) }
 gx_stack_remove :: proc "contextless" (stack, child: ^GtkWidget) { gtk_container_remove(stack, child) }
 gx_header_bar_remove :: proc "contextless" (bar, child: ^GtkWidget) { gtk_container_remove(bar, child) }
-
-@(private = "file") NV_MEASURE :: "nv-measure"
-
-gx_overlay_set_measure :: proc "contextless" (overlay, child: ^GtkWidget) {
-	g_object_set_data(child, NV_MEASURE, child)
-	gtk_widget_queue_resize(overlay)
-}
 
 // ---- style ----
 
@@ -459,15 +454,11 @@ gx_press_target :: proc "contextless" (gesture: ^GtkEventController, _, _: f64) 
 }
 
 // GTK 3 has no can-target: the widget is marked, and an overlay that gets it as a child lets the
-// pointer through it (gx_overlay_child_added).
+// pointer through it (gx_core_overlay_add).
 @(private = "file") NV_NO_TARGET :: "nv-no-target"
 
 gx_widget_set_can_target :: proc "contextless" (w: ^GtkWidget, can: bool) {
 	g_object_set_data(w, NV_NO_TARGET, can ? nil : w)
-}
-
-gx_overlay_child_added :: proc "contextless" (overlay, child: ^GtkWidget) {
-	if g_object_get_data(child, NV_NO_TARGET) != nil do gtk_overlay_set_overlay_pass_through(overlay, child, true)
 }
 
 gx_entry_get_text :: proc "contextless" (e: ^GtkWidget) -> cstring { return gtk_entry_get_text(e) }
@@ -529,84 +520,64 @@ gtk3_subclass :: proc "contextless" (parent: GType, name: cstring, class_init: p
 	return g_type_register_static_simple(parent, name, q.class_size, rawptr(class_init), q.instance_size, nil, 0)
 }
 
-// NvLayout: no minimum of its own and the child's natural size; its allocation reports the size
-// to the Layout (layout_notify), then gives the child the rest of it, at least the child's minimum,
-// clipped to its own (gtk_widget_set_clip: a no-window widget's drawing is clipped to its clip).
-@(private = "file") g_nv_layout_type: GType
+// NvHolder: a GtkFixed (no window of its own) that asks for no size and allocates each child at
+// the core's frame (node_linux.odin); it draws its CSS background and border, then its children
+// clipped to the rounded inside of the border (a Container's handle, object data "nv-container",
+// gives the radius and the border width): GTK 3 has no overflow property.
+@(private = "file") g_nv_holder_type: GType
 
-nv_layout_type :: proc "contextless" () -> GType {
-	if g_nv_layout_type == 0 {
-		g_nv_layout_type = gtk3_subclass(gtk_bin_get_type(), "NvLayout", proc "c" (class: rawptr, _: rawptr) {
+nv_holder_type :: proc "contextless" () -> GType {
+	if g_nv_holder_type == 0 {
+		g_nv_holder_type = gtk3_subclass(gtk_fixed_get_type(), "NvHolder", proc "c" (class: rawptr, _: rawptr) {
 			c := (^Gtk3_Widget_Class)(class)
 			c.get_request_mode = proc "c" (_: ^GtkWidget) -> i32 { return GTK_SIZE_REQUEST_CONSTANT_SIZE }
-			c.get_preferred_width = proc "c" (w: ^GtkWidget, minimum, natural: ^i32) {
-				m: i32
-				minimum^, natural^ = 0, 0
-				if child := gtk_bin_get_child(w); child != nil do gtk_widget_get_preferred_width(child, &m, natural)
-			}
-			c.get_preferred_height = proc "c" (w: ^GtkWidget, minimum, natural: ^i32) {
-				m: i32
-				minimum^, natural^ = 0, 0
-				if child := gtk_bin_get_child(w); child != nil do gtk_widget_get_preferred_height(child, &m, natural)
-			}
-			c.get_preferred_width_for_height = proc "c" (w: ^GtkWidget, _: i32, minimum, natural: ^i32) {
-				(^Gtk3_Widget_Class)(g_object_class_of(w)).get_preferred_width(w, minimum, natural)
-			}
-			c.get_preferred_height_for_width = proc "c" (w: ^GtkWidget, _: i32, minimum, natural: ^i32) {
-				(^Gtk3_Widget_Class)(g_object_class_of(w)).get_preferred_height(w, minimum, natural)
-			}
-			c.size_allocate = nv_layout_allocate
+			c.get_preferred_width = proc "c" (_: ^GtkWidget, minimum, natural: ^i32) { minimum^, natural^ = 0, 0 }
+			c.get_preferred_height = proc "c" (_: ^GtkWidget, minimum, natural: ^i32) { minimum^, natural^ = 0, 0 }
+			c.get_preferred_width_for_height = proc "c" (_: ^GtkWidget, _: i32, minimum, natural: ^i32) { minimum^, natural^ = 0, 0 }
+			c.get_preferred_height_for_width = proc "c" (_: ^GtkWidget, _: i32, minimum, natural: ^i32) { minimum^, natural^ = 0, 0 }
+			c.size_allocate = nv_holder_allocate
+			c.draw = nv_holder_draw
 		})
 	}
-	return g_nv_layout_type
+	return g_nv_holder_type
 }
 
-// The instance's class: GTypeInstance's first field.
-g_object_class_of :: #force_inline proc "contextless" (obj: rawptr) -> rawptr {
-	return (^rawptr)(obj)^
-}
-
+// Child allocations are in the parent window's coordinates: offset by the holder's own.
 @(private = "file")
-nv_layout_allocate :: proc "c" (w: ^GtkWidget, a: ^GdkRectangle) {
+nv_holder_allocate :: proc "c" (w: ^GtkWidget, a: ^GdkRectangle) {
 	gtk_widget_set_allocation(w, a)
-	if h := (^Layout_State)(g_object_get_data(w, "nv-layout")); h != nil {
-		context = h.ctx
-		layout_notify(h, f64(a.width), f64(a.height))
-	}
-	if child := gtk_bin_get_child(w); child != nil && gtk_widget_get_visible(child) {
-		min_w, min_h, nat: i32
-		gtk_widget_get_preferred_width(child, &min_w, &nat)
-		gtk_widget_get_preferred_height(child, &min_h, &nat)
-		ca := GdkRectangle{a.x, a.y, max(a.width, min_w), max(a.height, min_h)}
+	context = g_linux.ctx
+	holder_allocated(w, a.width, a.height)
+	gtk_container_foreach(w, proc "c" (child: ^GtkWidget, data: rawptr) {
+		if !gtk_widget_get_visible(child) do return
+		context = g_linux.ctx
+		a := (^GdkRectangle)(data)
+		x, y, cw, ch := holder_child_rect(child)
+		ca := GdkRectangle{a.x + x, a.y + y, cw, ch}
+		child_size_at_least_min(child, &ca)
 		gtk_widget_size_allocate(child, &ca)
-	}
+	}, a)
 	clip := a^
 	gtk_widget_set_clip(w, &clip)
 }
 
-// NvContainer: a vertical GtkBox that draws its CSS background and border, then its child clipped
-// to the rounded inside of the border (the Container's handle, object data "nv-container", gives
-// the radius and the border width). GTK 3 has no overflow property, and its box draws a child
-// over the rounded corners.
-@(private = "file") g_nv_container_type: GType
-
-nv_container_type :: proc "contextless" () -> GType {
-	if g_nv_container_type == 0 {
-		g_nv_container_type = gtk3_subclass(gtk_box_get_type(), "NvContainer", proc "c" (class: rawptr, _: rawptr) {
-			(^Gtk3_Widget_Class)(class).draw = nv_container_draw
-		})
-	}
-	return g_nv_container_type
+// GTK 3 wants a child allocated at least its minimum.
+@(private = "file")
+child_size_at_least_min :: proc "contextless" (child: ^GtkWidget, a: ^GdkRectangle) {
+	min_w, min_h, nat: i32
+	gtk_widget_get_preferred_width(child, &min_w, &nat)
+	gtk_widget_get_preferred_height(child, &min_h, &nat)
+	a.width, a.height = max(a.width, min_w), max(a.height, min_h)
 }
 
 @(private = "file")
-Container_Draw :: struct {
+Holder_Draw :: struct {
 	box: ^GtkWidget,
 	cr:  ^cairo_t,
 }
 
 @(private = "file")
-nv_container_draw :: proc "c" (w: ^GtkWidget, cr: ^cairo_t) -> gboolean {
+nv_holder_draw :: proc "c" (w: ^GtkWidget, cr: ^cairo_t) -> gboolean {
 	ctx := gtk_widget_get_style_context(w)
 	ww, hh := f64(gtk_widget_get_allocated_width(w)), f64(gtk_widget_get_allocated_height(w))
 	gtk_render_background(ctx, cr, 0, 0, ww, hh)
@@ -627,9 +598,9 @@ nv_container_draw :: proc "c" (w: ^GtkWidget, cr: ^cairo_t) -> gboolean {
 		cairo_close_path(cr)
 		cairo_clip(cr)
 	}
-	d := Container_Draw{w, cr}
+	d := Holder_Draw{w, cr}
 	gtk_container_foreach(w, proc "c" (child: ^GtkWidget, data: rawptr) {
-		d := (^Container_Draw)(data)
+		d := (^Holder_Draw)(data)
 		gtk_container_propagate_draw(d.box, child, d.cr)
 	}, &d)
 	cairo_restore(cr)
@@ -638,92 +609,16 @@ nv_container_draw :: proc "c" (w: ^GtkWidget, cr: ^cairo_t) -> gboolean {
 
 @(private = "file") PI_2 :: 1.5707963267948966
 
-// NvOverlay: GtkOverlay's size is its main child's; this one's natural (and minimum) size also
-// covers the overlay children marked by gx_overlay_set_measure (preferred sizes include margins).
-@(private = "file") g_nv_overlay_type: GType
-@(private = "file") g_overlay_parent: Gtk3_Widget_Class // the parent's vfuncs, copied at class_init
-
-nv_overlay_type :: proc "contextless" () -> GType {
-	if g_nv_overlay_type == 0 {
-		g_nv_overlay_type = gtk3_subclass(gtk_overlay_get_type(), "NvOverlay", proc "c" (class: rawptr, _: rawptr) {
-			c := (^Gtk3_Widget_Class)(class)
-			// GObject copied the parent's class into this one before class_init.
-			g_overlay_parent.get_preferred_width = c.get_preferred_width
-			g_overlay_parent.get_preferred_height = c.get_preferred_height
-			g_overlay_parent.get_preferred_width_for_height = c.get_preferred_width_for_height
-			g_overlay_parent.get_preferred_height_for_width = c.get_preferred_height_for_width
-			c.get_preferred_width = proc "c" (w: ^GtkWidget, minimum, natural: ^i32) {
-				g_overlay_parent.get_preferred_width(w, minimum, natural)
-				nv_overlay_measure(w, .Horizontal, minimum, natural)
-			}
-			c.get_preferred_height = proc "c" (w: ^GtkWidget, minimum, natural: ^i32) {
-				g_overlay_parent.get_preferred_height(w, minimum, natural)
-				nv_overlay_measure(w, .Vertical, minimum, natural)
-			}
-			c.get_preferred_width_for_height = proc "c" (w: ^GtkWidget, height: i32, minimum, natural: ^i32) {
-				g_overlay_parent.get_preferred_width_for_height(w, height, minimum, natural)
-				nv_overlay_measure(w, .Horizontal, minimum, natural)
-			}
-			c.get_preferred_height_for_width = proc "c" (w: ^GtkWidget, width: i32, minimum, natural: ^i32) {
-				g_overlay_parent.get_preferred_height_for_width(w, width, minimum, natural)
-				nv_overlay_measure(w, .Vertical, minimum, natural)
-			}
-		})
-	}
-	return g_nv_overlay_type
-}
-
+// The core's overlay on GTK 3: a GtkOverlay (each overlay child in a window of its own, so the
+// topmost takes the pointer) whose main child is the base and whose overlay children sit at the
+// core's frames.
 @(private = "file")
-Overlay_Measure :: struct {
-	o:                 GtkOrientation,
-	minimum, natural: ^i32,
-}
-
-@(private = "file")
-nv_overlay_measure :: proc "contextless" (w: ^GtkWidget, o: GtkOrientation, minimum, natural: ^i32) {
-	m := Overlay_Measure{o, minimum, natural}
-	gtk_container_foreach(w, proc "c" (child: ^GtkWidget, data: rawptr) {
-		m := (^Overlay_Measure)(data)
-		if g_object_get_data(child, NV_MEASURE) == nil || !gtk_widget_get_visible(child) do return
-		mn, nt: i32
-		if m.o == .Horizontal {
-			gtk_widget_get_preferred_width(child, &mn, &nt)
-		} else {
-			gtk_widget_get_preferred_height(child, &mn, &nt)
-		}
-		m.minimum^, m.natural^ = max(m.minimum^, mn), max(m.natural^, nt)
-	}, &m)
-}
-
-// NVImageArea: a GtkDrawingArea whose minimum and natural size are the Image's natural size (the
-// handle is object data "nv-image"), as GTK 4's content width / height are; a size request (a
-// Stack's place) still raises it.
-@(private = "file") g_nv_image_type: GType
-
-nv_image_area_type :: proc "contextless" () -> GType {
-	if g_nv_image_type == 0 {
-		g_nv_image_type = gtk3_subclass(gtk_drawing_area_get_type(), "NVImageArea", proc "c" (class: rawptr, _: rawptr) {
-			c := (^Gtk3_Widget_Class)(class)
-			c.get_preferred_width = proc "c" (w: ^GtkWidget, minimum, natural: ^i32) {
-				minimum^ = image_area_size(w).x
-				natural^ = minimum^
-			}
-			c.get_preferred_height = proc "c" (w: ^GtkWidget, minimum, natural: ^i32) {
-				minimum^ = image_area_size(w).y
-				natural^ = minimum^
-			}
-		})
-	}
-	return g_nv_image_type
-}
-
-@(private = "file")
-image_area_size :: proc "contextless" (w: ^GtkWidget) -> [2]i32 {
-	h := (^Image_State)(g_object_get_data(w, "nv-image"))
-	if h == nil do return {}
-	context = h.ctx
-	s := image_natural_size(h)
-	return {i32(s.x + 0.5), i32(s.y + 0.5)}
+on_overlay_position :: proc "c" (_, child: ^GtkWidget, alloc: ^GdkRectangle, _: gpointer) -> gboolean {
+	context = g_linux.ctx
+	x, y, w, h := holder_child_rect(child)
+	alloc^ = {x, y, w, h}
+	child_size_at_least_min(child, alloc)
+	return true
 }
 
 } // when NV_GTK == 3

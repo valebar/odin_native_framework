@@ -223,8 +223,8 @@ whether a Container clips.
   canvas at its natural 30 × 28 instead of UIKit's 44 × 36 (it draws nothing there). Not verified:
   a device, a real on-screen keyboard, the consumer app's live / config tabs' bar views on iOS (the smoke
   modes stop at the setups page there).
-- 3d Android (done): `core_layout` on for the android subtarget (`node_native.odin` is
-  `linux:default` now); `node_android.odin` puts a view's frame (px edges rounded from dp) into
+- 3d Android (done): `core_layout` on for the android subtarget (`node_native.odin` was
+  `linux:default, windows` then); `node_android.odin` puts a view's frame (px edges rounded from dp) into
   its `nv.NvHolderView.Frame` params, and the holder (Row / Column, Container, the overlays, Layout)
   measures each child exactly at it; leaves are measured at most the screen's size (a long text
   wraps as before). Each page's root sits in an `nv.NvPageView` host (the content view, made per
@@ -245,3 +245,21 @@ whether a Container clips.
   centred at its natural width as on iOS (the LinearLayout stretched it; it looks the same), and
   its search row now shows (the old build focused it but left it hidden). Not verified: a device,
   The consumer app's LIVE (its walkthrough blocks it after a fresh install), a light dialog.
+- 3d GTK (done, GTK 4 and 3): `core_layout` on for every backend but Windows (`node_native.odin`
+  is `windows` now); `node_linux.odin`'s holder (`gx_holder_new`: GTK 4 a box with a custom
+  layout, GTK 3 an `NvHolder` GtkFixed) asks no size and allocates each child at its node's
+  `placed` frame, at least its minimum; `view_place` queues the parent's allocation. Row /
+  Column, Container (CSS background, border and radius, no padding or margins; GTK 4 offsets the
+  frames by the CSS border), Layout and each page's host (`e.native`, which reports the page's
+  size) are holders; the overlays are a holder on GTK 4 and a GtkOverlay whose
+  `get-child-position` gives the core's frames on GTK 3 (input windows per child). The dialog
+  card and the bar views take the core's sizes as size requests. Gone: GtkBox expand flags (flex
+  weights now count, so the example's lists split 1:2 as elsewhere), the GTK margins and size
+  requests of Container and the overlays, `NvLayout` / `NvContainer` / `NvOverlay` /
+  `NVImageArea`, the Image's content size. Verified on the Ubuntu VM (GTK 4.22, GTK 3.24) against
+  HEAD by AT-SPI extents and screenshots: root, filter dialog, tip, detail pages (push, edit,
+  leave dialog), Scaffold (FAB / SnackBar, drawer, tabs, the Profile Stack), Bench, a maximize
+  (the covered root relays out on pop), typing a filter (no placement per keystroke). A page no
+  longer grows the window (the old build widened it to the detail photo's 600 px). Not verified:
+  The consumer app on Linux, GTK 3's maximize, the GPU canvas, the header moved into the content
+  (fullscreen / kiosk).

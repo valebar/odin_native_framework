@@ -147,7 +147,7 @@ package nv
 	dialog_close        = _dialog_close,
 	dialog_set_hidden   = _dialog_set_hidden,
 	view_set_hidden     = _view_set_hidden,
-	core_layout         = ODIN_OS == .JS || ODIN_OS == .Darwin || ODIN_PLATFORM_SUBTARGET == .Android, // the backends that place views themselves (3d)
+	core_layout         = ODIN_OS != .Windows, // the backends that place views themselves (3d)
 	bar_view_height     = ODIN_PLATFORM_SUBTARGET_IOS ? 44 : 0,
 	view_place          = _view_place,
 	view_measure        = _view_measure,
