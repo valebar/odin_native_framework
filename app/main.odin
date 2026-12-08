@@ -64,35 +64,43 @@ main :: proc() {
 		},
 		user = state,
 	})
-	nv.run({
+	nv.run(home_page(state))
+}
+
+// The root page (app/tests runs it in the widget tester). Page.actions is copied by run,
+// so the static array is only read once.
+home_page :: proc(state: ^State) -> nv.Page {
+	@(static) actions: [6]nv.Action
+	actions = {
+		{title = "Add", icon = .Add, user = state, on_click = proc(user: rawptr) {
+			push_detail((^State)(user), "New item", 1)
+		}},
+		{title = "Ask", icon = .Edit, user = state, on_click = ask_filter},
+		{title = "Info", icon = .Info, user = state, on_click = proc(user: rawptr) {
+			s := (^State)(user)
+			log.infof("%d of %d items visible, %d strokes", len(s.visible), s.items, len(s.strokes))
+		}},
+		{title = "Bench", icon = .Refresh, user = state, on_click = proc(user: rawptr) {
+			push_bench((^State)(user))
+		}},
+		{title = "Scaffold", icon = .Home, on_click = proc(_: rawptr) {
+			push_scaffold_demo()
+		}},
+		{title = "Theme", icon = .Settings, on_click = proc(_: rawptr) {
+			next := nv.Mode((int(nv.theme_mode()) + 1) % len(nv.Mode))
+			log.info("theme mode:", next)
+			nv.theme_set_mode(next)
+		}},
+	}
+	return {
 		title = "Native List",
 		build = build,
 		user = state,
 		on_covered = proc(_: rawptr, covered: bool) {
 			log.info("root covered:", covered)
 		},
-		actions = {
-			{title = "Add", icon = .Add, user = state, on_click = proc(user: rawptr) {
-				push_detail((^State)(user), "New item", 1)
-			}},
-			{title = "Ask", icon = .Edit, user = state, on_click = ask_filter},
-			{title = "Info", icon = .Info, user = state, on_click = proc(user: rawptr) {
-				s := (^State)(user)
-				log.infof("%d of %d items visible, %d strokes", len(s.visible), s.items, len(s.strokes))
-			}},
-			{title = "Bench", icon = .Refresh, user = state, on_click = proc(user: rawptr) {
-				push_bench((^State)(user))
-			}},
-			{title = "Scaffold", icon = .Home, on_click = proc(_: rawptr) {
-				push_scaffold_demo()
-			}},
-			{title = "Theme", icon = .Settings, on_click = proc(_: rawptr) {
-				next := nv.Mode((int(nv.theme_mode()) + 1) % len(nv.Mode))
-				log.info("theme mode:", next)
-				nv.theme_set_mode(next)
-			}},
-		},
-	})
+		actions = actions[:],
+	}
 }
 
 // A light modal dialog with an input that `build` makes in the dialog's own scope (it goes when the

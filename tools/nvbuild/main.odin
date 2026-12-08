@@ -10,8 +10,9 @@ package nvbuild
 // it (assets next to the executable, the iOS bundle, the APK, the web page) and runs it with the
 // console attached (web: serves build/web and opens the browser, web.odin). `check` type-checks
 // nv and app with -vet and -strict-style for one target, or every target with `all` (plus this
-// tool and android/jnigen): the cross-target checks work from any host. `test` builds and runs the core's tests (nv/*_test.odin, against a mock backend) on this
-// host. `ci` is `check --platform=all`, then `test`: what has to pass before a push (there is no
+// tool and android/jnigen): the cross-target checks work from any host. `test` builds and runs the
+// core's tests (nv/*_test.odin, against a mock backend) and the app's widget tests
+// (app/tests, in nv's headless tester) on this host. `ci` is `check --platform=all`, then `test`: what has to pass before a push (there is no
 // hosted CI). `clean` removes build/<platform>, or all of build/. On Linux, --gtk=3 builds and
 // tests against GTK 3.24 instead of GTK 4 (-define:NV_GTK=3, into build/linux/gtk3); `check`
 // covers both versions either way.
@@ -32,7 +33,7 @@ Command  :: enum { build, check, clean, test, ci }
 Platform :: enum { host, windows, macos, ios, android, linux, web, all } // lowercase: flags matches the names
 
 Options :: struct {
-	command:  Command  `args:"pos=0" usage:"build (the default: build, package and run) | check | clean | test (the core's tests, on this host) | ci (check all, then test)"`,
+	command:  Command  `args:"pos=0" usage:"build (the default: build, package and run) | check | clean | test (the core's and the app's tests, on this host) | ci (check all, then test)"`,
 	platform: Platform `usage:"windows | macos | ios | android | linux | web (default: this host); all for check and clean"`,
 	release:  bool     `usage:"optimized build (-o:speed)"`,
 	debug:    bool     `usage:"debug build (-debug), the default"`,
@@ -272,7 +273,7 @@ target_flags := [Platform][][]string{
 	.all     = {},
 }
 
-// Type-checks nv and app with -vet and -strict-style for the platform, or for every one with `all`,
+// Type-checks nv, app and app/tests with -vet and -strict-style for the platform, or for every one with `all`,
 // which also checks the two host programs; failures are listed at the end. An Android check only
 // needs the ODIN_ANDROID_* variables to be set, not a real SDK.
 check :: proc(opt: Options) {
@@ -292,15 +293,18 @@ check :: proc(opt: Options) {
 		cross_windows := p == .windows && ODIN_OS != .Windows
 		if cross_windows do mkdir("build/check/winsdk")
 		for flags in target_flags[p] {
-			for pkg in ([]string{"nv", "app"}) {
+			// app/tests: the app's widget tests, not for the web (core:testing does not build there).
+			for pkg in ([]string{"nv", "app", "app/tests"}) {
+				if pkg == "app/tests" && p == .web do continue
 				cmd := make([dynamic]string)
 				if cross_windows {
+					obj, _ := strings.replace_all(pkg, "/", "_")
 					append(&cmd, "odin", "build", pkg, "-vet", "-strict-style", "-build-mode:obj",
-						"-windows-sdk-root:build/check/winsdk", fmt.tprintf("-out:build/check/%s.obj", pkg))
+						"-windows-sdk-root:build/check/winsdk", fmt.tprintf("-out:build/check/%s.obj", obj))
 				} else {
 					append(&cmd, "odin", "check", pkg, "-vet", "-strict-style")
 				}
-				if pkg == "nv" do append(&cmd, "-no-entry-point")
+				if pkg != "app" do append(&cmd, "-no-entry-point")
 				append(&cmd, ..flags)
 				if !try_run(..cmd[:]) do append(&failed, fmt.tprintf("%s for %s", pkg, strings.join(flags, " ")))
 			}
@@ -317,20 +321,24 @@ check :: proc(opt: Options) {
 // ---- test ----
 
 // Builds and runs the core's tests (nv/*_test.odin, against the mock backend in mock_test.odin) on
-// this host, on one thread since the core is package globals; a leak fails its test. The binary
-// goes under build/<host>/ (odin deletes it after the run), not into the cwd as `nv`. g_backend
-// still binds this host's backend, so Linux links it the way `build` does.
+// this host, on one thread since the core is package globals, then the app's widget tests
+// (app/tests, in nv's headless tester, which locks per test, so on the runner's threads); a
+// leak fails its test. The binaries go under build/<host>/ (odin deletes them after the run), not
+// into the cwd as `nv`. g_backend still binds this host's backend, so Linux links it the way
+// `build` does.
 test :: proc(opt: Options) {
 	host := host_platform()
 	if opt.platform != host do fail("test runs on this host only, not for %v", opt.platform)
 	out := host == .linux ? linux_out(opt.gtk) : path("build", fmt.tprint(host))
 	mkdir(out)
-	cmd := make([dynamic]string)
-	append(&cmd, "odin", "test", "nv", opt_flag(opt), "-vet", "-strict-style",
-		"-define:ODIN_TEST_THREADS=1", "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true",
-		strings.concatenate({"-out:", exe(path(out, "nv_test"))}))
-	if host == .linux do append(&cmd, ..linux_flags(opt.gtk))
-	run(..cmd[:])
+	for pkg, i in ([]string{"nv", "app/tests"}) {
+		cmd := make([dynamic]string)
+		append(&cmd, "odin", "test", pkg, opt_flag(opt), "-vet", "-strict-style", "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true",
+			strings.concatenate({"-out:", exe(path(out, i == 0 ? "nv_test" : "app_test"))}))
+		if pkg == "nv" do append(&cmd, "-define:ODIN_TEST_THREADS=1")
+		if host == .linux do append(&cmd, ..linux_flags(opt.gtk))
+		run(..cmd[:])
+	}
 }
 
 // ---- ci ----

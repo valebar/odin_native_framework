@@ -1480,14 +1480,26 @@ offscreen_unpremultiply :: proc "contextless" (px: []u8) {
 }
 
 fill_rect :: proc(p: ^Painter, x, y, w, h: f64, color: Color) {
+	if g_draw_mock != nil {
+		g_draw_mock("fill_rect %v %v %v %v", x, y, w, h)
+		return
+	}
 	_fill_rect(p, x, y, w, h, color)
 }
 
 stroke_rect :: proc(p: ^Painter, x, y, w, h: f64, color: Color, width: f64 = 1) {
+	if g_draw_mock != nil {
+		g_draw_mock("stroke_rect %v %v %v %v %v", x, y, w, h, width)
+		return
+	}
 	_stroke_rect(p, x, y, w, h, color, width)
 }
 
 draw_line :: proc(p: ^Painter, x0, y0, x1, y1: f64, color: Color, width: f64 = 1) {
+	if g_draw_mock != nil {
+		g_draw_mock("draw_line %v %v %v %v %v", x0, y0, x1, y1, width)
+		return
+	}
 	_draw_line(p, x0, y0, x1, y1, color, width)
 }
 
@@ -1495,32 +1507,46 @@ draw_line :: proc(p: ^Painter, x0, y0, x1, y1: f64, color: Color, width: f64 = 1
 // grid). The Linux GPU canvas, CoreGraphics and the web stroke them as one path: a stroke per segment is slow.
 // There a translucent colour is drawn once where segments cross (twice with separate draw_lines).
 draw_lines :: proc(p: ^Painter, segments: [][4]f64, color: Color, width: f64 = 1) {
+	if g_draw_mock != nil {
+		g_draw_mock("draw_lines %d %v", len(segments), width)
+		return
+	}
 	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
 		if _draw_lines_gpu(p, segments, color, width) do return
 	} else when ODIN_OS == .Darwin {
 		_draw_lines_cg(p, segments, color, width)
 		return
 	} else when ODIN_OS == .JS {
-		if g_draw_mock == nil {
-			_draw_lines_web(p, segments, color, width)
-			return
-		}
+		_draw_lines_web(p, segments, color, width)
+		return
 	}
 	for s in segments do _draw_line(p, s[0], s[1], s[2], s[3], color, width)
 }
 
 // The ellipse inscribed in the rect.
 fill_ellipse :: proc(p: ^Painter, x, y, w, h: f64, color: Color) {
+	if g_draw_mock != nil {
+		g_draw_mock("fill_ellipse %v %v %v %v", x, y, w, h)
+		return
+	}
 	_fill_ellipse(p, x, y, w, h, color)
 }
 
 stroke_ellipse :: proc(p: ^Painter, x, y, w, h: f64, color: Color, width: f64 = 1) {
+	if g_draw_mock != nil {
+		g_draw_mock("stroke_ellipse %v %v %v %v %v", x, y, w, h, width)
+		return
+	}
 	_stroke_ellipse(p, x, y, w, h, color, width)
 }
 
 // An arc of the circle around (cx, cy). Angles are in degrees: 0 is 3 o'clock and they grow
 // clockwise on screen, as in Flutter's drawArc; the ends are butt.
 stroke_arc :: proc(p: ^Painter, cx, cy, radius, start, sweep: f64, color: Color, width: f64 = 1) {
+	if g_draw_mock != nil {
+		g_draw_mock("stroke_arc %v %v %v %v %v %v", cx, cy, radius, start, sweep, width)
+		return
+	}
 	_stroke_arc(p, cx, cy, radius, start, sweep, color, width)
 }
 
@@ -1833,7 +1859,8 @@ painter_pop_all :: proc(p: ^Painter) {
 	}
 }
 
-// The tests' draw log (mock_test.odin); nil in an app, where the draw procs go to the backend.
+// The draw procs' stand-in: the tests' draw log (mock_test.odin), the widget tester's no-op
+// (tester_backend.odin); nil in an app, where the draw procs go to the backend.
 @(private) g_draw_mock: proc(format: string, args: ..any)
 
 // A decoded image in memory, drawn by Image widgets and `draw_image`. Reference counted:

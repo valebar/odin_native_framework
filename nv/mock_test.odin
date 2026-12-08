@@ -138,21 +138,7 @@ mock_install :: proc "contextless" () {
 // Starts a test on a clean core: every global back to zero (a test that crashed left them dirty,
 // and its memory went with the runner's), and the mock installed with its default answers.
 mock_begin :: proc(t: ^testing.T) {
-	g_nav, g_nav_pending, g_dialogs, g_dialogs_pending = {}, {}, {}, {}
-	g_nav_building, g_callback_depth = 0, 0
-	g_main_ctx = {}
-	g_scope_override, g_scopes_retired = nil, {}
-	g_progress, g_scaffolds = nil, nil
-	g_slots, g_slot_free = {}, 0
-	g_nodes, g_layout_dirty = {}, false
-	g_file_request = nil
-	g_theme, g_dark, g_theme_live = {}, false, false
-	g_keyboard_inset = 0
-	g_window = {}
-	g_back, g_immersive = {}, false
-	g_auto = {}
-	g_tip, g_frames, g_cursor = {}, {}, {}
-	g_open_files = {}
+	core_reset()
 	g_backend = mock_backend
 	g_draw_mock = mock_log
 	mock = {t = t, nav_pop_ok = true, decode_ok = true, font_ok = true}
@@ -176,27 +162,7 @@ mock_end :: proc(t: ^testing.T, loc := #caller_location) {
 	testing.expect(t, g_callback_depth == 0 && g_nav_building == 0 && g_scope_override == nil, "a callback bracket was left open", loc = loc)
 	testing.expectf(t, len(g_nav_pending) == 0 && len(g_dialogs_pending) == 0, "%d pages and %d dialogs were left pending",
 		len(g_nav_pending), len(g_dialogs_pending), loc = loc)
-	callback_enter()
-	for len(g_nav) > 1 do nav_system_pop()
-	if len(g_nav) == 1 {
-		root := g_nav[0]
-		dialog_close_page(root)
-		scope_retire(root.scope)
-		nav_detach_scaffold(root)
-		nav_actions_free(root)
-		delete(root.page.title)
-		slot_release(root.slot.index)
-		free(root)
-	}
-	for h in g_nav_pending {
-		scope_retire(h.scope)
-		nav_actions_free(h)
-		delete(h.page.title)
-		slot_release(h.slot.index)
-		free(h)
-	}
-	for len(g_dialogs_pending) > 0 do dialog_close(handle_of(g_dialogs_pending[0]))
-	callback_exit()
+	core_teardown(root_pops = false)
 	mock_retire_parked()
 	for f, i in mock.fetches do if f != nil do mock_fetch_finish(i, nil)
 	for f, i in mock.files do if f != nil do mock_file_finish(i, .Cancelled)
@@ -207,30 +173,12 @@ mock_end :: proc(t: ^testing.T, loc := #caller_location) {
 	}
 	mock_fire_timers() // the cancelled ones only free themselves
 	testing.expectf(t, len(g_nodes) == 0, "%d layout nodes outlived their scopes", len(g_nodes), loc = loc)
-	delete(g_nodes)
-	g_nodes = {}
-	delete(g_nav)
-	delete(g_nav_pending)
-	delete(g_dialogs)
-	delete(g_dialogs_pending)
-	delete(g_scopes_retired)
-	delete(g_app_id)
-	delete(g_auto.widgets)
-	delete(g_auto.tags)
-	g_auto = {}
-	delete(g_tip.text)
-	g_tip = {}
-	g_frames = {}
-	g_cursor = {}
-	g_nav, g_nav_pending, g_dialogs, g_dialogs_pending, g_scopes_retired, g_app_id = {}, {}, {}, {}, {}, ""
 	testing.expectf(t, g_progress == nil, "a progress outlived its scope", loc = loc)
 	testing.expectf(t, g_scaffolds == nil, "a scaffold outlived its scope", loc = loc)
 	testing.expectf(t, mock.views == 0, "%d views outlived their page or dialog", mock.views, loc = loc)
-	used := 0
-	for sl in g_slots do if sl.ptr != nil do used += 1
+	used := core_slots_used()
 	testing.expectf(t, used == 0, "%d handles outlived their page or dialog", used, loc = loc)
-	delete(g_slots)
-	g_slots, g_slot_free = {}, 0
+	core_free()
 	virtual.arena_destroy(&mock.arena)
 }
 

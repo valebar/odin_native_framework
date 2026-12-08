@@ -14,8 +14,8 @@ package nv
 // _stroke_arc, _stroke_polyline, _fill_polygon, _clip_push, _clip_pop, _transform_push, _transform_pop,
 // _draw_text, _draw_text_rotated, _measure_text, _draw_image)
 // belong to the contract too, but the core calls them directly: they are the canvas's hot path and
-// only run inside on_draw with a Painter the backend made, so no test replaces them (the tests log
-// the newer ones through g_draw_mock). A missing one fails at its call in nv.odin. _clip_push /
+// only run inside on_draw with a Painter the backend made, so no backend replaces them: with
+// g_draw_mock set (the mock logs them, the widget tester drops them) none reaches the platform. A missing one fails at its call in nv.odin. _clip_push /
 // _clip_pop and _transform_push / _transform_pop nest together (save the drawing state, clip or
 // turn, restore it); the core keeps them balanced and in order.
 @(private) Backend :: struct {
