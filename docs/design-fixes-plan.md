@@ -260,6 +260,25 @@ whether a Container clips.
   HEAD by AT-SPI extents and screenshots: root, filter dialog, tip, detail pages (push, edit,
   leave dialog), Scaffold (FAB / SnackBar, drawer, tabs, the Profile Stack), Bench, a maximize
   (the covered root relays out on pop), typing a filter (no placement per keystroke). A page no
-  longer grows the window (the old build widened it to the detail photo's 600 px). Not verified:
-  The consumer app on Linux, GTK 3's maximize, the GPU canvas, the header moved into the content
-  (fullscreen / kiosk).
+  longer grows the window (the old build widened it to the detail photo's 600 px). The consumer app on
+  the VM, GTK 4 and 3, eleven smoke modes (connect, drawer, group menu, settings, about, add
+  device, search, setups, the three tabs), screenshots like HEAD's. Not verified: GTK 3's
+  maximize, the GPU canvas, the header moved into the content (fullscreen / kiosk).
+- 3d Windows (done): `core_layout` on everywhere (`node_native.odin` gone); `node_windows.odin`
+  places with `SetWindowPos` (px edges rounded from dp) and measures leaves with `measure` (now
+  only Static, input, button, FAB, tab bar). Row / Column, Layout and each page's new `NVPage`
+  host (`e.native`, a child of the NVNav host below the bar, which reports the page's size) are
+  plain holders (`holder_proc`); the Container window is the border box (no margin in its
+  paint); the overlay only parents and raises its children. The dialog card takes the core's
+  body size plus its 1px border (so it is 2px wider than `dialog_width`, as on GTK); the bar
+  views take the core's size, the bar places them. Gone: `flex_layout`, `Flex_Data`,
+  `overlay_layout` / `overlay_measure`, `container_layout` / `container_measure`,
+  `layout_measure`, `image_measure`, every `flex_relayout_ancestors`. A new child window starts
+  at the bottom of the z-order, so the scaffold's scrim raises itself (it hid under the base at
+  first). Verified on the Windows 11 VM against HEAD by child-window rects and screenshots: the
+  example's root, filter and tip dialogs, typing a filter, detail pages (push, edit, leave
+  dialog, push another, pop twice), Scaffold (FAB / SnackBar, drawer, tabs, Profile Stack), a
+  wide window, Bench; the consumer app in the same eleven smoke modes, and resized wide (nav rail, two
+  panes) and narrow. Rects equal but for 1px centring, the dialog cards' 2px, and Containers'
+  border boxes. Not verified: a DPI change, a touch screen, the bar's leading view changing size
+  while shown.

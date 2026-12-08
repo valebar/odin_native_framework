@@ -164,15 +164,6 @@ _image_set_bitmap :: proc(h: ^Image_State) {
 	wnd := win.HWND(h.view)
 	if !win.IsWindow(wnd) do return
 	win.InvalidateRect(wnd, nil, false)
-	flex_relayout_ancestors(wnd) // measure changed, most likely: it is cheap enough either way
-}
-
-@(private)
-image_measure :: proc(hwnd: win.HWND) -> [2]i32 {
-	h := (^Image_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
-	if h == nil do return {}
-	s := image_natural_size(h)
-	return {px(s.x), px(s.y)}
 }
 
 @(private)

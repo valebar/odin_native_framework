@@ -193,7 +193,7 @@ Page_Handle :: Handle(Page_State)
 	page:    Page,                    // page.title is an owned copy; page.actions is not used past push
 	root:    View,                    // owned; nil while `build` runs and once released
 	actions: [dynamic]^Action_Handle, // owned; freed by nav_actions_free
-	native:  rawptr,                  // backend per-page object: the UIViewController on iOS
+	native:  rawptr,                  // backend per-page object: the UIViewController on iOS, the page's host elsewhere but macOS
 	scope:   ^Scope,                  // the page's widgets; handed to the backend by _nav_release
 	scaffold: ^Scaffold_State,       // set by scaffold_create during `build`, nil without one
 	bar_leading: View,                // page_set_bar_leading's view, nil for none

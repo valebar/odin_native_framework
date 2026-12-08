@@ -26,9 +26,7 @@ _button_init :: proc(h: ^Button_State) {
 @(private)
 _button_update :: proc(h: ^Button_State, parts: Button_Parts) {
 	if .Title not_in parts do return
-	before := measure(win.HWND(h.root))
-	win.SetWindowTextW(win.HWND(h.control), wstr(h.button.title))
-	if measure(win.HWND(h.root)) != before do flex_relayout_ancestors(win.HWND(h.root)) // the natural width follows the title
+	win.SetWindowTextW(win.HWND(h.control), wstr(h.button.title)) // the core measures the new title
 }
 
 // Natural size in px: the themed ideal size plus some horizontal padding, at least the 75px of a

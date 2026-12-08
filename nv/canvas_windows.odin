@@ -748,8 +748,7 @@ canvas_round_corners :: proc(hwnd: win.HWND, h: ^Canvas_State) {
 	if box == nil || ch.container.radius <= 0 do return
 	brc: win.RECT
 	win.GetClientRect(box, &brc)
-	m := container_px(ch).margin
-	pts := [2]win.POINT{{brc.left + m[0], brc.top + m[1]}, {brc.right - m[2], brc.bottom - m[3]}}
+	pts := [2]win.POINT{{brc.left, brc.top}, {brc.right, brc.bottom}} // the border box
 	for &q in pts {
 		win.ClientToScreen(box, &q)
 		win.ScreenToClient(hwnd, &q)

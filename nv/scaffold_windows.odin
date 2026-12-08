@@ -3,10 +3,9 @@
 package nv
 
 // Windows scaffold backend. Win32 has no overlay, FAB or bottom tab bar, so the pieces are windows
-// of their own: an "NVOverlay" places its base full-size and its other children by their
-// Overlay_Place on WM_SIZE and keeps them above the base in add order (every child has
-// WS_CLIPSIBLINGS, so the z-order is also the paint order); the scrim is the dialog's layered
-// "NVScrim" with the overlay in GWLP_USERDATA, which reports a click; the FAB ("NVFab") and the tab
+// of their own: an "NVOverlay" holds its base and its other children, which the core places, above
+// the base in add order (every child has WS_CLIPSIBLINGS, so the z-order is also the paint order);
+// the scrim is the dialog's layered "NVScrim" with the overlay in GWLP_USERDATA, which reports a click; the FAB ("NVFab") and the tab
 // bar ("NVTabbar") are painted with GDI+ (shapes) and GDI (the MDL2 glyphs and the text). The
 // timer is SetTimer on the main window, whose WM_TIMER (app_windows.odin) fires it.
 
@@ -19,24 +18,10 @@ import win "core:sys/windows"
 
 @(private) FAB_SIZE :: 56.0 // dp
 
-// The overlay's children and where they go (Overlay_Handle.native, in the scope's arena).
-@(private) Windows_Overlay :: struct {
-	children: [dynamic]Windows_Overlay_Child,
-}
-
-@(private) Windows_Overlay_Child :: struct {
-	view:  win.HWND,
-	place: Overlay_Place,
-}
-
-// Hiding or showing a child changes its parent's layout: a hidden child of a Row / Column takes no
-// space (flex_layout skips it), and an overlay places the children it shows.
+// The core lays out again (a hidden child takes no space).
 @(private)
 _view_set_hidden :: proc(v: View, hidden: bool) {
-	hwnd := win.HWND(v)
-	if window_shown(hwnd) == !hidden do return
-	win.ShowWindow(hwnd, hidden ? win.SW_HIDE : win.SW_SHOW)
-	flex_relayout_ancestors(hwnd)
+	win.ShowWindow(win.HWND(v), hidden ? win.SW_HIDE : win.SW_SHOW)
 }
 
 // EnableWindow disables the children too, and a disabled window takes neither clicks nor the focus.
@@ -47,12 +32,6 @@ _view_set_enabled :: proc(v: View, enabled: bool) {
 	win.EnableWindow(hwnd, win.BOOL(enabled))
 }
 
-// Whether the window itself is set visible (WS_VISIBLE), whatever its parents are.
-@(private)
-window_shown :: proc "contextless" (hwnd: win.HWND) -> bool {
-	return win.GetWindowLongPtrW(hwnd, win.GWL_STYLE) & win.LONG_PTR(win.WS_VISIBLE) != 0
-}
-
 @(private)
 window_add_style :: proc "contextless" (hwnd: win.HWND, style: win.DWORD) {
 	win.SetWindowLongPtrW(hwnd, win.GWL_STYLE, win.GetWindowLongPtrW(hwnd, win.GWL_STYLE) | win.LONG_PTR(style))
@@ -60,9 +39,6 @@ window_add_style :: proc "contextless" (hwnd: win.HWND, style: win.DWORD) {
 
 @(private)
 _overlay_init :: proc(h: ^Overlay_Handle) {
-	o := scope_new_in(Windows_Overlay)
-	o.children = make([dynamic]Windows_Overlay_Child, scope_allocator(scope_current()))
-	h.native = o
 	wnd := win.CreateWindowExW(0, wstr(CLASS_OVERLAY), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 	base := win.HWND(h.base)
@@ -71,21 +47,14 @@ _overlay_init :: proc(h: ^Overlay_Handle) {
 	h.root = View(wnd)
 }
 
-// Placed again, a `sizes` child (stack_place) may change the overlay's natural size: its ancestors
-// relayout too, the overlay first.
+// The core places the children; `add` puts one on top (SetParent puts it above its new siblings).
 @(private)
-_overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
-	if add {
-		hwnd := win.HWND(child)
-		window_add_style(hwnd, win.WS_CLIPSIBLINGS)
-		win.SetParent(hwnd, win.HWND(h.root))
-		append(&(^Windows_Overlay)(h.native).children, Windows_Overlay_Child{hwnd, place})
-		overlay_layout(win.HWND(h.root))
-		return
-	}
-	for &c in (^Windows_Overlay)(h.native).children do if c.view == win.HWND(child) do c.place = place
-	if place.sizes do flex_relayout_ancestors(win.HWND(child))
-	else do overlay_layout(win.HWND(h.root))
+_overlay_place :: proc(h: ^Overlay_Handle, child: View, _: Overlay_Place, add: bool) {
+	if !add do return
+	hwnd := win.HWND(child)
+	window_add_style(hwnd, win.WS_CLIPSIBLINGS)
+	win.SetParent(hwnd, win.HWND(h.root))
+	win.SetWindowPos(hwnd, nil, 0, 0, 0, 0, win.SWP_NOMOVE | win.SWP_NOSIZE | win.SWP_NOACTIVATE) // HWND_TOP
 }
 
 @(private)
@@ -94,68 +63,13 @@ _overlay_scrim_init :: proc(h: ^Overlay_Handle) {
 		win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPSIBLINGS, 0, 0, 0, 0, win.HWND(h.root), nil, g_windows.hinstance, nil)
 	win.SetLayeredWindowAttributes(scrim, 0, SCRIM_ALPHA, win.LWA_ALPHA)
 	win.SetWindowLongPtrW(scrim, win.GWLP_USERDATA, win.LONG_PTR(uintptr(h))) // scrim_proc reports the click
-	append(&(^Windows_Overlay)(h.native).children, Windows_Overlay_Child{scrim, {h = .Fill, v = .Fill}})
-	h.scrim = View(scrim)
-	overlay_layout(win.HWND(h.root))
+	win.SetWindowPos(scrim, nil, 0, 0, 0, 0, win.SWP_NOMOVE | win.SWP_NOSIZE | win.SWP_NOACTIVATE) // a new child starts at the bottom
+	h.scrim = View(scrim) // the core makes it fill the overlay
 }
 
 @(private)
 overlay_handle_of :: proc "contextless" (hwnd: win.HWND) -> ^Overlay_Handle {
 	return (^Overlay_Handle)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
-}
-
-// The base fills the client area; each shown child gets its place, then is raised in add order.
-@(private)
-overlay_layout :: proc(hwnd: win.HWND) {
-	h := overlay_handle_of(hwnd)
-	if h == nil || h.native == nil do return
-	rc: win.RECT
-	win.GetClientRect(hwnd, &rc)
-	win.MoveWindow(win.HWND(h.base), 0, 0, rc.right, rc.bottom, true)
-	for c in (^Windows_Overlay)(h.native).children {
-		if !window_shown(c.view) do continue
-		p := c.place
-		m := [4]i32{px(p.margin.left), px(p.margin.top), px(p.margin.right), px(p.margin.bottom)}
-		natural: [2]i32
-		if (p.h != .Fill && p.width <= 0) || (p.v != .Fill && p.height <= 0) do natural = measure(c.view)
-		x, w := overlay_axis(p.h, m[0], rc.right - m[2], p.width, natural.x)
-		y, hh := overlay_axis(p.v, m[1], rc.bottom - m[3], p.height, natural.y)
-		win.MoveWindow(c.view, x, y, w, hh, true)
-		win.SetWindowPos(c.view, nil, 0, 0, 0, 0, win.SWP_NOMOVE | win.SWP_NOSIZE | win.SWP_NOACTIVATE) // HWND_TOP
-	}
-}
-
-// The base's natural size, grown to fit every shown `sizes` child with its margins (a Stack's
-// children; the Scaffold's float over the base).
-@(private)
-overlay_measure :: proc(hwnd: win.HWND) -> [2]i32 {
-	h := overlay_handle_of(hwnd)
-	if h == nil do return {}
-	out := measure(win.HWND(h.base))
-	if h.native == nil do return out
-	for c in (^Windows_Overlay)(h.native).children {
-		p := c.place
-		if !p.sizes || !window_shown(c.view) do continue
-		natural := measure(c.view)
-		w := p.h != .Fill && p.width > 0 ? px(p.width) : natural.x
-		hh := p.v != .Fill && p.height > 0 ? px(p.height) : natural.y
-		out.x = max(out.x, w + px(p.margin.left) + px(p.margin.right))
-		out.y = max(out.y, hh + px(p.margin.top) + px(p.margin.bottom))
-	}
-	return out
-}
-
-// One axis of a place between `start` and `end` (px): `size` dp, else `natural` px; Fill stretches.
-@(private)
-overlay_axis :: proc "contextless" (a: Align, start, end: i32, size: f64, natural: i32) -> (pos, length: i32) {
-	avail := max(end - start, 0)
-	length = a == .Fill ? avail : (size > 0 ? px(size) : natural)
-	switch a {
-	case .Start, .Fill: pos = start
-	case .Center:       pos = start + (avail - length) / 2
-	case .End:          pos = end - length
-	}
-	return
 }
 
 @(private)
@@ -169,11 +83,6 @@ overlay_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM
 	context = h.ctx
 
 	switch msg {
-	case win.WM_SIZE:
-		callback_enter() // the base's and the children's Row / Column lay out inside these MoveWindows
-		defer callback_exit()
-		overlay_layout(hwnd)
-		return 0
 	case win.WM_CTLCOLORSTATIC: // a bare label as the base
 		return ctlcolor_static(wparam, lparam)
 	case win.WM_CTLCOLORBTN:

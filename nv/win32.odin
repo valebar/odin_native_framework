@@ -134,6 +134,7 @@ foreign gdi32 {
 @(private) CLASS_DIALOG :: "NVDialog"
 @(private) CLASS_CONTAINER :: "NVContainer"
 @(private) CLASS_LAYOUT :: "NVLayout"
+@(private) CLASS_PAGE   :: "NVPage"
 
 @(private)
 wstr :: proc(s: string) -> win.wstring {
@@ -168,7 +169,7 @@ register_classes :: proc() {
 		win.RegisterClassExW(&wc)
 	}
 	register(CLASS_WINDOW, window_proc, icon = true)
-	register(CLASS_FLEX, flex_proc)
+	register(CLASS_FLEX, holder_proc)
 	register(CLASS_LIST, list_proc)
 	register(CLASS_INPUT, input_proc)
 	register(CLASS_BUTTON, button_proc)
@@ -181,7 +182,8 @@ register_classes :: proc() {
 	register(CLASS_OVERLAY, overlay_proc)
 	register(CLASS_FAB, fab_proc)
 	register(CLASS_TABBAR, tabbar_proc)
-	register(CLASS_LAYOUT, layout_proc)
+	register(CLASS_LAYOUT, holder_proc)
+	register(CLASS_PAGE, page_proc)
 }
 
 // Fonts follow the user's message font (Settings > Accessibility > Text size included) at `dpi`.

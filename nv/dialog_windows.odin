@@ -4,7 +4,7 @@ package nv
 
 // Windows dialog backend: the card is an "NVDialog" child of the NVNav host (so it can cover the
 // bar too), cut to a rounded rectangle with a window region and painted with a thin border; it
-// holds the body and sizes it to its measure plus the border. A modal dialog first creates an
+// holds the body at the core's size, inside the border. A modal dialog first creates an
 // "NVScrim": a black, layered child window at 40% alpha (layered children work since Windows 8).
 // Any window swallows the mouse for what it covers (the scrim reports a click for a dismissible
 // dialog; the card is a sibling above it); the keyboard is blocked by disabling the
@@ -18,7 +18,6 @@ package nv
 
 import win "core:sys/windows"
 
-@(private) DIALOG_MARGIN :: 16.0 // from the window's edges
 @(private) DIALOG_BORDER :: 1    // px; the body (padded by its Container) sits inside it
 @(private) DIALOG_RADIUS :: 12.0
 @(private) SCRIM_ALPHA   :: 0x66 // the scaffold's; a dialog's comes from dialog_scrim
@@ -86,8 +85,8 @@ dialog_apply_modal :: proc() {
 }
 
 // Places the top page's visible dialogs in the host's client rect: the scrim over all of it, the
-// card centered at dialog_width (less on a narrow window) by the body's height plus the border, then
-// raises them above the pages in show order.
+// card centered at the body's size (the core's) plus the border, then raises them above the pages
+// in show order.
 @(private)
 dialog_layout :: proc(rc: win.RECT) {
 	top := g_nav[len(g_nav) - 1]
@@ -97,11 +96,30 @@ dialog_layout :: proc(rc: win.RECT) {
 			win.MoveWindow(win.HWND(d.scrim), 0, 0, rc.right, rc.bottom, true)
 			win.SetWindowPos(win.HWND(d.scrim), nil, 0, 0, 0, 0, win.SWP_NOMOVE | win.SWP_NOSIZE | win.SWP_NOACTIVATE)
 		}
-		w := min(px(dialog_width(d)), rc.right - 2 * px(DIALOG_MARGIN))
-		hgt := measure(win.HWND(d.body)).y + 2 * DIALOG_BORDER
-		win.MoveWindow(win.HWND(d.card), (rc.right - w) / 2, (rc.bottom - hgt) / 2, w, hgt, true)
+		dialog_card_center(d, rc)
 		win.SetWindowPos(win.HWND(d.card), nil, 0, 0, 0, 0, win.SWP_NOMOVE | win.SWP_NOSIZE | win.SWP_NOACTIVATE) // HWND_TOP
 	}
+}
+
+@(private)
+dialog_card_center :: proc(d: ^Dialog_State, rc: win.RECT) {
+	s := window_size(win.HWND(d.body)) + 2 * DIALOG_BORDER
+	win.MoveWindow(win.HWND(d.card), (rc.right - s.x) / 2, (rc.bottom - s.y) / 2, s.x, s.y, true)
+}
+
+// The core sizes the body; the card follows, centred in the host.
+@(private)
+dialog_body_place :: proc(v: View, r: Rect) -> bool {
+	for d in g_dialogs {
+		if d.body != v || d.card == nil do continue
+		_, _, w, h := px_rect(r)
+		win.SetWindowPos(win.HWND(v), nil, DIALOG_BORDER, DIALOG_BORDER, w, h, win.SWP_NOZORDER | win.SWP_NOACTIVATE)
+		rc: win.RECT
+		win.GetClientRect(g_windows.root, &rc)
+		dialog_card_center(d, rc)
+		return true
+	}
+	return false
 }
 
 // A dialog's scrim swallows the mouse, reports a click for a dismissible dialog and fills itself
@@ -145,15 +163,12 @@ dialog_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 
 	switch msg {
 	case win.WM_SIZE:
-		callback_enter() // the body's Row / Column lay out inside this MoveWindow
-		defer callback_exit()
 		rc: win.RECT
 		win.GetClientRect(hwnd, &rc)
 		b :: DIALOG_BORDER
 		r := px(dialog_radius(h, DIALOG_RADIUS)) * 2
 		if h.body != nil {
 			bw, bh := max(rc.right - 2 * b, 0), max(rc.bottom - 2 * b, 0)
-			win.MoveWindow(win.HWND(h.body), b, b, bw, bh, true)
 			// Rounded too, or the body paints over the border's corners
 			ri := max(r - 2 * b, 0)
 			win.SetWindowRgn(win.HWND(h.body), CreateRoundRectRgn(0, 0, bw + 1, bh + 1, ri, ri), true)

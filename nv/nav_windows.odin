@@ -198,23 +198,26 @@ nav_draw_button :: proc(dis: ^DRAWITEMSTRUCT) {
 	win.DrawTextW(dc, wstr(nav_text(dis.hwndItem)), -1, &rc, format)
 }
 
-// The page root was created as a child of `parking`; only it moves into the host, so the list,
-// input and button containers inside keep the parent their controls cached. It gets
-// WS_CLIPSIBLINGS so that its repaints stay under the dialog windows over it.
+// The page root was created as a child of `parking`; only it moves, into the page's own "NVPage"
+// host (e.native), so the list, input and button containers inside keep the parent their controls
+// cached. The host reports its size to the core and has WS_CLIPSIBLINGS so that its repaints stay
+// under the dialog windows over it.
 @(private)
 _nav_push :: proc(e: ^Page_State) {
-	root := win.HWND(e.root)
-	win.SetWindowLongPtrW(root, win.GWL_STYLE, win.GetWindowLongPtrW(root, win.GWL_STYLE) | win.LONG_PTR(win.WS_CLIPSIBLINGS))
-	win.SetParent(root, g_windows.root)
-	if len(g_nav) > 1 do win.ShowWindow(win.HWND(g_nav[len(g_nav) - 2].root), win.SW_HIDE)
+	host := win.CreateWindowExW(0, wstr(CLASS_PAGE), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN | win.WS_CLIPSIBLINGS,
+		0, 0, 0, 0, g_windows.root, nil, g_windows.hinstance, nil)
+	win.SetWindowLongPtrW(host, win.GWLP_USERDATA, win.LONG_PTR(uintptr(e)))
+	e.native = rawptr(host)
+	win.SetParent(win.HWND(e.root), host)
+	if len(g_nav) > 1 do win.ShowWindow(win.HWND(g_nav[len(g_nav) - 2].native), win.SW_HIDE)
 	nav_update_chrome(e)
 	nav_layout(g_windows.root)
 }
 
 @(private)
 _nav_pop :: proc(top, below: ^Page_State) -> bool {
-	win.ShowWindow(win.HWND(top.root), win.SW_HIDE)
-	win.ShowWindow(win.HWND(below.root), win.SW_SHOW)
+	win.ShowWindow(win.HWND(top.native), win.SW_HIDE)
+	win.ShowWindow(win.HWND(below.native), win.SW_SHOW)
 	dialog_apply_modal() // `below` may have been left disabled by a modal dialog closed while it was under `top`
 	nav_update_chrome(below)
 	nav_layout(g_windows.root)
@@ -225,7 +228,33 @@ _nav_pop :: proc(top, below: ^Page_State) -> bool {
 @(private)
 _nav_release :: proc(e: ^Page_State) {
 	// The scope goes after the tree: DestroyWindow's WM_NCDESTROYs still read the widget handles.
-	win.PostMessageW(g_windows.root, WM_NV_DESTROY, win.WPARAM(uintptr(e.scope)), win.LPARAM(uintptr(e.root)))
+	host := win.HWND(e.native)
+	win.SetWindowLongPtrW(host, win.GWLP_USERDATA, 0) // the page is freed before the destroy message arrives
+	win.PostMessageW(g_windows.root, WM_NV_DESTROY, win.WPARAM(uintptr(e.scope)), win.LPARAM(uintptr(host)))
+}
+
+// A page's host: reports its size to the core, which lays the page out.
+@(private)
+page_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM) -> win.LRESULT {
+	if msg == win.WM_SIZE {
+		context = g_windows.ctx
+		e := (^Page_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
+		if e != nil && slice.contains(g_nav[:], e) do nav_layout_notify(e, dp(i32(win.LOWORD(lparam))), dp(i32(win.HIWORD(lparam))))
+		return 0
+	}
+	return holder_proc(hwnd, msg, wparam, lparam)
+}
+
+// The core sizes the top page's bar views (at their natural size); the bar places them.
+@(private)
+nav_bar_view_place :: proc(v: View, r: Rect) -> bool {
+	if len(g_nav) == 0 do return false
+	top := g_nav[len(g_nav) - 1]
+	if v != top.bar_leading && v != top.bar_trailing do return false
+	_, _, w, h := px_rect(r)
+	win.SetWindowPos(win.HWND(v), nil, 0, 0, w, h, win.SWP_NOMOVE | win.SWP_NOZORDER | win.SWP_NOACTIVATE)
+	nav_layout(g_windows.root)
+	return true
 }
 
 // The bar shows the top page only; a lower page's changes are picked up when it is shown again.
@@ -355,14 +384,14 @@ nav_layout :: proc(host: win.HWND) {
 	if nav_bar_shown() {
 		title_font := nav_title_font()
 		bar = max(font_height(title_font) + px(12), px(48))
-		lead: [2]i32
+		lead: [2]i32 // the core's size
 		if g_windows.nav_leading != nil {
-			lead = measure(g_windows.nav_leading)
+			lead = window_size(g_windows.nav_leading)
 			bar = max(bar, lead.y + px(8))
 		}
 		trail: [2]i32
 		if g_windows.nav_trailing != nil {
-			trail = measure(g_windows.nav_trailing)
+			trail = window_size(g_windows.nav_trailing)
 			bar = max(bar, trail.y + px(8))
 		}
 		side := bar - px(8) // a glyph button: square, 4 dp from the bar's edges
@@ -399,7 +428,7 @@ nav_layout :: proc(host: win.HWND) {
 		// A Static repaints only what a resize exposed: an ellipsized narrower text stayed under it.
 		win.InvalidateRect(g_windows.nav_title, nil, true)
 	}
-	win.MoveWindow(win.HWND(g_nav[len(g_nav) - 1].root), 0, bar, rc.right, max(rc.bottom - bar, 0), true)
+	win.MoveWindow(win.HWND(g_nav[len(g_nav) - 1].native), 0, bar, rc.right, max(rc.bottom - bar, 0), true)
 	dialog_layout(rc)
 }
 
@@ -408,7 +437,7 @@ nav_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lp
 	context = g_windows.ctx
 	switch msg {
 	case win.WM_SIZE:
-		// Nested Row / Column get their WM_SIZE inside this layout's MoveWindow calls.
+		// The page host's WM_SIZE reports to the core, which lays out at this callback's exit.
 		callback_enter()
 		defer callback_exit()
 		nav_layout(hwnd)
