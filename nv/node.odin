@@ -1,8 +1,7 @@
 #+private
 package nv
 
-// The core's layout (design-fixes-plan item 3), after Windows' NVFlex: natural sizes bottom-up,
-// then frames top-down. Backends only measure leaves and put each view at its node's `rect`.
+// The core's layout, Flutter-style: natural sizes bottom-up, then frames top-down. Backends only measure leaves and put each view at its node's `rect`.
 
 Rect :: struct {
 	x, y, w, h: f64,
