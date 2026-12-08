@@ -46,8 +46,7 @@ package nv
 	canvas_focus:        proc(h: ^Canvas_State), // keyboard focus to a canvas with on_key
 	canvas_tooltip:      proc(h: ^Canvas_State, text: string, rect: [4]f64), // hover: the native tooltip for rect (canvas points) shows text after the platform's delay; "" takes it away (see tooltip.odin)
 	canvas_cursor:       proc(h: ^Canvas_State, c: Cursor, over: bool), // the mouse cursor over h is now c (over); over false: the mouse left, the platform's own again (see cursor.odin)
-	tip_bubble_show:     proc(h: ^Canvas_State, text: string, rect: [4]f64), // the long press's bubble for h's area (tip_bubble_box), over everything; replaces a shown one
-	tip_bubble_hide:     proc(),
+	tip_bubble:          proc(h: ^Canvas_State, text: string, rect: [4]f64), // the long press's bubble for h's area (tip_bubble_box), over everything; replaces a shown one, nil h only hides it
 	view_set_tooltip:    proc(v: View, text: string), // a native view's own tooltip (view_set_auto)
 	render_offscreen:    proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool, // see render_offscreen
 	image_init:          proc(h: ^Image_State),
@@ -118,8 +117,7 @@ package nv
 	canvas_focus        = _canvas_focus,
 	canvas_tooltip      = _canvas_tooltip,
 	canvas_cursor       = _canvas_cursor,
-	tip_bubble_show     = _tip_bubble_show,
-	tip_bubble_hide     = _tip_bubble_hide,
+	tip_bubble          = _tip_bubble,
 	view_set_tooltip    = _view_set_tooltip,
 	render_offscreen    = _render_offscreen,
 	image_init          = _image_init,

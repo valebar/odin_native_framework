@@ -85,8 +85,7 @@ mock_backend := Backend{
 	canvas_focus        = mock_canvas_focus,
 	canvas_tooltip      = mock_canvas_tooltip,
 	canvas_cursor       = mock_canvas_cursor,
-	tip_bubble_show     = mock_tip_bubble_show,
-	tip_bubble_hide     = mock_tip_bubble_hide,
+	tip_bubble          = mock_tip_bubble,
 	view_set_tooltip    = mock_view_set_tooltip,
 	render_offscreen    = mock_render_offscreen,
 	image_init          = mock_image_init,
@@ -491,13 +490,14 @@ mock_canvas_cursor :: proc(h: ^Canvas_State, c: Cursor, over: bool) {
 	mock_log("canvas_cursor %v%s", c, over ? "" : " left")
 }
 
-mock_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
-	mock_require(scope_live(h.scope), "_tip_bubble_show gets a live canvas")
+// A nil canvas logs as tip_bubble_hide.
+mock_tip_bubble :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
+	if h == nil {
+		mock_log("tip_bubble_hide")
+		return
+	}
+	mock_require(scope_live(h.scope), "_tip_bubble gets a live canvas")
 	mock_log("tip_bubble_show %s %v", text, rect)
-}
-
-mock_tip_bubble_hide :: proc() {
-	mock_log("tip_bubble_hide")
 }
 
 mock_view_set_tooltip :: proc(v: View, text: string) {

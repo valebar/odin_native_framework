@@ -80,5 +80,4 @@ win_tip_views_dispose :: proc(data: rawptr) {
 	for w in (^Win_Tip_Views)(data).hwnds do win_tip_set(w, "")
 }
 
-_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
-_tip_bubble_hide :: proc() {}
+_tip_bubble :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}

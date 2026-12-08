@@ -31,8 +31,7 @@ canvas_tooltip_string :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id, _: NS.Integ
 }
 
 _canvas_tooltip :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {} // AppKit tracks the areas itself
-_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
-_tip_bubble_hide :: proc() {}
+_tip_bubble :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
 
 _view_set_tooltip :: proc(v: View, text: string) {
 	view_set_tool_tip((^AK.View)(v), ns_string(text))

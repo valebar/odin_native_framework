@@ -11,9 +11,17 @@ g_tip_bubble: jobject // global ref; nil when none shows
 
 _canvas_tooltip :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
 
-_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
-	_tip_bubble_hide()
+_tip_bubble :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
 	env := g_android.env
+	if g_tip_bubble != nil {
+		if parent := view_get_parent(env, g_tip_bubble); parent != nil {
+			view_group_remove_view(env, parent, g_tip_bubble)
+			jni_delete_local_ref(env, parent)
+		}
+		jni_delete_global_ref(env, g_tip_bubble)
+		g_tip_bubble = nil
+	}
+	if h == nil do return
 	activity := g_android.activity
 	window := activity_get_window(env, activity)
 	decor := window_get_decor_view(env, window)
@@ -52,17 +60,6 @@ _tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
 	view_group_add_view(env, decor, tv, lp)
 	jni_delete_local_ref(env, lp)
 	g_tip_bubble = jni_new_global_ref(env, tv)
-}
-
-_tip_bubble_hide :: proc() {
-	if g_tip_bubble == nil do return
-	env := g_android.env
-	if parent := view_get_parent(env, g_tip_bubble); parent != nil {
-		view_group_remove_view(env, parent, g_tip_bubble)
-		jni_delete_local_ref(env, parent)
-	}
-	jni_delete_global_ref(env, g_tip_bubble)
-	g_tip_bubble = nil
 }
 
 _view_set_tooltip :: proc(v: View, text: string) {

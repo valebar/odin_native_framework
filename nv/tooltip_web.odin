@@ -10,13 +10,13 @@ _canvas_tooltip :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
 	js_attr(Web_Id(uintptr(h.view)), "title", text)
 }
 
-_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
+_tip_bubble :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
+	if h == nil {
+		js_tip_bubble_hide()
+		return
+	}
 	fill, ink := tip_bubble_colors()
 	js_tip_bubble_show(Web_Id(uintptr(h.view)), text, rect[0], rect[1], rect[2], rect[3], color_argb(fill), color_argb(ink))
-}
-
-_tip_bubble_hide :: proc() {
-	js_tip_bubble_hide()
 }
 
 _view_set_tooltip :: proc(v: View, text: string) {

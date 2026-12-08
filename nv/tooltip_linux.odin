@@ -29,8 +29,7 @@ on_canvas_query_tooltip :: proc "c" (_: ^GtkWidget, x, y: i32, keyboard: gboolea
 }
 
 _canvas_tooltip :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {} // query-tooltip asks instead
-_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
-_tip_bubble_hide :: proc() {}
+_tip_bubble :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
 
 _view_set_tooltip :: proc(v: View, text: string) {
 	gtk_widget_set_tooltip_text((^GtkWidget)(v), strings.clone_to_cstring(text, context.temp_allocator))

@@ -281,7 +281,7 @@ tip_long_press :: proc(data: rawptr) {
 	tip_bubble_hide()
 	g_tip.bubble, g_tip.bubble_held = h, true
 	g_tip.bubble_gen += 1
-	g_backend.tip_bubble_show(h, text, rect)
+	g_backend.tip_bubble(h, text, rect)
 }
 
 tip_bubble_expire :: proc(data: rawptr) {
@@ -292,7 +292,7 @@ tip_bubble_hide :: proc() {
 	if g_tip.bubble == nil do return
 	g_tip.bubble, g_tip.bubble_held = nil, false
 	g_tip.bubble_gen += 1
-	g_backend.tip_bubble_hide()
+	g_backend.tip_bubble(nil, "", {})
 }
 
 // Where the bubble goes, in window points: Flutter's positionDependentBox for a `size` box around

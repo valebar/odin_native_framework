@@ -12,8 +12,13 @@ g_tip_bubble: ^NS.Object // owned; nil when none shows
 
 _canvas_tooltip :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
 
-_tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
-	_tip_bubble_hide()
+_tip_bubble :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
+	if g_tip_bubble != nil {
+		send(nil, g_tip_bubble, "removeFromSuperview")
+		send(nil, g_tip_bubble, "release")
+		g_tip_bubble = nil
+	}
+	if h == nil do return
 	window := (^NS.Object)(g_app.window)
 	if window == nil do return
 	bounds := send(NS.Rect, window, "bounds")
@@ -39,13 +44,6 @@ _tip_bubble_show :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
 	send(nil, label, "release")
 	send(nil, window, "addSubview:", bubble)
 	g_tip_bubble = bubble
-}
-
-_tip_bubble_hide :: proc() {
-	if g_tip_bubble == nil do return
-	send(nil, g_tip_bubble, "removeFromSuperview")
-	send(nil, g_tip_bubble, "release")
-	g_tip_bubble = nil
 }
 
 _view_set_tooltip :: proc(v: View, text: string) {
