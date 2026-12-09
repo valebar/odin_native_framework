@@ -5,6 +5,7 @@ package nv
 // The widget tester (tester.odin over tester_backend.odin), driven as an app's tests drive it.
 
 import "core:fmt"
+import "core:log"
 import "core:strings"
 import "core:testing"
 
@@ -502,4 +503,329 @@ test_tester_covered_field :: proc(t: ^testing.T) {
 	e, _ := tester_element(w, find_widget(c.field))
 	testing.expect(t, !e.hit)
 	expect_finds(w, find_text("Over"))
+}
+
+// Catches what an action fails with instead of failing the test: what an app's test would see.
+Tt_Capture :: struct {
+	errors: [dynamic]string,
+	saved:  log.Logger,
+	count:  int, // t.error_count before
+}
+
+// The logger to install (context.logger = ..) until tt_release.
+tt_capture :: proc(t: ^testing.T, c: ^Tt_Capture) -> log.Logger {
+	c.saved, c.count = context.logger, t.error_count
+	return {procedure = proc(data: rawptr, level: log.Level, text: string, options: log.Options, location := #caller_location) {
+		c := (^Tt_Capture)(data)
+		if level >= .Error {
+			append(&c.errors, fmt.aprintf("line %d: %s", location.line, text))
+			return
+		}
+		c.saved.procedure(c.saved.data, level, text, options, location)
+	}, data = c, lowest_level = .Debug}
+}
+
+// Takes back the failures counted meanwhile; their messages stay in c.errors.
+tt_release :: proc(t: ^testing.T, c: ^Tt_Capture) -> log.Logger {
+	t.error_count = c.count
+	return c.saved
+}
+
+tt_capture_clear :: proc(c: ^Tt_Capture) {
+	for e in c.errors do delete(e)
+	clear(&c.errors)
+}
+
+tt_capture_free :: proc(c: ^Tt_Capture) {
+	tt_capture_clear(c)
+	delete(c.errors)
+}
+
+Tt_Overflow :: struct {
+	third: Button_Handle,
+	box:   Container_Handle,
+}
+
+// A Row of three buttons, 360 points wide plus 2 × 30 of spacing: 20 more than the window's 400.
+// Below it a label sharing a Row with a button gets 184 of the 240 it needs.
+tt_overflow_page :: proc(o: ^Tt_Overflow) -> Page {
+	return {title = "Overflow", user = o, build = proc(user: rawptr, _: Page_Handle) -> View {
+		o := (^Tt_Overflow)(user)
+		o.third = button_create({title = "Third"})
+		row := row_create({{view(button_create({title = "A long title one"})), 0}, {view(button_create({title = "Another long title"})), 0}, {view(o.third), 0}}, spacing = 30)
+		cut := row_create({{view(label_create({text = "thirty characters of a label!!"})), 1}, {view(button_create({title = "twenty-five characters!!!"})), 0}})
+		return view(column_create({{view(row), 0}, {view(cut), 0}}))
+	}}
+}
+
+@(test)
+test_tester_overflow :: proc(t: ^testing.T) {
+	o: Tt_Overflow
+	c: Tt_Capture
+	defer tt_capture_free(&c)
+	w := tester_begin(t)
+	defer tester_end(w)
+	context.logger = tt_capture(t, &c)
+	at := #location()
+	tester_run(w, tt_overflow_page(&o))
+	tester_pump(w) // reported once, not again while it lasts
+	context.logger = tt_release(t, &c)
+	testing.expectf(t, len(c.errors) == 2, "%v", c.errors)
+	if len(c.errors) == 2 {
+		testing.expectf(t, strings.contains(c.errors[0], "a Row overflows by 20 points: its children need 420 and it has 400 (made at "), "%s", c.errors[0])
+		testing.expectf(t, strings.contains(c.errors[0], "tester_test.odin("), "the app's line: %s", c.errors[0])
+		testing.expectf(t, strings.contains(c.errors[1], `the label "thirty characters of a label!!" is cut: it needs 240 × 20 points and has 184 × 32`), "%s", c.errors[1])
+		testing.expectf(t, strings.has_prefix(c.errors[1], fmt.tprintf("line %d:", at.line + 1)), "at the action that showed it: %s", c.errors[1])
+	}
+
+	// A hidden child takes no room; shown again, it overflows again.
+	tt_capture_clear(&c)
+	context.logger = tt_capture(t, &c)
+	view_set_hidden(o.third, true)
+	tester_pump(w)
+	hidden := len(c.errors)
+	view_set_hidden(o.third, false)
+	tester_pump(w)
+	shown := len(c.errors)
+	// Wide enough, it fits; a modal dialog's content is checked too.
+	tester_resize(w, 500, 600)
+	resized := len(c.errors)
+	dialog_show({title = "Wide", content = view(label_create({text = "a label of fifty characters, in a dialog 320 wide."}))})
+	tester_pump(w)
+	context.logger = tt_release(t, &c) // before the expects: the capture would swallow theirs
+	testing.expect_value(t, hidden, 0)
+	testing.expect_value(t, shown, 1)
+	testing.expect_value(t, resized, 1)
+	testing.expectf(t, len(c.errors) == 2 && strings.contains(c.errors[1], "is cut: it needs 400 × 20 points and has"), "%v", c.errors)
+}
+
+@(test)
+test_tester_overflow_allowed :: proc(t: ^testing.T) {
+	o: Tt_Overflow
+	w := tester_begin(t, {allow_overflow = true})
+	defer tester_end(w)
+	tester_run(w, tt_overflow_page(&o))
+	tester_pump(w)
+}
+
+Tt_System :: struct {
+	states: [dynamic]App_State,
+	quits:  int,
+	size:   [2]f64,
+}
+
+tt_system_page :: proc(s: ^Tt_System) -> Page {
+	return {title = "System", user = s, build = proc(user: rawptr, _: Page_Handle) -> View {
+		set_lifecycle_handler(proc(user: rawptr, state: App_State) { append(&(^Tt_System)(user).states, state) }, user)
+		set_quit_handler(proc(user: rawptr) { (^Tt_System)(user).quits += 1 }, user)
+		return view(layout_create({child = view(label_create({text = "x"})), user = user,
+			on_layout = proc(user: rawptr, w, h: f64) { (^Tt_System)(user).size = {w, h} }}))
+	}}
+}
+
+@(test)
+test_tester_system_events :: proc(t: ^testing.T) {
+	s: Tt_System
+	defer delete(s.states)
+	{
+		w := tester_begin(t)
+		defer tester_end(w)
+		tester_run(w, tt_system_page(&s))
+		tester_lifecycle(w, .Inactive)
+		tester_lifecycle(w, .Paused)
+		testing.expectf(t, tt_slice_equal(s.states[:], []App_State{.Inactive, .Paused}), "%v", s.states)
+
+		testing.expect_value(t, s.size, [2]f64{400, 544})
+		tester_set_keyboard_inset(w, 300)
+		testing.expect_value(t, keyboard_inset(), 300)
+		testing.expect_value(t, s.size, [2]f64{400, 244})
+		e, _ := tester_element(w, find_text("x"))
+		testing.expect_value(t, e.rect, [4]f64{0, 56, 400, 244})
+		tester_set_keyboard_inset(w, 0)
+		testing.expect_value(t, s.size, [2]f64{400, 544})
+
+		tester_system_quit(w)
+		tester_system_quit(w)
+		testing.expect_value(t, s.quits, 1)
+	}
+	// The next test starts without the handlers this one set.
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, {title = "Plain", build = proc(_: rawptr, _: Page_Handle) -> View { return view(label_create({text = "y"})) }})
+	tester_lifecycle(w, .Resumed)
+	tester_system_quit(w)
+	testing.expect_value(t, len(s.states), 2)
+	testing.expect_value(t, s.quits, 1)
+}
+
+tt_slice_equal :: proc(a, b: []$T) -> bool {
+	if len(a) != len(b) do return false
+	for x, i in a do if x != b[i] do return false
+	return true
+}
+
+Tt_Relaunch :: struct {
+	builds:    int,
+	root_pops: int,
+	pops:      int,
+	closes:    int,
+	label:     Label_Handle,
+}
+
+tt_relaunch_page :: proc(r: ^Tt_Relaunch) -> Page {
+	return {title = "Home", user = r, on_pop = proc(user: rawptr) { (^Tt_Relaunch)(user).root_pops += 1 },
+		build = proc(user: rawptr, _: Page_Handle) -> View {
+			r := (^Tt_Relaunch)(user)
+			r.builds += 1
+			r.label = label_create({text = fmt.tprintf("build %d", r.builds)})
+			open := button_create({title = "Open", user = r, on_click = proc(user: rawptr) {
+				dialog_show({title = "Note", user = user, on_close = proc(user: rawptr) { (^Tt_Relaunch)(user).closes += 1 }})
+				push({title = "Detail", user = user, on_pop = proc(user: rawptr) { (^Tt_Relaunch)(user).pops += 1 },
+					build = proc(_: rawptr, _: Page_Handle) -> View { return view(label_create({text = "Detail body"})) }})
+			}})
+			return view(column_create({{view(r.label), 0}, {view(open), 0}}))
+		}}
+}
+
+@(test)
+test_tester_relaunch :: proc(t: ^testing.T) {
+	r: Tt_Relaunch
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, tt_relaunch_page(&r))
+	old := r.label
+	tester_tap(w, find_text("Open"))
+	expect_finds(w, find_text("Detail body"))
+
+	tester_relaunch(w)
+	testing.expect_value(t, r.pops, 1)
+	testing.expect_value(t, r.closes, 1)
+	testing.expect_value(t, r.root_pops, 0)
+	testing.expect_value(t, r.builds, 2)
+	testing.expect(t, state(old) == nil, "the old root's widgets are gone")
+	expect_finds(w, find_text("build 2"))
+	expect_finds_nothing(w, find_text("build 1"))
+	expect_finds_nothing(w, find_tooltip("Back"))
+	expect_finds(w, find_within(find_type("AppBar"), find_text("Home")))
+	tester_tap(w, find_text("Open")) // the new root works
+	expect_finds(w, find_text("Detail body"))
+}
+
+@(test)
+test_tester_style :: proc(t: ^testing.T) {
+	RED :: Color{1, 0, 0, 1}
+	w := tester_begin(t)
+	defer tester_end(w)
+	theme_set({body = {size = 15}, heading = {size = 20}})
+	box: Container_Handle
+	tester_run(w, {title = "Styles", user = &box, build = proc(user: rawptr, _: Page_Handle) -> View {
+		body := label_create({text = "Body"})
+		(^Container_Handle)(user)^ = container_create({child = view(body), color = {0, 0, 1, 1}, radius = 6, border_width = 2, border_color = RED})
+		return view(column_create({
+			{view((^Container_Handle)(user)^), 0},
+			{view(label_create({text = "Head", heading = true})), 0},
+			{view(button_create({title = "Red", style = {color = RED, weight = .Medium}})), 0},
+			{view(input_create({placeholder = "Field", style = {italic = true}})), 0},
+			{view(canvas_create({on_draw = proc(_: rawptr, p: ^Painter, _, _: f64) { draw_text(p, "drawn", 0, 0) }})), 1},
+		}))
+	}})
+	body, _ := tester_style(w, find_text("Body"))
+	testing.expect_value(t, body.text.size, 15)
+	testing.expect_value(t, body.text.weight, Weight.Regular)
+	testing.expect_value(t, body.text.color, PALETTE_LIGHT.text)
+	head, _ := tester_style(w, find_text("Head"))
+	testing.expect_value(t, head.text.size, 20)
+	testing.expect_value(t, head.text.weight, Weight.Bold)
+	red, _ := tester_style(w, find_text("Red"))
+	testing.expect_value(t, red.text.color, RED)
+	testing.expect_value(t, red.text.weight, Weight.Medium)
+	field, _ := tester_style(w, find_text("Field"))
+	testing.expect(t, field.text.italic)
+	title, _ := tester_style(w, find_within(find_type("AppBar"), find_text("Styles")))
+	testing.expect_value(t, title.text.weight, Weight.Bold)
+	testing.expect_value(t, title.text.size, 20)
+	b, _ := tester_style(w, find_widget(box))
+	testing.expect_value(t, b, Tester_Style{background = {0, 0, 1, 1}, border_color = RED, border_width = 2, radius = 6})
+
+	// Dark: the default text color follows, the app's own does not.
+	tester_set_system_dark(w, true)
+	body, _ = tester_style(w, find_text("Body"))
+	testing.expect_value(t, body.text.color, PALETTE_DARK.text)
+	red, _ = tester_style(w, find_text("Red"))
+	testing.expect_value(t, red.text.color, RED)
+
+	c: Tt_Capture
+	defer tt_capture_free(&c)
+	context.logger = tt_capture(t, &c)
+	_, ok := tester_style(w, find_text("drawn"))
+	context.logger = tt_release(t, &c)
+	testing.expect(t, !ok)
+	testing.expectf(t, len(c.errors) == 1 && strings.contains(c.errors[0], "has no style here"), "%v", c.errors)
+}
+
+Tt_Retire :: struct {
+	label:  Label_Handle,
+	pops:   int,
+	closed: int,
+}
+
+tt_retire_page :: proc(r: ^Tt_Retire) -> Page {
+	return {title = "Home", user = r, build = proc(user: rawptr, _: Page_Handle) -> View {
+		return view(button_create({title = "Open", user = user, on_click = proc(user: rawptr) {
+			push({title = "Detail", user = user, on_pop = proc(user: rawptr) { (^Tt_Retire)(user).pops += 1 },
+				build = proc(user: rawptr, _: Page_Handle) -> View {
+					r := (^Tt_Retire)(user)
+					r.label = label_create({text = "Detail body"})
+					return view(r.label)
+				}})
+		}}))
+	}}
+}
+
+@(test)
+test_tester_retire_later :: proc(t: ^testing.T) {
+	r: Tt_Retire
+	w := tester_begin(t, {retire = .Later, retire_ms = 250})
+	defer tester_end(w)
+	tester_run(w, tt_retire_page(&r))
+	tester_tap(w, find_text("Open"))
+	views := len(g_headless.views)
+	tester_back(w)
+	// Popped and detached, but its widgets live on until the slide is over.
+	testing.expect_value(t, r.pops, 1)
+	expect_finds_nothing(w, find_text("Detail body"))
+	testing.expect(t, state(r.label) != nil)
+	testing.expect_value(t, len(g_headless.views), views)
+	tester_pump(w, 249)
+	testing.expect(t, state(r.label) != nil)
+	tester_pump(w, 1)
+	testing.expect(t, state(r.label) == nil)
+	testing.expect(t, len(g_headless.views) < views)
+
+	// A closed dialog's too; a page still waiting at the end goes with tester_end.
+	d := dialog_show({title = "Note", user = &r, on_close = proc(user: rawptr) { (^Tt_Retire)(user).closed += 1 }})
+	tester_pump(w)
+	dialog_close(d)
+	testing.expect_value(t, r.closed, 1)
+	testing.expect(t, state(d) == nil, "the dialog's handle goes with on_close")
+	views = len(g_headless.views)
+	tester_pump(w)
+	testing.expect_value(t, len(g_headless.views), views)
+	tester_pump(w, 250)
+	testing.expect(t, len(g_headless.views) < views)
+	tester_tap(w, find_text("Open"))
+	tester_back(w)
+}
+
+@(test)
+test_tester_retire_next_pump :: proc(t: ^testing.T) {
+	r: Tt_Retire
+	w := tester_begin(t, {retire = .Later})
+	defer tester_end(w)
+	tester_run(w, tt_retire_page(&r))
+	tester_tap(w, find_text("Open"))
+	tester_back(w)
+	testing.expect(t, state(r.label) != nil)
+	tester_pump(w)
+	testing.expect(t, state(r.label) == nil)
 }

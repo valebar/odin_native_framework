@@ -60,6 +60,7 @@ Tester_Work :: struct {
 	timer:   ^Timer,
 	fetch:   ^Fetch,
 	publish: ^Publish_Request,
+	retire:  ^Scope, // a popped page's or a closed dialog's (Tester_Retire.Later)
 }
 
 g_headless: struct {
@@ -69,6 +70,10 @@ g_headless: struct {
 	assets:     string, // nv_heap
 	http:       proc(user: rawptr, url: string) -> (status: int, body: []u8),
 	http_user:  rawptr,
+	retire:     Tester_Retire,
+	retire_ms:  int,
+	overflow:   bool,           // allowed: not checked
+	overflowed: [dynamic]^Node, // what the last check found
 	views:      [dynamic]^Tv, // the scopes' Tvs, in creation order
 	focus:      View,
 	now:        i64,
@@ -174,9 +179,10 @@ HEADLESS_AUTO :: Auto_Backend{
 
 headless_draw :: proc(format: string, args: ..any) {}
 
-headless_begin :: proc(size: [2]f64, dark: bool, accent: Color, assets: string, http: proc(user: rawptr, url: string) -> (int, []u8), http_user: rawptr) {
-	g_headless = {size = size, dark = dark, accent = accent, http = http, http_user = http_user}
-	g_headless.assets = strings.clone(assets, nv_heap())
+headless_begin :: proc(size: [2]f64, o: Tester_Options) {
+	g_headless = {size = size, dark = o.system_dark, accent = o.system_accent, http = o.http, http_user = o.http_user,
+		retire = o.retire, retire_ms = max(o.retire_ms, 0), overflow = o.allow_overflow}
+	g_headless.assets = strings.clone(o.assets, nv_heap())
 	bar := tv_heap(.Bar, nil)
 	g_headless.bar = bar
 	g_headless.back = tv_heap(.Bar_Back, bar)
@@ -201,6 +207,8 @@ headless_end :: proc() {
 		case w.publish != nil:
 			w.publish.on_done = nil
 			publish_notify(w.publish, .Failed, "")
+		case w.retire != nil:
+			scope_retire(w.retire)
 		}
 	}
 	tv_free(g_headless.bar) // first: its children's parent links go
@@ -209,6 +217,7 @@ headless_end :: proc() {
 	delete(g_headless.actions)
 	delete(g_headless.work)
 	delete(g_headless.files)
+	delete(g_headless.overflowed)
 	delete(g_headless.views)
 	delete(g_headless.assets, nv_heap())
 	delete(g_headless.clipboard, nv_heap())
@@ -394,11 +403,18 @@ headless_bar_height :: proc "contextless" (e: ^Page_State) -> f64 {
 	return e.bar_hidden ? 0 : TESTER_BAR
 }
 
-// Gives the top page its size: the window less the bar.
+// The top page's area in the window: under the bar, above the soft keyboard.
+headless_page_area :: proc "contextless" (e: ^Page_State) -> Rect {
+	bar := headless_bar_height(e)
+	return {0, bar, g_headless.size.x, max(g_headless.size.y - bar - g_keyboard_inset, 0)}
+}
+
+// Gives the top page its area's size.
 headless_size_top :: proc() {
 	e := headless_top()
 	if e == nil || e.root == nil do return
-	nav_layout_notify(e, g_headless.size.x, g_headless.size.y - headless_bar_height(e))
+	a := headless_page_area(e)
+	nav_layout_notify(e, a.w, a.h)
 }
 
 headless_nav_push :: proc(e: ^Page_State) {
@@ -417,7 +433,33 @@ headless_nav_pop :: proc(top, below: ^Page_State) -> bool {
 
 headless_nav_release :: proc(e: ^Page_State) {
 	if e.native != nil do (^Tv)(e.native).ptr = nil
-	scope_retire(e.scope)
+	headless_retire(e.scope)
+}
+
+// A popped page's or a closed dialog's scope: at once (macOS, Android), or `retire_ms` later on
+// the fake clock, from no callback, as GTK after its slide or Windows after DestroyWindow.
+headless_retire :: proc(s: ^Scope) {
+	if g_headless.retire == .Now || s == nil {
+		scope_retire(s)
+		return
+	}
+	headless_queue({retire = s}, g_headless.retire_ms)
+}
+
+// Every scope still waiting retires now, in queue order (tester_end).
+headless_retire_parked :: proc() {
+	parked := make([dynamic]^Scope, context.temp_allocator)
+	sync.mutex_lock(&g_headless.lock)
+	for i := 0; i < len(g_headless.work); {
+		if s := g_headless.work[i].retire; s != nil {
+			append(&parked, s)
+			ordered_remove(&g_headless.work, i)
+		} else {
+			i += 1
+		}
+	}
+	sync.mutex_unlock(&g_headless.lock)
+	for s in parked do scope_retire(s)
 }
 
 headless_nav_chrome_changed :: proc(e: ^Page_State, parts: Chrome_Parts) {
@@ -482,7 +524,7 @@ headless_dialog_show :: proc(h: ^Dialog_State) {
 headless_dialog_close :: proc(h: ^Dialog_State) {
 	(^Tv)(h.card).ptr = nil
 	if h.scrim != nil do (^Tv)(h.scrim).ptr = nil
-	scope_retire(h.scope)
+	headless_retire(h.scope)
 }
 
 // A parentless view's rect in the window, and whether it shows: the top page, the bar over it,
@@ -491,16 +533,16 @@ tv_layer :: proc(t: ^Tv) -> (r: Rect, shown: bool) {
 	top := headless_top()
 	if top == nil || (t.ptr == nil && t.kind != .Bar) do return
 	size := g_headless.size
-	bar := headless_bar_height(top)
+	page := headless_page_area(top)
 	#partial switch t.kind {
 	case .Bar:
 		return {0, 0, size.x, TESTER_BAR}, !top.bar_hidden
 	case .Page:
-		return {0, bar, size.x, size.y - bar}, (^Page_State)(t.ptr) == top
+		return page, (^Page_State)(t.ptr) == top
 	case .Card:
 		d := (^Dialog_State)(t.ptr)
 		body := len(t.children) > 0 ? t.children[0].rect : Rect{}
-		return {(size.x - body.w) / 2, bar + (size.y - bar - body.h) / 2, body.w, body.h}, d.page == top && !d.hidden
+		return {(size.x - body.w) / 2, page.y + (page.h - body.h) / 2, body.w, body.h}, d.page == top && !d.hidden
 	case .Dialog_Scrim:
 		d := (^Dialog_State)(t.ptr)
 		return {0, 0, size.x, size.y}, d.page == top && !d.hidden
@@ -681,6 +723,81 @@ headless_chrome_tap :: proc(v: View) -> bool {
 	return true
 }
 
+// ---- the layout check ----
+
+// What a user would see broken: a Row / Column whose flex-0 children and spacing need more than
+// its main axis has (Flutter's RenderFlex overflow), or a label or a button with less than its
+// natural size (single-line text, cut).
+Tester_Overflow :: struct {
+	node:    ^Node,
+	message: string, // temp
+}
+
+OVERFLOW_SLACK :: 0.5 // points
+
+// The top page's and its shown dialogs' overflows, as laid out now.
+headless_overflows :: proc() -> [dynamic]Tester_Overflow {
+	out := make([dynamic]Tester_Overflow, context.temp_allocator)
+	top := headless_top()
+	if top == nil || top.root == nil || top.size.x <= 0 || top.size.y <= 0 do return out
+	overflow_walk(g_nodes[top.root], &out)
+	for d in g_dialogs do if d.page == top && !d.hidden && d.body != nil do overflow_walk(g_nodes[d.body], &out)
+	return out
+}
+
+overflow_walk :: proc(n: ^Node, out: ^[dynamic]Tester_Overflow) {
+	if n == nil || n.hidden do return
+	switch &k in n.kind {
+	case Node_Leaf:
+		t := tv_of(n.view)
+		if t == nil || (t.kind != .Label && t.kind != .Button) do return
+		need := node_natural(n)
+		if need.x <= n.rect.w + OVERFLOW_SLACK && need.y <= n.rect.h + OVERFLOW_SLACK do return
+		what := t.kind == .Label ? fmt.tprintf("label %q", (^Label_State)(t.ptr).label.text) : fmt.tprintf("button %q", (^Button_State)(t.ptr).button.title)
+		append(out, Tester_Overflow{n, fmt.tprintf("the %s is cut: it needs %v × %v points and has %v × %v%s",
+			what, need.x, need.y, n.rect.w, n.rect.h, headless_site(n.view))})
+	case Node_Flex:
+		main := int(k.axis)
+		size := [2]f64{n.slot.w, n.slot.h}
+		used: f64
+		shown := 0
+		for c in k.children { // as flex_place counts
+			if c.node == nil || c.node.hidden do continue
+			if shown > 0 do used += k.spacing
+			shown += 1
+			if c.flex <= 0 do used += node_natural(c.node)[main]
+		}
+		if used > size[main] + OVERFLOW_SLACK {
+			name := k.axis == .Horizontal ? "Row" : "Column"
+			append(out, Tester_Overflow{n, fmt.tprintf("a %s overflows by %v points: its children need %v and it has %v%s",
+				name, used - size[main], used, size[main], headless_site(n.view))})
+		}
+		for c in k.children do overflow_walk(c.node, out)
+	case Node_Box:
+		overflow_walk(k.child, out)
+	case Node_Overlay:
+		overflow_walk(k.base, out)
+		for l in k.layers do overflow_walk(l.node, out)
+	case Node_Builder:
+		overflow_walk(k.child, out)
+	}
+}
+
+// Where the app made the Row / Column, label or button behind `v`, for the message.
+headless_site :: proc(v: View) -> string {
+	for sl in g_slots {
+		if sl.ptr == nil do continue
+		root: View
+		switch sl.type {
+		case Flex_State:   root = (^Flex_State)(sl.ptr).root
+		case Label_State:  root = (^Label_State)(sl.ptr).root
+		case Button_State: root = (^Button_State)(sl.ptr).root
+		}
+		if root != nil && root == v do return fmt.tprintf(" (made at %s(%d:%d))", sl.site.file_path, sl.site.line, sl.site.column)
+	}
+	return ""
+}
+
 // ---- time ----
 
 // Queues `w` for `ms` from now on the fake clock; any thread.
@@ -729,6 +846,8 @@ headless_advance :: proc(to: i64) {
 			callback_enter()
 			publish_notify(w.publish, .Failed, "")
 			callback_exit()
+		case w.retire != nil:
+			scope_retire(w.retire) // unbracketed: destroyed now
 		}
 	}
 	g_headless.now = max(g_headless.now, to)
@@ -786,6 +905,8 @@ headless_frame :: proc() {
 core_reset :: proc() {
 	g_nav, g_nav_pending, g_dialogs, g_dialogs_pending = {}, {}, {}, {}
 	g_nav_building, g_callback_depth, g_cb_depth = 0, 0, 0
+	g_nav_pop_waiting = nil
+	g_lifecycle, g_quit, g_modifiers = {}, {}, {}
 	g_main_ctx = {}
 	g_scope_override, g_scopes_retired = nil, {}
 	g_progress, g_scaffolds = nil, nil

@@ -537,6 +537,23 @@ nav_show_root :: proc() {
 	nav_flush_pending()
 }
 
+// A new Activity in the same process (Android: a night mode flip, the launcher after Back on the
+// root): pushed pages pop, the root's dialogs close and its widgets go with its old scope; the
+// root keeps its handle and gets a new scope, for nav_show_root to build it again. Bracketed.
+@(private)
+nav_relaunch_root :: proc() {
+	for len(g_nav) > 1 do nav_system_pop() // pushed pages are gone with the old Activity
+	root := g_nav[0]
+	dialog_close_page(root) // and so are the root's dialogs
+	scope_retire(root.scope) // the old root's widgets, once the callback returns
+	nav_detach_scaffold(root) // its scaffold dies with them; the rebuild makes a new one
+	root.scope = scope_new()
+	root.root = nil // nil means "building" to page_set_*
+	root.native = nil // its host too (the old one went with the scope)
+	root.bar_leading, root.bar_trailing = nil, nil // old views: the rebuild sets them again
+	theme_notify() // a night mode change recreates the Activity
+}
+
 // Shows a built page that is already the top of g_nav: the dialogs of the page below hide under
 // it, and the dialogs its own `build` showed appear over it.
 @(private)

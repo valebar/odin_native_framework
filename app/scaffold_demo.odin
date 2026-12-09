@@ -96,7 +96,7 @@ profile_stack :: proc() -> nv.View {
 		child = nv.view(nv.label_create({text = "NEW", style = {size = 12, weight = .Bold, color = {1, 1, 1, 1}}})),
 		color = {0.85, 0.2, 0.3, 1}, radius = 10, padding = nv.insets_symmetric(8, 2),
 	})
-	caption := nv.label_create({text = "A Stack: fill, center, top-right and bottom-left children"})
+	caption := nv.label_create({text = "A Stack: fill, center and two corners"})
 	return nv.view(nv.stack_create({
 		{view = nv.view(tint), h = .Fill, v = .Fill},
 		{view = nv.view(name), h = .Center, v = .Center},

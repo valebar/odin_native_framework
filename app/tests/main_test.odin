@@ -144,3 +144,40 @@ test_scaffold_demo :: proc(t: ^testing.T) {
 	nv.tester_tap(w, nv.find_at(nv.find_type("Tab"), 0))
 	nv.expect_finds(w, nv.find_text("Tapped 1 times"))
 }
+
+@(test)
+test_home_relaunch_theme_keyboard :: proc(t: ^testing.T) {
+	s := test_state()
+	defer test_state_free(s)
+	w := nv.tester_begin(t, {assets = ASSETS})
+	defer nv.tester_end(w)
+	nv.tester_run(w, app.home_page(s))
+
+	// Android's relaunch rebuilds the root: the filter starts empty again, the strokes stay.
+	nv.tester_enter_text(w, nv.find_text("Filter by number"), "42")
+	nv.tester_drag(w, nv.find_text("Draw here (0 strokes)"), 40, 10)
+	nv.tester_tap(w, nv.find_at(nv.find_text("Item 42"), 0))
+	nv.expect_finds(w, nv.find_text("Item 42, level 1"))
+	nv.tester_relaunch(w)
+	nv.expect_finds(w, nv.find_text("10000 of 10000 items, twice"))
+	nv.expect_finds(w, nv.find_text("Draw here (1 strokes)"))
+	testing.expect_value(t, nv.tester_text(w, nv.find_widget(s.filter)), "")
+
+	// The Theme action goes Light, then Dark: the header follows, the teal hint keeps its color.
+	clear, _ := nv.tester_style(w, nv.find_text("Clear"))
+	testing.expect_value(t, clear.text.weight, nv.Weight.Semibold)
+	nv.tester_tap(w, nv.find_tooltip("Theme"))
+	nv.tester_tap(w, nv.find_tooltip("Theme"))
+	testing.expect(t, nv.theme_dark())
+	header, _ := nv.tester_style(w, nv.find_widget(s.header))
+	testing.expect_value(t, header.text.color, nv.theme_palette().text)
+	hint, _ := nv.tester_style(w, nv.find_text("Select a row for details"))
+	testing.expect_value(t, hint.text.color, nv.Color{0, 0.55, 0.5, 1})
+
+	// With the keyboard up the page still fits, the lists shrinking.
+	before, _ := nv.tester_element(w, nv.find_widget(s.list))
+	nv.tester_set_keyboard_inset(w, 300)
+	after, _ := nv.tester_element(w, nv.find_widget(s.list))
+	testing.expect(t, after.rect[3] < before.rect[3])
+	nv.expect_finds(w, nv.find_hit(nv.find_text("Filter by number")))
+}

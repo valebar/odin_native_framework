@@ -34,6 +34,10 @@ package nv
 // The window is Tester_Options' size with a 56-point bar on top (title, back / menu button,
 // actions; Flutter's AppBar); text is measured as 8 points per character by 20 per line, so
 // sizes are the same on every host. Pixels are never drawn.
+//
+// Every action ends with a layout check, as Flutter's overflow error: a Row / Column whose fixed
+// children need more than it has, or a label or a button cut short, fails the test at the
+// action's line (once, until it fits again). Tester_Options.allow_overflow turns it off.
 
 import "base:runtime"
 import "core:fmt"
@@ -57,6 +61,17 @@ Tester_Options :: struct {
 	// network (status 0).
 	http:          proc(user: rawptr, url: string) -> (status: int, body: []u8),
 	http_user:     rawptr,
+	retire:        Tester_Retire,
+	retire_ms:     int,  // .Later: how long after the pop or close; 0 = the next pump
+	// No layout check: a Row / Column that overflows or a label or button cut short passes.
+	allow_overflow: bool,
+}
+
+// When a popped page's or a closed dialog's widgets are gone, which differs by platform. Before,
+// the core already delivers none of their callbacks, but their handles still work.
+Tester_Retire :: enum u8 {
+	Now,   // at once, when the callback that popped returns: macOS, Android
+	Later, // after Tester_Options.retire_ms of fake time: GTK after its slide, Windows after DestroyWindow, iOS after pop()
 }
 
 // Starts a widget test on a clean core and a headless window; `tester_run` shows the root page.
@@ -73,7 +88,7 @@ tester_begin :: proc(t: ^testing.T, options := Tester_Options{}, loc := #caller_
 	g_backend, g_auto_backend, g_draw_mock = HEADLESS_BACKEND, HEADLESS_AUTO, headless_draw
 	g_auto.on = true
 	size := [2]f64{options.width > 0 ? options.width : 400, options.height > 0 ? options.height : 600}
-	headless_begin(size, options.system_dark, options.system_accent, options.assets, options.http, options.http_user)
+	headless_begin(size, options)
 	g_tester = w
 	sync.atomic_store(&g_tester_thread, sync.current_thread_id())
 	testing.cleanup(t, tester_cleanup, w)
@@ -90,6 +105,7 @@ tester_end :: proc(w: ^Tester, loc := #caller_location) {
 	t := w.t
 	headless_fail_fetches()
 	core_teardown(root_pops = true)
+	headless_retire_parked()
 	testing.expectf(t, len(g_headless.views) == 0, "nv.tester_end: %d views outlived their pages", len(g_headless.views), loc = loc)
 	headless_end()
 	testing.expectf(t, len(g_nodes) == 0, "nv.tester_end: %d layout nodes outlived their pages", len(g_nodes), loc = loc)
@@ -104,7 +120,7 @@ tester_end :: proc(w: ^Tester, loc := #caller_location) {
 tester_run :: proc(w: ^Tester, p: Page, loc := #caller_location) {
 	if !tester_live(w, loc) do return
 	run(p, loc)
-	headless_frame()
+	tester_frame(w, loc)
 }
 
 // Moves the fake clock `ms` on, running the timers and answers due by then in order, then draws
@@ -112,7 +128,7 @@ tester_run :: proc(w: ^Tester, p: Page, loc := #caller_location) {
 tester_pump :: proc(w: ^Tester, ms := 0, loc := #caller_location) {
 	if !tester_live(w, loc) do return
 	headless_advance(g_headless.now + i64(max(ms, 0)))
-	headless_frame()
+	tester_frame(w, loc)
 }
 
 // Pumps 16 ms frames until no canvas asks to draw again and nothing is due: Flutter's
@@ -142,7 +158,7 @@ tester_resize :: proc(w: ^Tester, width, height: f64, loc := #caller_location) {
 	headless_bar_update()
 	headless_size_top()
 	window_size_notify(width, height)
-	headless_frame()
+	tester_frame(w, loc)
 }
 
 // Flips the OS's appearance: a theme in .System mode goes dark or light, and the app's
@@ -151,7 +167,94 @@ tester_set_system_dark :: proc(w: ^Tester, dark: bool, loc := #caller_location) 
 	if !tester_live(w, loc) do return
 	g_headless.dark = dark
 	theme_notify()
-	headless_frame()
+	tester_frame(w, loc)
+}
+
+// The system's word on the app, as iOS and Android send it (set_lifecycle_handler); nothing else
+// changes. Then a frame.
+tester_lifecycle :: proc(w: ^Tester, state: App_State, loc := #caller_location) {
+	if !tester_live(w, loc) do return
+	lifecycle_notify(state)
+	tester_frame(w, loc)
+}
+
+// The system ends the app: the quit handler runs, once (set_quit_handler). The pages stay up until
+// tester_end, as the process would end with them.
+tester_system_quit :: proc(w: ^Tester, loc := #caller_location) {
+	if !tester_live(w, loc) do return
+	quit_notify()
+	tester_frame(w, loc)
+}
+
+// Shows the soft keyboard `inset` points high over the window's bottom, as iOS reports it (0 hides
+// it): keyboard_inset answers it, and the top page ends above it, laid out again.
+tester_set_keyboard_inset :: proc(w: ^Tester, inset: f64, loc := #caller_location) {
+	if !tester_live(w, loc) do return
+	keyboard_notify(max(inset, 0))
+	headless_size_top()
+	tester_frame(w, loc)
+}
+
+// Android's new Activity in the same process (a night mode flip, the launcher icon after Back on
+// the root): pushed pages pop (on_pop), the root's dialogs close (on_close), and the root is
+// built again in a new scope without an on_pop of its own, so handles to its old widgets die.
+// Then a frame.
+tester_relaunch :: proc(w: ^Tester, loc := #caller_location) {
+	if !tester_live(w, loc) do return
+	if len(g_nav) == 0 {
+		testing.expect(w.t, false, "nv.tester_relaunch before tester_run", loc = loc)
+		return
+	}
+	relaunch :: proc() {
+		callback_enter()
+		defer callback_exit()
+		nav_relaunch_root()
+		nav_show_root()
+	}
+	relaunch()
+	tester_frame(w, loc)
+}
+
+// How a widget looks: its own style over the theme's, as the headless platform shows it.
+Tester_Style :: struct {
+	// A label's, a button's, a field's or the bar title's. A zero color is the palette's text color
+	// (the platforms' default follows light / dark; a button's may be the accent on iOS, GTK and
+	// the web), a Default weight the widget's own (bold for a heading and the bar title); a zero
+	// size is the platform's default.
+	text:         Text_Style,
+	background:   Color, // a Container's (alpha 0: none)
+	border_color: Color,
+	border_width: f64,
+	radius:       f64,
+}
+
+// The look of the one element `f` finds: a label, a button, a field, the bar's title or a
+// Container (find_widget). Fails the test for anything else (list rows, canvas text).
+tester_style :: proc(w: ^Tester, f: Finder, loc := #caller_location) -> (Tester_Style, bool) {
+	text :: proc(t: Text_Style, bold: bool) -> Text_Style {
+		t := t
+		if t.color.a == 0 do t.color = theme_palette().text
+		t.weight = text_weight(t.weight, bold)
+		return t
+	}
+	e, ok := tester_element(w, f, loc)
+	if !ok do return {}, false
+	if e.view == View(g_headless.bar) && e.kind == .Label do return {text = text(theme_bar_title(), true)}, true
+	if aw, found := auto_widget_of(e.view); found {
+		#partial switch aw.kind {
+		case .Label:  h := (^Label_State)(aw.ptr); return {text = text(h.label.style, h.label.heading)}, true
+		case .Button: return {text = text((^Button_State)(aw.ptr).button.style, false)}, true
+		case .Input:  return {text = text((^Input_State)(aw.ptr).input.style, false)}, true
+		}
+	}
+	if n := g_nodes[e.view]; n != nil {
+		if box, is_box := n.kind.(Node_Box); is_box {
+			c := box.c
+			return {background = c.color, border_color = c.border_color, border_width = c.border_width, radius = c.radius}, true
+		}
+	}
+	testing.expectf(w.t, false, "nv.tester_style: %s has no style here: only labels, buttons, fields, the bar's title and Containers have (not list rows or canvas text)", finder_string(f), loc = loc)
+	return {}, false
 }
 
 // What the app last put on the clipboard (clipboard_set_text), opened (open_url), and whether it
@@ -285,7 +388,7 @@ tester_tap_at :: proc(w: ^Tester, x, y: f64, loc := #caller_location) -> bool {
 	if !tester_live(w, loc) do return false
 	headless_sync()
 	taken := automation_tap(x, y)
-	headless_frame()
+	tester_frame(w, loc)
 	return taken
 }
 
@@ -312,7 +415,7 @@ tester_enter_text :: proc(w: ^Tester, f: Finder, text: string, submit := false, 
 		h := (^Input_State)(aw.ptr)
 		input_notify(h, h.input.on_submit)
 	}
-	headless_frame()
+	tester_frame(w, loc)
 	return true
 }
 
@@ -362,7 +465,7 @@ tester_back :: proc(w: ^Tester, loc := #caller_location) {
 	if !tester_live(w, loc) do return
 	headless_sync()
 	nav_back_notify()
-	headless_frame()
+	tester_frame(w, loc)
 }
 
 // Presses and releases `key` on the canvas with the keyboard focus (a tap on a canvas with on_key
@@ -374,7 +477,7 @@ tester_send_key :: proc(w: ^Tester, key: Key, mods := Modifiers{}, loc := #calle
 	h := (^Canvas_State)(aw.ptr)
 	taken := canvas_key_notify(h, key, true, mods)
 	canvas_key_notify(h, key, false, mods)
-	headless_frame()
+	tester_frame(w, loc)
 	return taken
 }
 
@@ -393,7 +496,7 @@ tester_answer_file :: proc(w: ^Tester, status: File_Status, name := "", data: []
 	ordered_remove(&g_headless.files, 0)
 	if status == .Ok do file_set_result(r, name, r.save ? nil : slice.clone(data, nv_heap()))
 	file_notify(r, status)
-	headless_frame()
+	tester_frame(w, loc)
 	return true
 }
 
@@ -427,6 +530,19 @@ tester_dump :: proc(w: ^Tester, allocator := context.temp_allocator) -> string {
 	backend: Backend,
 	auto:    Auto_Backend,
 	draw:    proc(format: string, args: ..any),
+}
+
+// A frame, then the layout check: overflows that were not there at the last check fail the test.
+@(private)
+tester_frame :: proc(w: ^Tester, loc: runtime.Source_Code_Location) {
+	headless_frame()
+	if g_headless.overflow do return
+	found := headless_overflows()
+	for o in found do if !slice.contains(g_headless.overflowed[:], o.node) {
+		testing.expectf(w.t, false, "nv: %s (Tester_Options.allow_overflow turns this check off)", o.message, loc = loc)
+	}
+	clear(&g_headless.overflowed)
+	for o in found do append_auto(&g_headless.overflowed, o.node)
 }
 
 @(private)
