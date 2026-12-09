@@ -253,14 +253,14 @@ tip_pointer :: proc(h: ^Canvas_State, kind: Pointer, x, y: f64, touch: bool) {
 		if _, _, ok := tip_at(h, x, y); !ok do return
 		g_tip.press, g_tip.px, g_tip.py = h, x, y
 		g_tip.press_gen += 1
-		post_after(TIP_LONG_PRESS_MS, tip_long_press, rawptr(g_tip.press_gen))
+		post_after_as(TIP_LONG_PRESS_MS, tip_long_press, rawptr(g_tip.press_gen), "")
 	case .Move:
 		if g_tip.press == h && math.hypot(x - g_tip.px, y - g_tip.py) > TIP_SLOP do g_tip.press = nil
 	case .Up, .Cancel:
 		if g_tip.press == h do g_tip.press = nil
 		if g_tip.bubble == h && g_tip.bubble_held {
 			g_tip.bubble_held = false
-			post_after(TIP_HIDE_MS, tip_bubble_expire, rawptr(g_tip.bubble_gen))
+			post_after_as(TIP_HIDE_MS, tip_bubble_expire, rawptr(g_tip.bubble_gen), "")
 		}
 	}
 }

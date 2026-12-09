@@ -205,9 +205,9 @@ test_zero_handle_does_nothing :: proc(t: ^testing.T) {
 	page_set_title({}, "x")
 	dialog_close({})
 	testing.expect_value(t, view(Label_Handle{}), nil)
-	_, ok := handle_get(Label_Handle{})
+	_, ok := handle_get(Label_Handle{}, "test", {})
 	testing.expect(t, !ok)
-	_, ok = handle_get(Label_Handle{index = 1 << 20, gen = 1}) // past the table
+	_, ok = handle_get(Label_Handle{index = 1 << 20, gen = 1}, "test", {}) // past the table
 	testing.expect(t, !ok)
 	expect_log(t)
 }
@@ -220,11 +220,11 @@ test_generation_skips_zero :: proc(t: ^testing.T) {
 	root := Mock_Page{name = "Root"}
 	mock_launch(&root)
 	x: int
-	id := handle_make(&x)
+	id := handle_make(&x, int, {})
 	g_slots[id.index].gen = max(u32)
 	slot_release(id.index)
 	testing.expect_value(t, g_slots[id.index].gen, 1)
-	again := handle_make(&x)
+	again := handle_make(&x, int, {})
 	testing.expect_value(t, again, Slot_Id{id.index, 1})
 	slot_release(again.index)
 }

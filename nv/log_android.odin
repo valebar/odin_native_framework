@@ -22,19 +22,28 @@ log_proc :: proc(data: rawptr, level: log.Level, text: string, options: log.Opti
 	case level >= .Info:    prio = 4
 	}
 	tag := cstring(&g_log_cfg.tag[0])
+	suffix_buf: [512]u8
+	suffix := log_callback_suffix(suffix_buf[:], level)
 	// logcat cuts an entry at about 4 KiB: longer lines go in pieces, split between UTF-8 sequences.
 	LOGCAT_MAX :: 4000
 	buf: [LOGCAT_MAX + 1]u8
 	n := copy(buf[:LOGCAT_MAX], header)
-	rest := text
+	rest, next := text, suffix
 	for {
 		take := min(len(rest), LOGCAT_MAX - n)
 		if take < len(rest) do for take > 1 && rest[take] & 0xC0 == 0x80 do take -= 1
 		n += copy(buf[n:], rest[:take])
+		rest = rest[take:]
+		if len(rest) == 0 && len(next) > 0 && n + len(next) <= LOGCAT_MAX {
+			n += copy(buf[n:], next) // the suffix joins the line when it fits
+			next = ""
+		}
 		buf[n] = 0
 		__android_log_write(prio, tag, cstring(&buf[0]))
-		rest = rest[take:]
-		if len(rest) == 0 do break
+		if len(rest) == 0 {
+			if len(next) == 0 do break
+			rest, next = next, ""
+		}
 		n = 0
 	}
 	log_dispatch_error(text, level, location)

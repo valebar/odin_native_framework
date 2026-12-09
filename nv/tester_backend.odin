@@ -785,7 +785,7 @@ headless_frame :: proc() {
 // runner's); the backends are the caller's.
 core_reset :: proc() {
 	g_nav, g_nav_pending, g_dialogs, g_dialogs_pending = {}, {}, {}, {}
-	g_nav_building, g_callback_depth = 0, 0
+	g_nav_building, g_callback_depth, g_cb_depth = 0, 0, 0
 	g_main_ctx = {}
 	g_scope_override, g_scopes_retired = nil, {}
 	g_progress, g_scaffolds = nil, nil
@@ -821,8 +821,9 @@ core_teardown :: proc(root_pops: bool) {
 			nav_detach_scaffold(root)
 			if root.page.on_pop != nil {
 				callback_enter()
+				defer callback_exit()
+				callback_in(root.slot, "on_pop")
 				root.page.on_pop(root.page.user)
-				callback_exit()
 			}
 		} else {
 			dialog_close_page(root)

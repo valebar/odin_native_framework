@@ -119,6 +119,7 @@ Scaffold_Handle :: Handle(Scaffold_State)
 
 @(private) Fab_Handle :: struct {
 	fab:     Fab, // fab.title is an owned copy (heap)
+	scaffold: ^Scaffold_State,
 	scope:   ^Scope,
 	ctx:     runtime.Context,
 	root:    View,
@@ -146,6 +147,7 @@ Scaffold_Handle :: Handle(Scaffold_State)
 	user:      rawptr,
 	cancelled: bool,
 	ctx:       runtime.Context,
+	noun:      string, // "post_main" / "post_after" (not nv's own timers), for the log
 }
 
 @(private) SNACK_HEIGHT :: 48
@@ -157,11 +159,11 @@ Scaffold_Handle :: Handle(Scaffold_State)
 
 // Makes the page's scaffold; call it from the page's `build` and return `view(h)`. One per
 // page; the views in `body`, the tab bodies and `drawer` belong to it.
-scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
-	assert(g_nav_building > 0 && g_scope_override == nil, "nv.scaffold_create belongs in a page's build")
+scaffold_create :: proc(s: Scaffold, loc := #caller_location) -> Scaffold_Handle {
+	assert(g_nav_building > 0 && g_scope_override == nil, "nv.scaffold_create belongs in a page's build", loc = loc)
 	page := g_nav[len(g_nav) - 1]
-	assert(page.scaffold == nil, "nv: one scaffold per page")
-	h := handle_new(Scaffold_State)
+	assert(page.scaffold == nil, "nv: one scaffold per page", loc = loc)
+	h := handle_new(Scaffold_State, loc)
 	h.scaffold = s
 	h.scaffold.tabs = nil
 	h.ctx = context
@@ -173,19 +175,20 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 		h.bodies = make([]View, len(s.tabs), scope_allocator(scope_current()))
 		h.inner = overlay_new(view(container_create({})))
 		for t, i in s.tabs {
-			assert(t.body != nil, "nv.scaffold_create: every tab has a body")
+			assert(t.body != nil, "nv.scaffold_create: every tab has a body", loc = loc)
 			h.bodies[i] = t.body
 			overlay_put(h.inner, t.body, {h = .Fill, v = .Fill, sizes = true}, true)
 			if i != h.tab do view_hide(t.body, true)
 		}
 	} else {
-		assert(s.body != nil, "nv.scaffold_create: a body or tabs")
+		assert(s.body != nil, "nv.scaffold_create: a body or tabs", loc = loc)
 		h.inner = overlay_new(s.body)
 	}
 
 	if s.fab.icon != .None || s.fab.title != "" {
 		h.fab = scope_new_in(Fab_Handle)
 		h.fab.fab = s.fab
+		h.fab.scaffold = h
 		h.fab.fab.title = strings.clone(s.fab.title, nv_heap())
 		h.fab.ctx = context
 		scope_on_dispose(fab_dispose, h.fab)
@@ -195,7 +198,7 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 	}
 
 	h.snack_label = state(label_create({style = {color = {1, 1, 1, 1}}}))
-	h.snack_button = state(button_create({on_click = scaffold_snack_clicked, user = h}))
+	h.snack_button = state(button_create({on_click = scaffold_snack_clicked, user = h}, loc))
 	row := row_create({{h.snack_label.root, 1}, {h.snack_button.root, 0}}, spacing = 8)
 	top, bottom := container_create({}), container_create({}) // centre the row in the fixed height
 	h.snack = state(container_create({
@@ -242,27 +245,30 @@ scaffold_create :: proc(s: Scaffold) -> Scaffold_Handle {
 }
 
 @(private)
-scaffold_view :: proc(handle: Scaffold_Handle) -> View {
-	h, ok := handle_get(handle, "view")
+scaffold_view :: proc(handle: Scaffold_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
 	return h.root
 }
 
 // Selects a tab (out-of-range indexes are ignored) and calls `on_tab`.
-scaffold_set_tab :: proc(handle: Scaffold_Handle, index: int) {
-	h, ok := handle_get(handle)
+scaffold_set_tab :: proc(handle: Scaffold_Handle, index: int, loc := #caller_location) {
+	h, ok := handle_get(handle, "scaffold_set_tab", loc)
 	if !ok do return
 	if h.tabbar == nil || index < 0 || index >= len(h.bodies) || index == h.tab do return
 	scaffold_switch(h, index)
 	h.tabbar.selected = index
 	g_backend.tabbar_select(h.tabbar)
-	if h.scaffold.on_tab != nil do h.scaffold.on_tab(h.scaffold.user, index)
+	if h.scaffold.on_tab != nil {
+		callback_in(h.slot, "on_tab")
+		h.scaffold.on_tab(h.scaffold.user, index)
+	}
 }
 
 // The scrim keeps the pointer off the page and the page is disabled, so the keyboard can't reach
 // it either, as under a modal dialog.
-scaffold_open_drawer :: proc(handle: Scaffold_Handle) {
-	h, ok := handle_get(handle)
+scaffold_open_drawer :: proc(handle: Scaffold_Handle, loc := #caller_location) {
+	h, ok := handle_get(handle, "scaffold_open_drawer", loc)
 	if !ok do return
 	if h.panel == nil || h.drawer_open do return
 	h.drawer_open = true
@@ -271,8 +277,8 @@ scaffold_open_drawer :: proc(handle: Scaffold_Handle) {
 	view_hide(h.panel.root, false)
 }
 
-scaffold_close_drawer :: proc(handle: Scaffold_Handle) {
-	h, ok := handle_get(handle)
+scaffold_close_drawer :: proc(handle: Scaffold_Handle, loc := #caller_location) {
+	h, ok := handle_get(handle, "scaffold_close_drawer", loc)
 	if !ok do return
 	if h.panel == nil || !h.drawer_open do return
 	h.drawer_open = false
@@ -283,8 +289,8 @@ scaffold_close_drawer :: proc(handle: Scaffold_Handle) {
 
 // Hides (or shows again) the root bar's menu button and closes an open drawer: the drawer can't
 // be opened while hidden.
-scaffold_set_drawer_hidden :: proc(handle: Scaffold_Handle, hidden: bool) {
-	h, ok := handle_get(handle)
+scaffold_set_drawer_hidden :: proc(handle: Scaffold_Handle, hidden: bool, loc := #caller_location) {
+	h, ok := handle_get(handle, "scaffold_set_drawer_hidden", loc)
 	if !ok do return
 	if h.panel == nil || h.drawer_hidden == hidden do return
 	h.drawer_hidden = hidden
@@ -294,8 +300,8 @@ scaffold_set_drawer_hidden :: proc(handle: Scaffold_Handle, hidden: bool) {
 
 // Shows a SnackBar over the bottom of the body, replacing the one showing. Returns its number
 // (scaffold_snackbar_shown), 0 for a dead handle.
-scaffold_show_snackbar :: proc(handle: Scaffold_Handle, s: Snackbar) -> (number: int) {
-	h, ok := handle_get(handle)
+scaffold_show_snackbar :: proc(handle: Scaffold_Handle, s: Snackbar, loc := #caller_location) -> (number: int) {
+	h, ok := handle_get(handle, "scaffold_show_snackbar", loc)
 	if !ok do return
 	label_set_text(handle_of(h.snack_label), s.message)
 	button_set_title(handle_of(h.snack_button), s.action)
@@ -323,13 +329,13 @@ scaffold_show_snackbar :: proc(handle: Scaffold_Handle, s: Snackbar) -> (number:
 }
 
 // The number scaffold_show_snackbar gave the SnackBar showing, 0 when none shows.
-scaffold_snackbar_shown :: proc(handle: Scaffold_Handle) -> int {
-	h, ok := handle_get(handle)
+scaffold_snackbar_shown :: proc(handle: Scaffold_Handle, loc := #caller_location) -> int {
+	h, ok := handle_get(handle, "scaffold_snackbar_shown", loc)
 	return ok && h.snack_shown ? h.snack_number : 0
 }
 
-scaffold_hide_snackbar :: proc(handle: Scaffold_Handle) {
-	h, ok := handle_get(handle)
+scaffold_hide_snackbar :: proc(handle: Scaffold_Handle, loc := #caller_location) {
+	h, ok := handle_get(handle, "scaffold_hide_snackbar", loc)
 	if !ok do return
 	if !h.snack_shown do return
 	h.snack_shown = false
@@ -468,6 +474,7 @@ fab_notify :: proc(h: ^Fab_Handle) {
 	if h.fab.on_click == nil || !scope_live(h.scope) do return
 	callback_enter()
 	defer callback_exit()
+	callback_in(h.scaffold.slot, "FAB on_click")
 	h.fab.on_click(h.fab.user)
 }
 
@@ -485,7 +492,10 @@ tabbar_notify :: proc(h: ^Tabbar_Handle, index: int) {
 	defer callback_exit()
 	h.selected = index
 	scaffold_switch(s, index)
-	if s.scaffold.on_tab != nil do s.scaffold.on_tab(s.scaffold.user, index)
+	if s.scaffold.on_tab != nil {
+		callback_in(s.slot, "on_tab")
+		s.scaffold.on_tab(s.scaffold.user, index)
+	}
 }
 
 @(private)
@@ -502,7 +512,12 @@ timer_fire :: proc "contextless" (t: ^Timer) {
 	context = t.ctx
 	if !t.cancelled {
 		callback_enter()
-		t.fn(t.user)
+		if t.noun != "" {
+			callback_in_other(t.noun, "callback")
+			t.fn(t.user)
+		} else {
+			t.fn(t.user)
+		}
 		callback_exit()
 	}
 	free(t, nv_heap())

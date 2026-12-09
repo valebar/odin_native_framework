@@ -103,7 +103,7 @@ tester_end :: proc(w: ^Tester, loc := #caller_location) {
 // Shows `p` as the root page, as `run` does in an app (once per tester), then draws a frame.
 tester_run :: proc(w: ^Tester, p: Page, loc := #caller_location) {
 	if !tester_live(w, loc) do return
-	run(p)
+	run(p, loc)
 	headless_frame()
 }
 
@@ -194,8 +194,8 @@ find_kind :: proc(kind: Auto_Kind) -> Finder { return {match = {by = .Kind, kind
 
 // The widget behind a handle (any kind: a Container, a list, a canvas too); a dead handle finds
 // nothing.
-find_widget :: proc(handle: Handle($T)) -> Finder {
-	return {match = {by = .Widget, view = view_of(handle, "find_widget")}}
+find_widget :: proc(handle: Handle($T), loc := #caller_location) -> Finder {
+	return {match = {by = .Widget, view = view_of(handle, "find_widget", loc)}}
 }
 
 // `inner`'s matches that are inside one of `outer`'s (itself left out): in its view, or drawn

@@ -54,12 +54,12 @@ file_copy :: proc(src, dst: string) -> bool {
 // A file_publish whose target is a path: copied on the main thread, after the call.
 @(private)
 file_publish_copy :: proc(r: ^Publish_Request) {
-	post_main(proc(data: rawptr) {
+	post_main_as(proc(data: rawptr) {
 		r := (^Publish_Request)(data)
 		context = r.ctx
 		ok := file_copy(r.from_path, r.target)
 		base := r.target
 		if i := strings.last_index_any(base, "/\\"); i >= 0 do base = base[i + 1:]
 		publish_notify(r, ok ? .Ok : .Failed, base)
-	}, r)
+	}, r, "")
 }

@@ -69,6 +69,6 @@ file_sheet_done :: proc "c" (user: rawptr, response: NS.Integer) {
 		}
 	}
 	send(nil, panel, "autorelease")
-	post_main(proc(block: rawptr) { free(block, nv_heap()) }, r.extra) // AppKit is still inside the block
+	post_main_as(proc(block: rawptr) { free(block, nv_heap()) }, r.extra, "") // AppKit is still inside the block
 	file_notify(r, status)
 }

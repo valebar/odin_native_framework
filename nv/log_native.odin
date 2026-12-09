@@ -33,6 +33,8 @@ log_proc :: proc(data: rawptr, level: log.Level, text: string, options: log.Opti
 	now_ms := time.to_unix_nanoseconds(time.now()) / 1_000_000
 	err := level >= .Warning
 	f := err ? os.stderr : os.stdout
+	suffix_buf: [512]u8
+	suffix := log_callback_suffix(suffix_buf[:], level)
 	{
 		sync.guard(&g_log.mu)
 		color := g_log.color[int(err)]
@@ -41,14 +43,16 @@ log_proc :: proc(data: rawptr, level: log.Level, text: string, options: log.Opti
 		header := log_format_header(&b, level, now_ms + g_log.offset_ms, g_log_thread, location, color)
 		// One write when it fits, so writers outside the lock can't land inside the line.
 		line_buf: [4096]u8
-		if len(header) + len(text) + len(tail) <= len(line_buf) {
+		if len(header) + len(text) + len(suffix) + len(tail) <= len(line_buf) {
 			n := copy(line_buf[:], header)
 			n += copy(line_buf[n:], text)
+			n += copy(line_buf[n:], suffix)
 			n += copy(line_buf[n:], tail)
 			_, _ = os.write(f, line_buf[:n])
 		} else {
 			_, _ = os.write_string(f, header)
 			_, _ = os.write_string(f, text)
+			_, _ = os.write_string(f, suffix)
 			_, _ = os.write_string(f, tail)
 		}
 	}

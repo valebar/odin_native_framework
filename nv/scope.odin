@@ -70,16 +70,16 @@ scope_allocator :: proc(s: ^Scope) -> mem.Allocator {
 }
 
 @(private)
-scope_current :: proc() -> ^Scope {
+scope_current :: proc(loc := #caller_location) -> ^Scope {
 	if g_scope_override != nil do return g_scope_override
-	assert(len(g_nav) > 0, "nv: widgets are created from inside nv.run")
+	assert(len(g_nav) > 0, "nv: widgets are created from inside nv.run", loc = loc)
 	return g_nav[len(g_nav) - 1].scope
 }
 
 // Allocates a T in the current scope (and records the scope in a handle with a `scope` field).
 @(private)
-scope_new_in :: proc($T: typeid) -> ^T {
-	s := scope_current()
+scope_new_in :: proc($T: typeid, loc := #caller_location) -> ^T {
+	s := scope_current(loc)
 	h := new(T, scope_allocator(s))
 	when intrinsics.type_has_field(T, "scope") do h.scope = s
 	return h
@@ -93,15 +93,17 @@ scope_new_in :: proc($T: typeid) -> ^T {
 	next_free: u32, // index + 1 of the next free slot, 0 = none
 	view:      View, // the widget's view once `widget` made a Widget of it
 	scope:     ^Scope, // the widget's scope (handle_new); nil for pages and dialogs
+	type:      typeid, // the state's: List_State, Page_State, ..
+	site:      runtime.Source_Code_Location, // where the app created it (push / dialog_show for pages and dialogs)
 }
 @(private) g_slots: [dynamic]Slot
 @(private) g_slot_free: u32 // index + 1 of the first free slot, 0 = none
 
 // A public widget's state: scope_new_in, with a handle that dies with its scope.
 @(private)
-handle_new :: proc($T: typeid) -> ^T {
-	s := scope_new_in(T)
-	s.slot = handle_make(s)
+handle_new :: proc($T: typeid, loc := #caller_location) -> ^T {
+	s := scope_new_in(T, loc)
+	s.slot = handle_make(s, T, loc)
 	g_slots[s.slot.index].scope = scope_current()
 	scope_on_dispose(slot_release_data, rawptr(uintptr(s.slot.index))) // registered first: runs after s's own disposers
 	return s
@@ -120,7 +122,7 @@ handle_of :: proc "contextless" (s: ^$T) -> Handle(T) {
 
 // A slot for `p` (pages and dialogs, on the heap, release theirs where they are freed).
 @(private)
-handle_make :: proc(p: rawptr) -> Slot_Id {
+handle_make :: proc(p: rawptr, type: typeid, site: runtime.Source_Code_Location) -> Slot_Id {
 	if g_slots.allocator.procedure == nil do g_slots.allocator = nv_heap()
 	i: u32
 	if g_slot_free != 0 {
@@ -131,6 +133,7 @@ handle_make :: proc(p: rawptr) -> Slot_Id {
 		i = u32(len(g_slots) - 1)
 	}
 	g_slots[i].ptr, g_slots[i].next_free = p, 0
+	g_slots[i].type, g_slots[i].site = type, site
 	return {i, g_slots[i].gen}
 }
 
@@ -142,23 +145,22 @@ slot_release_data :: proc(data: rawptr) {
 @(private)
 slot_release :: proc(i: u32) {
 	s := &g_slots[i]
-	s.ptr, s.view, s.scope = nil, nil, nil
+	s.ptr, s.view, s.scope, s.type, s.site = nil, nil, nil, nil, {}
 	s.gen += 1
 	if s.gen == 0 do s.gen = 1 // 0 is the zero handle's
 	s.next_free = g_slot_free
 	g_slot_free = i + 1
 }
 
-// The state behind `h`, if it is still alive. A debug build names the public proc (`name`, else
-// the caller) that got a dead one; the zero handle is quiet. The warning's file:line is nv's (the
-// public procs don't take the app's #caller_location): the name says which call it was.
+// The state behind `h`, if it is still alive. A debug build names the public proc (`name`) that
+// got a dead one, at `loc`, the app's call of it; the zero handle is quiet.
 @(private)
-handle_get :: proc(h: Handle($T), name := "", loc := #caller_location) -> (^T, bool) {
+handle_get :: proc(h: Handle($T), name: string, loc: runtime.Source_Code_Location) -> (^T, bool) {
 	if h.gen != 0 && int(h.index) < len(g_slots) {
 		s := g_slots[h.index]
 		if s.gen == h.gen && s.ptr != nil do return (^T)(s.ptr), true
 	}
-	if ODIN_DEBUG && h.gen != 0 do log.warnf("%s got a handle whose page or dialog is gone", name != "" ? name : loc.procedure, location = loc)
+	if ODIN_DEBUG && h.gen != 0 do log.warnf("nv.%s got a handle whose page or dialog is gone", name, location = loc)
 	return nil, false
 }
 

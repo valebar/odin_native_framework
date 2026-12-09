@@ -165,7 +165,7 @@ auto_drag_step :: proc(data: rawptr) {
 		canvas_pointer_notify(d.h, .Move, d.x + sx * f64(d.done), d.y + sy * f64(d.done))
 	}
 	if d.done < d.steps {
-		post_after(d.interval, auto_drag_step, d)
+		post_after_as(d.interval, auto_drag_step, d, "")
 		return
 	}
 	if !d.scroll do canvas_pointer_notify(d.h, .Up, d.x + d.dx, d.y + d.dy)

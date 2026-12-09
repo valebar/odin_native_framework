@@ -8,6 +8,12 @@ package nv
 // copy the logger and name themselves with `log_thread_name`. Sinks: stdout below warnings and
 // stderr from them (colours on a terminal) on the desktops and iOS, logcat at the level's priority
 // on Android (no time: logcat has it), the browser console on the web.
+//
+// A warning or error logged while nv runs one of the app's callbacks ends with the callback, " (in
+// button "Save" on_click (settings.odin:88, page "Settings"))", and so does the error hook's
+// `origin`. nv's own warnings about a call (a dead handle) have the app's file:line. `run` also
+// makes a failed assert or a panic a Fatal line with that context when the app kept the runtime's
+// assertion_failure_proc; an app with its own can add `callback_context` to what it reports.
 
 import "base:runtime"
 import "core:fmt"
@@ -19,7 +25,8 @@ import "core:strings"
 LOG_LEVEL :: #config(NV_LOG_LEVEL, "")
 
 // Called for every Error and above, on the logging thread; `origin` is the header without the time
-// ("E [thread] file.odin:line proc"). An error logged from inside it is not passed on again.
+// ("E [thread] file.odin:line proc"), then the callback it came from, if any. An error logged from
+// inside it is not passed on again.
 Log_Error_Proc :: #type proc(text, origin: string)
 
 // nv's logger. `tag` is logcat's (at most 31 bytes; elsewhere unused).
@@ -41,6 +48,20 @@ log_lowest :: proc() -> log.Level {
 	}
 	return .Debug when ODIN_OPTIMIZATION_MODE == .None else .Warning
 }
+
+// The callback of the app's that nv is running on this thread, with those it runs inside:
+// `in button "Save" on_click (settings.odin:88, page "Settings"); from page "Home" build`, or ""
+// outside one. Written into `buf`, cut to fit.
+callback_context :: proc(buf: []u8) -> string {
+	b := strings.builder_from_bytes(buf)
+	if g_log_callback_context != nil do g_log_callback_context(&b)
+	return strings.to_string(b)
+}
+
+// Writes the callback nv is running, false for none: callback_trace.odin's, so that this file and
+// the sinks still build on their own (nil there: no context).
+@(private)
+g_log_callback_context: proc(b: ^strings.Builder) -> bool
 
 // The calling thread's name in the header ("" = none); a literal or a string that outlives the thread.
 log_thread_name :: proc(name: string) {
@@ -66,9 +87,36 @@ log_dispatch_error :: proc(text: string, level: log.Level, loc: runtime.Source_C
 	if level < .Error || g_log_cfg.on_error == nil || g_log_in_hook do return
 	g_log_in_hook = true
 	defer g_log_in_hook = false
-	buf: [512]u8
+	buf: [1024]u8
 	b := strings.builder_from_bytes(buf[:])
-	g_log_cfg.on_error(text, strings.trim_right(log_format_header(&b, level, -1, g_log_thread, loc), ": "))
+	origin := strings.trim_right(log_format_header(&b, level, -1, g_log_thread, loc), ": ")
+	origin = string(buf[:len(origin) + len(log_callback_suffix(buf[len(origin):], level))])
+	g_log_cfg.on_error(text, origin)
+}
+
+// " (in ..)" for a warning or worse logged inside a callback, else "": what the sinks add to the line.
+@(private)
+log_callback_suffix :: proc(buf: []u8, level: log.Level) -> string {
+	if level < .Warning || g_log_callback_context == nil do return ""
+	b := strings.builder_from_bytes(buf)
+	strings.write_string(&b, " (")
+	if !g_log_callback_context(&b) do return ""
+	strings.write_byte(&b, ')')
+	return strings.to_string(b)
+}
+
+// The assertion_failure_proc `run` installs when the app kept the runtime's: a Fatal line through
+// nv's logger, which adds the callback it failed in, then the trap.
+@(private)
+log_assertion_failure :: proc(prefix, message: string, loc: runtime.Source_Code_Location) -> ! {
+	l := context.logger
+	if l.procedure == log_proc && l.lowest_level <= .Fatal {
+		buf: [1024]u8
+		text := message == "" ? prefix : fmt.bprintf(buf[:], "%s: %s", prefix, message)
+		l.procedure(l.data, .Fatal, text, l.options, loc)
+		runtime.trap()
+	}
+	runtime.default_assertion_failure_proc(prefix, message, loc)
 }
 
 @(private)

@@ -41,5 +41,5 @@ web_file_save :: proc(r: ^File_Request) {
 
 @(private)
 _file_publish :: proc(r: ^Publish_Request) {
-	post_main(proc(data: rawptr) { publish_notify((^Publish_Request)(data), .Failed, "") }, r)
+	post_main_as(proc(data: rawptr) { publish_notify((^Publish_Request)(data), .Failed, "") }, r, "")
 }

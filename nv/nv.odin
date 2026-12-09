@@ -58,16 +58,16 @@ Widget :: Handle(Any_Widget)
 
 @(private) Any_Widget :: struct {}
 
-widget :: proc(handle: Handle($T)) -> Widget {
-	v := view_of(handle, "widget")
+widget :: proc(handle: Handle($T), loc := #caller_location) -> Widget {
+	v := view_of(handle, "widget", loc)
 	if v == nil do return {}
 	g_slots[handle.index].view = v // a widget's view is fixed at creation
 	return {handle.index, handle.gen}
 }
 
 @(private)
-widget_view :: proc(handle: Widget) -> View {
-	if _, ok := handle_get(handle, "view"); !ok do return nil
+widget_view :: proc(handle: Widget, loc := #caller_location) -> View {
+	if _, ok := handle_get(handle, "view", loc); !ok do return nil
 	return g_slots[handle.index].view
 }
 
@@ -234,8 +234,8 @@ Page_Handle :: Handle(Page_State)
 // before `run` and before loading fonts or bitmaps. Download threads and post_main allocate from
 // other threads, so it must be thread-safe; nv frees into it as before, so an arena that ignores
 // frees will do.
-set_allocator :: proc(allocator: runtime.Allocator) {
-	assert(len(g_nav) == 0, "nv.set_allocator before nv.run")
+set_allocator :: proc(allocator: runtime.Allocator, loc := #caller_location) {
+	assert(len(g_nav) == 0, "nv.set_allocator before nv.run", loc = loc)
 	g_heap = allocator
 }
 
@@ -244,12 +244,15 @@ set_allocator :: proc(allocator: runtime.Allocator) {
 // once the platform is ready to create views: before `run` the app calls only `set_allocator`,
 // `theme_set` / `theme_set_mode` and the font loaders for the theme's fonts (Windows starts GDI+,
 // which decodes bitmaps, in `_run`). An app that kept the runtime's default logger (which drops
-// everything) gets `logger()`.
-run :: proc(p: Page) {
-	assert(len(g_nav) == 0, "nv.run twice")
+// everything) gets `logger()`, and one that kept its assertion_failure_proc gets nv's, which logs
+// the failure with the callback it happened in (see log.odin).
+run :: proc(p: Page, loc := #caller_location) {
+	assert(len(g_nav) == 0, "nv.run twice", loc = loc)
 	context.logger = context.logger.procedure == log.nil_logger_proc ? logger() : context.logger // not in a block: it would end there
+	kept_assert := context.assertion_failure_proc == nil || context.assertion_failure_proc == runtime.default_assertion_failure_proc
+	context.assertion_failure_proc = kept_assert ? log_assertion_failure : context.assertion_failure_proc
 	g_main_ctx = context
-	append(&g_nav, nav_page_new(p))
+	append(&g_nav, nav_page_new(p, loc))
 	g_backend.run()
 }
 
@@ -257,9 +260,9 @@ run :: proc(p: Page) {
 // title, and a back button (or the platform's back gesture / key) pops it. Called from `build`,
 // the page is pushed once the page being built is shown. The handle stays valid until the page's
 // `on_pop` returned.
-push :: proc(p: Page) -> Page_Handle {
-	assert(len(g_nav) > 0, "nv.push before nv.run")
-	h := nav_page_new(p)
+push :: proc(p: Page, loc := #caller_location) -> Page_Handle {
+	assert(len(g_nav) > 0, "nv.push before nv.run", loc = loc)
+	h := nav_page_new(p, loc)
 	tip_hide_all()
 	if g_nav_building > 0 {
 		append(&g_nav_pending, h)
@@ -309,18 +312,30 @@ nav_transition_done :: proc() {
 // with: the poster's temp allocator belongs to its own thread. `user` stays the app's: nv neither
 // copies nor frees it. Called after `run` only.
 post_main :: proc(fn: proc(user: rawptr), user: rawptr) {
+	post_main_as(fn, user, "post_main")
+}
+
+// post_main with the frame's noun: "" for nv's own.
+@(private)
+post_main_as :: proc(fn: proc(user: rawptr), user: rawptr, noun: string) {
 	assert(g_main_ctx.allocator.procedure != nil, "nv.post_main before nv.run")
 	t := new(Timer, nv_heap())
-	t^ = {fn = fn, user = user, ctx = g_main_ctx}
+	t^ = {fn = fn, user = user, ctx = g_main_ctx, noun = noun}
 	g_backend.post_timer(t)
 }
 
 // post_main after `ms`, on the backend's main-thread timer (no thread of the caller's). Callable
 // from any thread after `run`.
 post_after :: proc(ms: int, fn: proc(user: rawptr), user: rawptr) {
+	post_after_as(ms, fn, user, "post_after")
+}
+
+// post_after with the frame's noun: "" for nv's own.
+@(private)
+post_after_as :: proc(ms: int, fn: proc(user: rawptr), user: rawptr, noun: string) {
 	assert(g_main_ctx.allocator.procedure != nil, "nv.post_after before nv.run")
 	t := new(Timer, nv_heap())
-	t^ = {fn = fn, user = user, ctx = g_main_ctx}
+	t^ = {fn = fn, user = user, ctx = g_main_ctx, noun = noun}
 	when ODIN_OS == .Windows || ODIN_PLATFORM_SUBTARGET == .Android {
 		// SetTimer and the JNI timer want the main thread: started from there.
 		d := new(Post_After, nv_heap())
@@ -350,14 +365,14 @@ post_after_start :: proc(user: rawptr) {
 
 // The title shown in the page's bar; "" for a dead handle. Valid until the next page_set_title or
 // the pop: clone it to keep it.
-page_title :: proc(handle: Page_Handle) -> string {
-	h, ok := handle_get(handle)
+page_title :: proc(handle: Page_Handle, loc := #caller_location) -> string {
+	h, ok := handle_get(handle, "page_title", loc)
 	return ok ? h.page.title : ""
 }
 
 // Replaces the title shown in the page's bar; `title` is copied.
-page_set_title :: proc(handle: Page_Handle, title: string) {
-	h, ok := handle_get(handle)
+page_set_title :: proc(handle: Page_Handle, title: string, loc := #caller_location) {
+	h, ok := handle_get(handle, "page_set_title", loc)
 	if !ok do return
 	old := h.page.title
 	h.page.title = strings.clone(title)
@@ -378,8 +393,8 @@ set_window_title :: proc(title: string) {
 
 // Replaces the page's actions. Frees the old ones, including the one whose `on_click` may be
 // making this call. The same actions again change nothing: a rebuilt bar loses a click in progress.
-page_set_actions :: proc(handle: Page_Handle, actions: []Action) {
-	h, ok := handle_get(handle)
+page_set_actions :: proc(handle: Page_Handle, actions: []Action, loc := #caller_location) {
+	h, ok := handle_get(handle, "page_set_actions", loc)
 	if !ok do return
 	if nav_actions_same(h, actions) do return
 	nav_actions_assign(h, actions)
@@ -396,18 +411,18 @@ page_set_actions :: proc(handle: Page_Handle, actions: []Action) {
 page_set_bar_leading :: proc{page_set_bar_leading_view, page_clear_bar_leading}
 
 @(private)
-page_set_bar_leading_view :: proc(handle: Page_Handle, widget: Handle($T)) {
-	if v, ok := bar_view(handle, widget, "page_set_bar_leading"); ok do page_bar_leading(handle, v)
+page_set_bar_leading_view :: proc(handle: Page_Handle, widget: Handle($T), loc := #caller_location) {
+	if v, ok := bar_view(handle, widget, "page_set_bar_leading", loc); ok do page_bar_leading(handle, v, loc)
 }
 
 @(private)
-page_clear_bar_leading :: proc(handle: Page_Handle) {
-	page_bar_leading(handle, nil)
+page_clear_bar_leading :: proc(handle: Page_Handle, loc := #caller_location) {
+	page_bar_leading(handle, nil, loc)
 }
 
 @(private)
-page_bar_leading :: proc(handle: Page_Handle, view: View) {
-	h, ok := handle_get(handle, "page_set_bar_leading")
+page_bar_leading :: proc(handle: Page_Handle, view: View, loc: runtime.Source_Code_Location) {
+	h, ok := handle_get(handle, "page_set_bar_leading", loc)
 	if !ok do return
 	h.bar_leading = view
 	g_layout_dirty = true // the core sizes the bar's views
@@ -422,33 +437,33 @@ page_bar_leading :: proc(handle: Page_Handle, view: View) {
 page_set_bar_trailing :: proc{page_set_bar_trailing_view, page_clear_bar_trailing}
 
 @(private)
-page_set_bar_trailing_view :: proc(handle: Page_Handle, widget: Handle($T)) {
-	if v, ok := bar_view(handle, widget, "page_set_bar_trailing"); ok do page_bar_trailing(handle, v)
+page_set_bar_trailing_view :: proc(handle: Page_Handle, widget: Handle($T), loc := #caller_location) {
+	if v, ok := bar_view(handle, widget, "page_set_bar_trailing", loc); ok do page_bar_trailing(handle, v, loc)
 }
 
 // The view a bar setter puts in `page`'s bar: nil for the zero handle (removes it); not ok for a dead
 // widget or one of another page's or a dialog's scope, which would leave the bar a freed view.
 @(private)
-bar_view :: proc(page: Page_Handle, widget: Handle($T), name: string) -> (View, bool) {
+bar_view :: proc(page: Page_Handle, widget: Handle($T), name: string, loc: runtime.Source_Code_Location) -> (View, bool) {
 	if widget == {} do return nil, true
-	v := view_of(widget, name)
+	v := view_of(widget, name, loc)
 	if v == nil do return nil, false
 	p := state(page)
 	if p == nil do return v, true // the page setter notes the dead page
 	s := g_slots[widget.index].scope
 	if s != nil && s == p.scope && !s.detached do return v, true
-	if ODIN_DEBUG do log.warnf("%s got a widget that is not the page's own", name)
+	if ODIN_DEBUG do log.warnf("nv.%s got a widget that is not the page's own", name, location = loc)
 	return nil, false
 }
 
 @(private)
-page_clear_bar_trailing :: proc(handle: Page_Handle) {
-	page_bar_trailing(handle, nil)
+page_clear_bar_trailing :: proc(handle: Page_Handle, loc := #caller_location) {
+	page_bar_trailing(handle, nil, loc)
 }
 
 @(private)
-page_bar_trailing :: proc(handle: Page_Handle, view: View) {
-	h, ok := handle_get(handle, "page_set_bar_trailing")
+page_bar_trailing :: proc(handle: Page_Handle, view: View, loc: runtime.Source_Code_Location) {
+	h, ok := handle_get(handle, "page_set_bar_trailing", loc)
 	if !ok do return
 	h.bar_trailing = view
 	g_layout_dirty = true
@@ -460,8 +475,8 @@ page_bar_trailing :: proc(handle: Page_Handle, view: View) {
 // any time; the bar shows the top page's state. macOS keeps the window's title bar (its title and
 // nv's accessories go), GTK the header bar while it is the window's titlebar (emptied: the window's
 // buttons stay); in fullscreen or a kiosk, where it sits atop the content, it goes.
-page_set_bar_hidden :: proc(handle: Page_Handle, hidden: bool) {
-	h, ok := handle_get(handle)
+page_set_bar_hidden :: proc(handle: Page_Handle, hidden: bool, loc := #caller_location) {
+	h, ok := handle_get(handle, "page_set_bar_hidden", loc)
 	if !ok do return
 	if h.bar_hidden == hidden do return
 	h.bar_hidden = hidden
@@ -488,14 +503,15 @@ back_handled :: proc() -> bool {
 	if g_back.handler == nil do return false
 	callback_enter()
 	defer callback_exit()
+	callback_in_other("back handler", "")
 	return g_back.handler(g_back.user)
 }
 
 @(private)
-nav_page_new :: proc(p: Page) -> ^Page_State {
+nav_page_new :: proc(p: Page, loc: runtime.Source_Code_Location) -> ^Page_State {
 	h := new(Page_State)
 	h.page = p
-	h.slot = handle_make(h)
+	h.slot = handle_make(h, Page_State, loc)
 	h.scope = scope_new()
 	h.page.title = strings.clone(p.title)
 	h.page.actions = nil // the app's slice; not kept
@@ -508,6 +524,7 @@ nav_build :: proc(h: ^Page_State) {
 	callback_enter()
 	defer callback_exit()
 	g_nav_building += 1
+	callback_in(h.slot, "build")
 	h.root = h.page.build(h.page.user, handle_of(h))
 	g_nav_building -= 1
 }
@@ -539,6 +556,7 @@ nav_covered_notify :: proc(e: ^Page_State, covered: bool) {
 	if e.page.on_covered == nil do return
 	callback_enter()
 	defer callback_exit()
+	callback_in(e.slot, "on_covered")
 	e.page.on_covered(e.page.user, covered)
 }
 
@@ -591,6 +609,7 @@ nav_finish_pop :: proc(top: ^Page_State) {
 	if top.page.on_pop != nil {
 		callback_enter()
 		defer callback_exit()
+		callback_in(top.slot, "on_pop")
 		top.page.on_pop(top.page.user)
 	}
 	nav_actions_free(top)
@@ -663,6 +682,7 @@ action_notify :: proc(h: ^Action_Handle) {
 	if cb == nil || dialog_top_modal() != nil do return
 	callback_enter()
 	defer callback_exit()
+	callback_in_other("action", "on_click", h.action.title)
 	cb(user)
 }
 
@@ -670,23 +690,29 @@ action_notify :: proc(h: ^Action_Handle) {
 // keeps its last count, shows empty rows and reports no selection.
 @(private)
 list_count :: proc(h: ^List_State) -> int {
-	if scope_live(h.scope) do h.count = h.list.count(h.list.user)
+	if scope_live(h.scope) {
+		callback_in(h.slot, "count")
+		h.count = h.list.count(h.list.user)
+	}
 	return h.count
 }
 
 @(private)
 list_item :: proc(h: ^List_State, row: int) -> Item {
 	if !scope_live(h.scope) do return {}
+	callback_in(h.slot, "item")
 	return h.list.item(h.list.user, row)
 }
 
 @(private)
 list_select :: proc(h: ^List_State, row: int) {
-	if h.list.on_select != nil && scope_live(h.scope) do h.list.on_select(h.list.user, row)
+	if h.list.on_select == nil || !scope_live(h.scope) do return
+	callback_in(h.slot, "on_select")
+	h.list.on_select(h.list.user, row)
 }
 
-list_create :: proc(l: List) -> List_Handle {
-	h := handle_new(List_State)
+list_create :: proc(l: List, loc := #caller_location) -> List_Handle {
+	h := handle_new(List_State, loc)
 	h.list = l
 	if h.list.item_height <= 0 do h.list.item_height = 44
 	h.ctx = context
@@ -696,22 +722,22 @@ list_create :: proc(l: List) -> List_Handle {
 }
 
 @(private)
-list_view :: proc(handle: List_Handle) -> View {
-	h, ok := handle_get(handle, "view")
+list_view :: proc(handle: List_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
 	return h.root
 }
 
-list_reload :: proc(handle: List_Handle) {
-	h, ok := handle_get(handle)
+list_reload :: proc(handle: List_Handle, loc := #caller_location) {
+	h, ok := handle_get(handle, "list_reload", loc)
 	if !ok do return
 	g_backend.list_reload(h)
 }
 
 // Debug: the row views the list made so far, which shows they are reused (0 on Windows, whose
 // virtual ListView has none, and on GTK 3).
-list_cells_created :: proc(handle: List_Handle) -> int {
-	h, ok := handle_get(handle)
+list_cells_created :: proc(handle: List_Handle, loc := #caller_location) -> int {
+	h, ok := handle_get(handle, "list_cells_created", loc)
 	if !ok do return 0
 	return h.cells_created
 }
@@ -737,8 +763,8 @@ Flex :: struct {
 
 // Children are fixed at creation, like Flutter. Every view lives until the page (or dialog) that
 // created it is gone.
-flex_create :: proc(f: Flex) -> Flex_Handle {
-	h := handle_new(Flex_State)
+flex_create :: proc(f: Flex, loc := #caller_location) -> Flex_Handle {
+	h := handle_new(Flex_State, loc)
 	h.root = g_backend.flex_create(f)
 	children := make([]Node_Child, len(f.children), scope_allocator(scope_current()))
 	for c, i in f.children do children[i] = {node_of(c.view), c.flex}
@@ -746,12 +772,12 @@ flex_create :: proc(f: Flex) -> Flex_Handle {
 	return handle_of(h)
 }
 
-row_create :: proc(children: []Flex_Child, spacing: f64 = 0) -> Flex_Handle {
-	return flex_create({axis = .Horizontal, spacing = spacing, children = children})
+row_create :: proc(children: []Flex_Child, spacing: f64 = 0, loc := #caller_location) -> Flex_Handle {
+	return flex_create({axis = .Horizontal, spacing = spacing, children = children}, loc)
 }
 
-column_create :: proc(children: []Flex_Child, spacing: f64 = 0) -> Flex_Handle {
-	return flex_create({axis = .Vertical, spacing = spacing, children = children})
+column_create :: proc(children: []Flex_Child, spacing: f64 = 0, loc := #caller_location) -> Flex_Handle {
+	return flex_create({axis = .Vertical, spacing = spacing, children = children}, loc)
 }
 
 Flex_Handle :: Handle(Flex_State)
@@ -762,8 +788,8 @@ Flex_Handle :: Handle(Flex_State)
 }
 
 @(private)
-flex_view :: proc(handle: Flex_Handle) -> View {
-	h, ok := handle_get(handle, "view")
+flex_view :: proc(handle: Flex_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
 	return h.root
 }
@@ -771,8 +797,8 @@ flex_view :: proc(handle: Flex_Handle) -> View {
 // The view of any widget handle (one `view` takes), nil when it is dead; `name` is the public proc
 // a debug build names.
 @(private)
-view_of :: proc(handle: Handle($T), name: string) -> View {
-	if _, ok := handle_get(handle, name); !ok do return nil
+view_of :: proc(handle: Handle($T), name: string, loc: runtime.Source_Code_Location) -> View {
+	if _, ok := handle_get(handle, name, loc); !ok do return nil
 	return view(handle)
 }
 
@@ -796,12 +822,12 @@ Stack_Child :: struct {
 // answers HTTRANSPARENT, let the pointer through). The
 // stack's natural size is the largest child's, margins included; a Row / Column stretches it like
 // any child. Children are fixed at creation, like Row / Column; `stack_place` moves or resizes one.
-stack_create :: proc(children: []Stack_Child) -> Stack_Handle {
-	h := handle_new(Stack_State)
+stack_create :: proc(children: []Stack_Child, loc := #caller_location) -> Stack_Handle {
+	h := handle_new(Stack_State, loc)
 	h.overlay = overlay_new(view(container_create({}))) // the base sizes nothing
 	h.children = make([]View, len(children), scope_allocator(scope_current()))
 	for c, i in children {
-		assert(c.view != nil, "nv.stack_create: a child is a view")
+		assert(c.view != nil, "nv.stack_create: a child is a view", loc = loc)
 		h.children[i] = c.view
 		overlay_put(h.overlay, c.view, stack_overlay_place(c), true)
 	}
@@ -819,21 +845,21 @@ Stack_Handle :: Handle(Stack_State)
 }
 
 @(private)
-stack_view :: proc(handle: Stack_Handle) -> View {
-	h, ok := handle_get(handle, "view")
+stack_view :: proc(handle: Stack_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
 	return h.root
 }
 
 // Gives `child`, the handle of one of the stack's children, a new place and size (`place.view` is
 // ignored); its paint order stays.
-stack_place :: proc(handle: Stack_Handle, child: Handle($T), place: Stack_Child) {
-	h, ok := handle_get(handle, "stack_place")
+stack_place :: proc(handle: Stack_Handle, child: Handle($T), place: Stack_Child, loc := #caller_location) {
+	h, ok := handle_get(handle, "stack_place", loc)
 	if !ok do return
-	v := view_of(child, "stack_place")
+	v := view_of(child, "stack_place", loc)
 	if v == nil do return
 	_, found := slice.linear_search(h.children, v)
-	assert(found, "nv.stack_place: a child of this stack")
+	assert(found, "nv.stack_place: a child of this stack", loc = loc)
 	overlay_put(h.overlay, v, stack_overlay_place(place), false)
 }
 
@@ -848,8 +874,8 @@ stack_overlay_place :: proc "contextless" (c: Stack_Child) -> Overlay_Place {
 // Hides or shows any widget (Flutter's Visibility / Offstage). A hidden child of a Row / Column
 // takes no space, so a layout can swap between alternatives built once: Row / Column children are
 // fixed at creation. Views start shown.
-view_set_hidden :: proc(handle: Handle($T), hidden: bool) {
-	v := view_of(handle, "view_set_hidden")
+view_set_hidden :: proc(handle: Handle($T), hidden: bool, loc := #caller_location) {
+	v := view_of(handle, "view_set_hidden", loc)
 	if v == nil do return
 	if hidden do tip_hover_reset() // it may have been over the view
 	view_hide(v, hidden)
@@ -902,16 +928,16 @@ Container_Handle :: Handle(Container_State)
 
 // Never negative, as Flutter asserts (a debug build warns).
 @(private)
-insets_clamped :: proc(i: Insets, name: string) -> Insets {
-	if ODIN_DEBUG && (i.left < 0 || i.top < 0 || i.right < 0 || i.bottom < 0) do log.warnf("nv: a negative %s counts as 0 (%v)", name, i)
+insets_clamped :: proc(i: Insets, name: string, loc := #caller_location) -> Insets {
+	if ODIN_DEBUG && (i.left < 0 || i.top < 0 || i.right < 0 || i.bottom < 0) do log.warnf("nv: a negative %s counts as 0 (%v)", name, i, location = loc)
 	return {max(i.left, 0), max(i.top, 0), max(i.right, 0), max(i.bottom, 0)}
 }
 
-container_create :: proc(c: Container) -> Container_Handle {
-	h := handle_new(Container_State)
+container_create :: proc(c: Container, loc := #caller_location) -> Container_Handle {
+	h := handle_new(Container_State, loc)
 	h.container = c
-	h.container.margin = insets_clamped(c.margin, "Container.margin")
-	h.container.padding = insets_clamped(c.padding, "Container.padding")
+	h.container.margin = insets_clamped(c.margin, "Container.margin", loc)
+	h.container.padding = insets_clamped(c.padding, "Container.padding", loc)
 	h.ctx = context
 	g_backend.container_init(h)
 	node_new(h.root, Node_Box{&h.container, node_of(c.child)})
@@ -919,23 +945,23 @@ container_create :: proc(c: Container) -> Container_Handle {
 }
 
 @(private)
-container_view :: proc(handle: Container_Handle) -> View {
-	h, ok := handle_get(handle, "view")
+container_view :: proc(handle: Container_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
 	return h.root
 }
 
 // Replaces the background color (alpha 0 removes it).
-container_set_color :: proc(handle: Container_Handle, color: Color) {
-	h, ok := handle_get(handle)
+container_set_color :: proc(handle: Container_Handle, color: Color, loc := #caller_location) {
+	h, ok := handle_get(handle, "container_set_color", loc)
 	if !ok do return
 	h.container.color = color
 	g_backend.container_update(h, {.Color})
 }
 
 // Replaces `width` / `height` (0 = from the child), as Container's.
-container_set_size :: proc(handle: Container_Handle, width, height: f64) {
-	h, ok := handle_get(handle)
+container_set_size :: proc(handle: Container_Handle, width, height: f64, loc := #caller_location) {
+	h, ok := handle_get(handle, "container_set_size", loc)
 	if !ok do return
 	if h.container.width == width && h.container.height == height do return
 	h.container.width, h.container.height = width, height
@@ -968,9 +994,9 @@ Layout_Handle :: Handle(Layout_State)
 	again:     bool,   // a new size arrived during on_layout (Windows re-enters synchronously)
 }
 
-layout_create :: proc(l: Layout) -> Layout_Handle {
-	assert(l.child != nil, "nv.layout_create: the child is a view")
-	h := handle_new(Layout_State)
+layout_create :: proc(l: Layout, loc := #caller_location) -> Layout_Handle {
+	assert(l.child != nil, "nv.layout_create: the child is a view", loc = loc)
+	h := handle_new(Layout_State, loc)
 	h.layout = l
 	h.ctx = context
 	g_backend.layout_init(h)
@@ -979,15 +1005,15 @@ layout_create :: proc(l: Layout) -> Layout_Handle {
 }
 
 @(private)
-layout_view :: proc(handle: Layout_Handle) -> View {
-	h, ok := handle_get(handle, "view")
+layout_view :: proc(handle: Layout_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
 	return h.root
 }
 
 // The size last reported to on_layout (0, 0 before the first).
-layout_size :: proc(handle: Layout_Handle) -> (width, height: f64) {
-	h, ok := handle_get(handle)
+layout_size :: proc(handle: Layout_Handle, loc := #caller_location) -> (width, height: f64) {
+	h, ok := handle_get(handle, "layout_size", loc)
 	if !ok do return 0, 0
 	return h.size.x, h.size.y
 }
@@ -1010,6 +1036,7 @@ layout_notify :: proc(h: ^Layout_State, width, height: f64) {
 	defer h.notifying = false
 	callback_enter()
 	defer callback_exit()
+	callback_in(h.slot, "on_layout")
 	for _ in 0 ..< LAYOUT_MAX_PASSES {
 		h.again = false
 		h.layout.on_layout(h.layout.user, h.size.x, h.size.y)
@@ -1047,8 +1074,8 @@ Label_Handle :: Handle(Label_State)
 @(private) Label_Part :: enum u8 {Text}
 @(private) Label_Parts :: bit_set[Label_Part; u8]
 
-label_create :: proc(l: Label) -> Label_Handle {
-	h := handle_new(Label_State)
+label_create :: proc(l: Label, loc := #caller_location) -> Label_Handle {
+	h := handle_new(Label_State, loc)
 	h.label = l
 	h.label.text = strings.clone(l.text, nv_heap())
 	h.label.style = text_style_merge(l.style, l.heading ? g_theme.heading : g_theme.body)
@@ -1068,15 +1095,15 @@ label_dispose :: proc(data: rawptr) {
 }
 
 @(private)
-label_view :: proc(handle: Label_Handle) -> View {
-	h, ok := handle_get(handle, "view")
+label_view :: proc(handle: Label_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
 	return h.root
 }
 
 // Replaces the text; `text` is copied. The size of a flex-0 label follows on the next layout.
-label_set_text :: proc(handle: Label_Handle, text: string) {
-	h, ok := handle_get(handle)
+label_set_text :: proc(handle: Label_Handle, text: string, loc := #caller_location) {
+	h, ok := handle_get(handle, "label_set_text", loc)
 	if !ok do return
 	old := h.label.text
 	h.label.text = strings.clone(text, nv_heap())
@@ -1118,8 +1145,8 @@ Input_Handle :: Handle(Input_State)
 	brush:    rawptr, // Windows: the fill's HBRUSH
 }
 
-input_create :: proc(i: Input) -> Input_Handle {
-	h := handle_new(Input_State)
+input_create :: proc(i: Input, loc := #caller_location) -> Input_Handle {
+	h := handle_new(Input_State, loc)
 	h.input = i
 	h.input.style = text_style_merge(i.style, g_theme.body)
 	h.ctx = context
@@ -1137,22 +1164,22 @@ input_dispose :: proc(data: rawptr) {
 }
 
 @(private)
-input_view :: proc(handle: Input_Handle) -> View {
-	h, ok := handle_get(handle, "view")
+input_view :: proc(handle: Input_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
 	return h.root
 }
 
 // Returns a copy of the current text.
-input_text :: proc(handle: Input_Handle, allocator := context.allocator) -> string {
-	h, ok := handle_get(handle)
+input_text :: proc(handle: Input_Handle, allocator := context.allocator, loc := #caller_location) -> string {
+	h, ok := handle_get(handle, "input_text", loc)
 	if !ok do return ""
 	return g_backend.input_text(h, allocator)
 }
 
 // Replaces the text without calling `on_change`.
-input_set_text :: proc(handle: Input_Handle, text: string) {
-	h, ok := handle_get(handle)
+input_set_text :: proc(handle: Input_Handle, text: string, loc := #caller_location) {
+	h, ok := handle_get(handle, "input_set_text", loc)
 	if !ok do return
 	h.silent = true
 	g_backend.input_set_text(h, text)
@@ -1161,8 +1188,8 @@ input_set_text :: proc(handle: Input_Handle, text: string) {
 
 // What a plain input lies on. Windows paints it behind the text, as an edit can't show the canvas
 // under it; the other backends' plain fields are transparent and ignore it. Alpha 0: the parent's.
-input_set_fill :: proc(handle: Input_Handle, color: Color) {
-	h, ok := handle_get(handle)
+input_set_fill :: proc(handle: Input_Handle, color: Color, loc := #caller_location) {
+	h, ok := handle_get(handle, "input_set_fill", loc)
 	if !ok do return
 	if !scope_live(h.scope) || h.fill == color do return
 	h.fill = color
@@ -1172,8 +1199,8 @@ input_set_fill :: proc(handle: Input_Handle, color: Color) {
 // Gives the field the keyboard focus (and shows the soft keyboard on iOS / Android), selecting all
 // of its text with `select_all`. Call it once the field is shown: after `build` returned, or after
 // `dialog_show` for a field in the dialog.
-input_focus :: proc(handle: Input_Handle, select_all := false) {
-	h, ok := handle_get(handle)
+input_focus :: proc(handle: Input_Handle, select_all := false, loc := #caller_location) {
+	h, ok := handle_get(handle, "input_focus", loc)
 	if !ok do return
 	if !scope_live(h.scope) do return
 	g_backend.input_focus(h, select_all)
@@ -1185,6 +1212,7 @@ input_notify :: proc(h: ^Input_State, cb: proc(user: rawptr, text: string)) {
 	if h.silent || cb == nil || !scope_live(h.scope) do return
 	callback_enter()
 	defer callback_exit()
+	callback_in(h.slot, cb == h.input.on_change ? "on_change" : "on_submit")
 	cb(h.input.user, g_backend.input_text(h, context.temp_allocator))
 }
 
@@ -1212,8 +1240,8 @@ Button_Handle :: Handle(Button_State)
 @(private) Button_Part :: enum u8 {Title}
 @(private) Button_Parts :: bit_set[Button_Part; u8]
 
-button_create :: proc(b: Button) -> Button_Handle {
-	h := handle_new(Button_State)
+button_create :: proc(b: Button, loc := #caller_location) -> Button_Handle {
+	h := handle_new(Button_State, loc)
 	h.button = b
 	h.button.title = strings.clone(b.title, nv_heap())
 	h.button.style = text_style_merge(b.style, g_theme.body)
@@ -1234,15 +1262,15 @@ button_dispose :: proc(data: rawptr) {
 }
 
 @(private)
-button_view :: proc(handle: Button_Handle) -> View {
-	h, ok := handle_get(handle, "view")
+button_view :: proc(handle: Button_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
 	return h.root
 }
 
 // Replaces the title; `title` is copied. The size of a flex-0 button follows on the next layout.
-button_set_title :: proc(handle: Button_Handle, title: string) {
-	h, ok := handle_get(handle)
+button_set_title :: proc(handle: Button_Handle, title: string, loc := #caller_location) {
+	h, ok := handle_get(handle, "button_set_title", loc)
 	if !ok do return
 	old := h.button.title
 	h.button.title = strings.clone(title, nv_heap())
@@ -1257,6 +1285,7 @@ button_notify :: proc(h: ^Button_State) {
 	if h.button.on_click == nil || !scope_live(h.scope) do return
 	callback_enter()
 	defer callback_exit()
+	callback_in(h.slot, "on_click")
 	h.button.on_click(h.button.user)
 }
 
@@ -1382,8 +1411,8 @@ Painter :: struct {
 	parts: u8,                    // PINCH_ZOOM | PINCH_ROTATE running
 }
 
-canvas_create :: proc(c: Canvas) -> Canvas_Handle {
-	h := handle_new(Canvas_State)
+canvas_create :: proc(c: Canvas, loc := #caller_location) -> Canvas_Handle {
+	h := handle_new(Canvas_State, loc)
 	h.canvas = c
 	h.ctx = context
 	g_backend.canvas_init(h)
@@ -1394,23 +1423,23 @@ canvas_create :: proc(c: Canvas) -> Canvas_Handle {
 }
 
 @(private)
-canvas_view :: proc(handle: Canvas_Handle) -> View {
-	h, ok := handle_get(handle, "view")
+canvas_view :: proc(handle: Canvas_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
 	return h.root
 }
 
 // Schedules a repaint; `on_draw` runs later from the event loop.
-canvas_redraw :: proc(handle: Canvas_Handle) {
-	h, ok := handle_get(handle)
+canvas_redraw :: proc(handle: Canvas_Handle, loc := #caller_location) {
+	h, ok := handle_get(handle, "canvas_redraw", loc)
 	if !ok do return
 	g_backend.canvas_redraw(h)
 }
 
 // The mouse cursor over the whole canvas, winning over auto_region's (a drag in progress: Flutter's
 // full-size MouseRegion); .Default clears it. No mouse cursor on iOS and Android.
-canvas_set_cursor :: proc(handle: Canvas_Handle, c: Cursor) {
-	h, ok := handle_get(handle)
+canvas_set_cursor :: proc(handle: Canvas_Handle, c: Cursor, loc := #caller_location) {
+	h, ok := handle_get(handle, "canvas_set_cursor", loc)
 	if !ok do return
 	if h.cursor == c do return
 	h.cursor = c
@@ -1418,8 +1447,8 @@ canvas_set_cursor :: proc(handle: Canvas_Handle, c: Cursor) {
 }
 
 // Gives the canvas the keyboard focus, as Flutter's autofocus; only a canvas with on_key takes it.
-canvas_focus :: proc(handle: Canvas_Handle) {
-	h, ok := handle_get(handle)
+canvas_focus :: proc(handle: Canvas_Handle, loc := #caller_location) {
+	h, ok := handle_get(handle, "canvas_focus", loc)
 	if !ok do return
 	if h.canvas.on_key != nil && scope_live(h.scope) do g_backend.canvas_focus(h)
 }
@@ -1436,6 +1465,7 @@ canvas_key_notify :: proc(h: ^Canvas_State, key: Key, down: bool, mods := Modifi
 	was := g_modifiers
 	g_modifiers = mods
 	defer g_modifiers = was
+	callback_in(h.slot, "on_key")
 	return h.canvas.on_key(h.canvas.user, key, down)
 }
 
@@ -1590,8 +1620,8 @@ measure_text :: proc(p: ^Painter, text: string, style: Text_Style = {}) -> (widt
 }
 
 // Where the scroll on_scroll is reporting comes from (valid during on_scroll).
-canvas_scroll_source :: proc(handle: Canvas_Handle) -> Scroll_Source {
-	h, ok := handle_get(handle)
+canvas_scroll_source :: proc(handle: Canvas_Handle, loc := #caller_location) -> Scroll_Source {
+	h, ok := handle_get(handle, "canvas_scroll_source", loc)
 	if !ok do return {}
 	return h.scroll
 }
@@ -1609,6 +1639,7 @@ canvas_scroll_notify :: proc(h: ^Canvas_State, dx, dy: f64, source := Scroll_Sou
 	was := g_modifiers
 	g_modifiers = mods
 	defer g_modifiers = was
+	callback_in(h.slot, "on_scroll")
 	h.canvas.on_scroll(h.canvas.user, dx, dy)
 }
 
@@ -1627,6 +1658,7 @@ canvas_scale_notify :: proc(h: ^Canvas_State, kind: Pointer, scale, vscale, fx, 
 	was := g_modifiers
 	g_modifiers = mods
 	defer g_modifiers = was
+	callback_in(h.slot, "on_scale")
 	h.canvas.on_scale(h.canvas.user, kind, scale, vscale, fx, fy, rotation)
 }
 
@@ -1668,7 +1700,10 @@ canvas_draw_notify :: proc(h: ^Canvas_State, native: rawptr, width, height: f64,
 	p := Painter{canvas = handle_of(h), h = h, native = native, dc = dc}
 	tracking := tip_draw_begin(h, width, height)
 	rec := g_auto.on && auto_draw_begin(h)
-	h.canvas.on_draw(h.canvas.user, &p, width, height)
+	{
+		callback_in(h.slot, "on_draw")
+		h.canvas.on_draw(h.canvas.user, &p, width, height)
+	}
 	painter_pop_all(&p)
 	if rec do g_auto.canvas = nil
 	tip_draw_end(h, tracking)
@@ -1698,6 +1733,7 @@ canvas_pointer_deliver :: proc(h: ^Canvas_State, kind: Pointer, x, y: f64, mods:
 	was := g_modifiers
 	g_modifiers = mods
 	defer g_modifiers = was
+	callback_in(h.slot, "on_pointer")
 	h.canvas.on_pointer(h.canvas.user, kind, x, y)
 }
 
@@ -1939,9 +1975,9 @@ asset_read :: proc(path: string, allocator := context.allocator) -> ([]u8, bool)
 // Downloads and decodes an image in the background. `on_load` runs later on the UI thread with
 // the bitmap, which the caller then owns, or nil if the download or the decode failed. On the web
 // an <img> loads it, so a server without CORS headers works (http_get's fetch() needs them).
-bitmap_fetch :: proc(url: string, on_load: proc(user: rawptr, b: ^Bitmap), user: rawptr) {
+bitmap_fetch :: proc(url: string, on_load: proc(user: rawptr, b: ^Bitmap), user: rawptr, loc := #caller_location) {
 	f := new(Fetch, nv_heap())
-	f^ = {url = strings.clone(url, nv_heap()), user_agent = strings.clone("nv", nv_heap()), on_load = on_load, user = user, ctx = context}
+	f^ = {url = strings.clone(url, nv_heap()), user_agent = strings.clone("nv", nv_heap()), on_load = on_load, user = user, ctx = context, site = app_site(loc)}
 	g_backend.fetch_start(f)
 }
 
@@ -1958,10 +1994,10 @@ Http_Get :: struct {
 	user:       rawptr,
 }
 
-http_get :: proc(r: Http_Get) {
+http_get :: proc(r: Http_Get, loc := #caller_location) {
 	f := new(Fetch, nv_heap())
 	f^ = {url = strings.clone(r.url, nv_heap()), user_agent = strings.clone(r.user_agent, nv_heap()), timeout_ms = r.timeout_ms,
-		on_done = r.on_done, user = r.user, ctx = context}
+		on_done = r.on_done, user = r.user, ctx = context, site = app_site(loc)}
 	g_backend.fetch_start(f)
 }
 
@@ -2016,6 +2052,7 @@ quit_notify :: proc() {
 	g_quit.done = true
 	callback_enter()
 	defer callback_exit()
+	callback_in_other("quit handler", "")
 	g_quit.handler(g_quit.user)
 }
 
@@ -2077,6 +2114,7 @@ window_size_notify :: proc(width, height: f64) {
 	if g_window.handler == nil do return
 	callback_enter()
 	defer callback_exit()
+	callback_in_other("window size handler", "")
 	g_window.handler(g_window.user, width, height)
 }
 
@@ -2131,6 +2169,7 @@ lifecycle_notify :: proc(state: App_State) {
 	if g_lifecycle.handler == nil do return
 	callback_enter()
 	defer callback_exit()
+	callback_in_other("lifecycle handler", "")
 	g_lifecycle.handler(g_lifecycle.user, state)
 }
 
@@ -2138,7 +2177,7 @@ lifecycle_notify :: proc(state: App_State) {
 // Paths that arrive before a handler is set wait for it; command-line paths are in os.args.
 set_open_files_handler :: proc(handler: proc(user: rawptr, path: string), user: rawptr) {
 	g_open_files.handler, g_open_files.user = handler, user
-	if handler != nil && len(g_open_files.waiting) > 0 && g_main_ctx.allocator.procedure != nil do post_main(open_files_flush, nil)
+	if handler != nil && len(g_open_files.waiting) > 0 && g_main_ctx.allocator.procedure != nil do post_main_as(open_files_flush, nil, "")
 }
 
 // Hands `path` to a running instance of this executable: Windows only, false elsewhere.
@@ -2158,7 +2197,7 @@ open_files_notify :: proc(path: string) {
 	if path == "" do return
 	if g_open_files.waiting == nil do g_open_files.waiting = make([dynamic]string, nv_heap())
 	append(&g_open_files.waiting, strings.clone(path, nv_heap()))
-	if g_open_files.handler != nil && g_main_ctx.allocator.procedure != nil do post_main(open_files_flush, nil)
+	if g_open_files.handler != nil && g_main_ctx.allocator.procedure != nil do post_main_as(open_files_flush, nil, "")
 }
 
 @(private)
@@ -2166,6 +2205,7 @@ open_files_flush :: proc(_: rawptr) {
 	if g_open_files.handler == nil do return
 	callback_enter()
 	defer callback_exit()
+	callback_in_other("open files handler", "")
 	for len(g_open_files.waiting) > 0 {
 		path := g_open_files.waiting[0]
 		ordered_remove(&g_open_files.waiting, 0)
@@ -2256,6 +2296,7 @@ font_retain :: proc(f: ^Font) -> ^Font {
 	on_done:    proc(user: rawptr, status: int, data: []u8), // http_get
 	user:       rawptr,
 	ctx:        runtime.Context,
+	site:       runtime.Source_Code_Location, // the app's call, for the log
 }
 
 // The web's bitmap_fetch: the <img> made the bitmap (nil if it failed).
@@ -2284,6 +2325,7 @@ fetch_notify :: proc(f: ^Fetch) {
 		delete(f.user_agent, nv_heap())
 		free(f, nv_heap())
 	}
+	callback_in_other(f.on_done != nil ? "http_get" : "bitmap_fetch", f.on_done != nil ? "on_done" : "on_load", f.url, f.site)
 	if f.on_done != nil {
 		f.on_done(f.user, f.status, f.data)
 		return
@@ -2367,31 +2409,31 @@ Folder_Open :: struct {
 	user:    rawptr,
 }
 
-folder_open :: proc(o: Folder_Open) {
-	r := file_request_new(false, o.title, "", nil, nil)
+folder_open :: proc(o: Folder_Open, loc := #caller_location) {
+	r := file_request_new(false, o.title, "", nil, nil, loc)
 	r.folder = true
 	r.on_folder, r.user = o.on_done, o.user
 	g_backend.file_request(r)
 }
 
-file_open :: proc(o: File_Open) {
-	r := file_request_new(false, o.title, "", o.extensions, nil)
+file_open :: proc(o: File_Open, loc := #caller_location) {
+	r := file_request_new(false, o.title, "", o.extensions, nil, loc)
 	r.on_open, r.user = o.on_done, o.user
 	r.location = o.path_only && FILE_OPEN_PATHS
 	r.path = strings.clone(o.copy_to, nv_heap())
 	g_backend.file_request(r)
 }
 
-file_choose_location :: proc(l: File_Location) {
-	r := file_request_new(true, l.title, l.suggested_name, l.extensions, nil)
+file_choose_location :: proc(l: File_Location, loc := #caller_location) {
+	r := file_request_new(true, l.title, l.suggested_name, l.extensions, nil, loc)
 	r.location = true
 	r.on_save, r.user = l.on_done, l.user
 	g_backend.file_request(r)
 }
 
-file_publish :: proc(p: File_Publish) {
+file_publish :: proc(p: File_Publish, loc := #caller_location) {
 	r := new(Publish_Request, nv_heap())
-	r^ = {target = strings.clone(p.target, nv_heap()), from_path = strings.clone(p.from_path, nv_heap()), on_done = p.on_done, user = p.user, ctx = context}
+	r^ = {target = strings.clone(p.target, nv_heap()), from_path = strings.clone(p.from_path, nv_heap()), on_done = p.on_done, user = p.user, ctx = context, site = app_site(loc)}
 	g_backend.file_publish(r)
 }
 
@@ -2400,19 +2442,23 @@ file_publish :: proc(p: File_Publish) {
 	on_done:           proc(user: rawptr, status: File_Status, name: string),
 	user:              rawptr,
 	ctx:               runtime.Context,
+	site:              runtime.Source_Code_Location, // the app's call, for the log
 }
 
 // The backends' answer to a file_publish, on the main thread inside a callback bracket; frees it.
 @(private)
 publish_notify :: proc(r: ^Publish_Request, status: File_Status, name: string) {
-	if r.on_done != nil do r.on_done(r.user, status, status == .Ok ? name : "")
+	if r.on_done != nil {
+		callback_in_other("file_publish", "on_done", "", r.site)
+		r.on_done(r.user, status, status == .Ok ? name : "")
+	}
 	delete(r.target, nv_heap())
 	delete(r.from_path, nv_heap())
 	free(r, nv_heap())
 }
 
-file_save :: proc(s: File_Save) {
-	r := file_request_new(true, s.title, s.suggested_name, s.extensions, s.data)
+file_save :: proc(s: File_Save, loc := #caller_location) {
+	r := file_request_new(true, s.title, s.suggested_name, s.extensions, s.data, loc)
 	r.on_save, r.user = s.on_done, s.user
 	r.path = strings.clone(s.from_path, nv_heap())
 	g_backend.file_request(r)
@@ -2437,16 +2483,17 @@ file_save :: proc(s: File_Save) {
 	ctx:        runtime.Context,
 	native:     rawptr, // backend: the panel / picker / chooser
 	extra:      rawptr, // backend
+	site:       runtime.Source_Code_Location, // the app's call, for the log
 }
 
 @(private) g_file_request: ^File_Request // the attached one
 
 @(private)
-file_request_new :: proc(save: bool, title, name: string, extensions: []string, data: []u8) -> ^File_Request {
-	assert(len(g_nav) > 0 && g_nav_building == 0, "nv.file_open / file_save: after run, not inside build")
+file_request_new :: proc(save: bool, title, name: string, extensions: []string, data: []u8, loc: runtime.Source_Code_Location) -> ^File_Request {
+	assert(len(g_nav) > 0 && g_nav_building == 0, "nv.file_open / file_save: after run, not inside build", loc = loc)
 	file_detach(g_file_request)
 	r := new(File_Request, nv_heap())
-	r.save, r.ctx, r.page = save, context, g_nav[len(g_nav) - 1]
+	r.save, r.ctx, r.page, r.site = save, context, g_nav[len(g_nav) - 1], app_site(loc)
 	r.title = strings.clone(title, nv_heap())
 	r.name = strings.clone(name, nv_heap())
 	r.extensions = make([]string, len(extensions), nv_heap())
@@ -2473,7 +2520,7 @@ file_set_result :: proc(r: ^File_Request, name: string, data: []u8 = nil) {
 // A request the platform can't serve: .Failed from the main thread after the call, never inside it.
 @(private)
 file_fail_later :: proc(r: ^File_Request) {
-	post_main(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r)
+	post_main_as(proc(data: rawptr) { file_notify((^File_Request)(data), .Failed) }, r, "")
 }
 
 // Called by the backends once per request, however it ended; frees it.
@@ -2507,6 +2554,8 @@ file_detach_page :: proc(e: ^Page_State) {
 
 @(private)
 file_report :: proc(r: ^File_Request, status: File_Status) {
+	noun := r.folder ? "folder_open" : r.save ? (r.location ? "file_choose_location" : "file_save") : "file_open"
+	callback_in_other(noun, "on_done", r.title, r.site)
 	if r.folder {
 		if r.on_folder != nil do r.on_folder(r.user, status, status == .Ok ? r.name : "")
 	} else if r.save {
@@ -2558,8 +2607,8 @@ Image_Handle :: Handle(Image_State)
 	fetch:  ^Image_Fetch, // the download of `url` in flight; the handle's death detaches it
 }
 
-image_create :: proc(i: Image) -> Image_Handle {
-	h := handle_new(Image_State)
+image_create :: proc(i: Image, loc := #caller_location) -> Image_Handle {
+	h := handle_new(Image_State, loc)
 	h.image = i
 	h.image.bitmap, h.image.url = nil, ""
 	h.ctx = context
@@ -2572,7 +2621,7 @@ image_create :: proc(i: Image) -> Image_Handle {
 		t := new(Image_Fetch, nv_heap())
 		t^ = {h, h.seq}
 		h.fetch = t
-		bitmap_fetch(i.url, image_fetched, t)
+		bitmap_fetch(i.url, image_fetched, t, loc)
 	}
 	return handle_of(h)
 }
@@ -2585,15 +2634,15 @@ image_dispose :: proc(data: rawptr) {
 }
 
 @(private)
-image_view :: proc(handle: Image_Handle) -> View {
-	h, ok := handle_get(handle, "view")
+image_view :: proc(handle: Image_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
 	return h.root
 }
 
 // Shows `b` (nil for nothing) instead of the current bitmap, or of the one still downloading.
-image_set_bitmap :: proc(handle: Image_Handle, b: ^Bitmap) {
-	h, ok := handle_get(handle)
+image_set_bitmap :: proc(handle: Image_Handle, b: ^Bitmap, loc := #caller_location) {
+	h, ok := handle_get(handle, "image_set_bitmap", loc)
 	if !ok do return
 	h.seq += 1
 	old := h.bitmap
@@ -2671,13 +2720,13 @@ Progress_Handle :: Handle(Progress_State)
 // Linked through the handles, which live in their scopes' arenas; progress_dispose unlinks.
 @(private) g_progress: ^Progress_State
 
-progress_create :: proc(p: Progress) -> Progress_Handle {
-	h := handle_new(Progress_State)
+progress_create :: proc(p: Progress, loc := #caller_location) -> Progress_Handle {
+	h := handle_new(Progress_State, loc)
 	h.progress = p
 	if h.progress.stroke <= 0 do h.progress.stroke = 4
 	if h.progress.size <= 0 do h.progress.size = 36
 	h.start = time.tick_now()
-	h.canvas = state(canvas_create({on_draw = progress_draw, user = h}))
+	h.canvas = state(canvas_create({on_draw = progress_draw, user = h}, loc))
 	size := h.progress.size
 	h.container = state(container_create({child = h.canvas.root, width = size, height = size}))
 	h.root = h.container.root
@@ -2697,15 +2746,15 @@ progress_dispose :: proc(data: rawptr) {
 }
 
 @(private)
-progress_view :: proc(handle: Progress_Handle) -> View {
-	h, ok := handle_get(handle, "view")
+progress_view :: proc(handle: Progress_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
 	return h.root
 }
 
 // nil switches to indeterminate (the motion continues where it was), a number to determinate.
-progress_set_value :: proc(handle: Progress_Handle, value: Maybe(f64)) {
-	h, ok := handle_get(handle)
+progress_set_value :: proc(handle: Progress_Handle, value: Maybe(f64), loc := #caller_location) {
+	h, ok := handle_get(handle, "progress_set_value", loc)
 	if !ok do return
 	h.progress.value = value
 	canvas_redraw(handle_of(h.canvas))
@@ -2846,12 +2895,12 @@ Dialog_Handle :: Handle(Dialog_State)
 @(private) g_dialogs_pending: [dynamic]^Dialog_State
 
 // Shows a dialog over the top page. From inside a `build`, it appears once that page is shown.
-dialog_show :: proc(d: Dialog) -> Dialog_Handle {
-	assert(len(g_nav) > 0, "nv.dialog_show before nv.run")
+dialog_show :: proc(d: Dialog, loc := #caller_location) -> Dialog_Handle {
+	assert(len(g_nav) > 0, "nv.dialog_show before nv.run", loc = loc)
 	tip_hide_all()
 	h := new(Dialog_State)
 	h.dialog = d
-	h.slot = handle_make(h)
+	h.slot = handle_make(h, Dialog_State, loc)
 	h.dialog.title = strings.clone(d.title)
 	h.dialog.buttons = nil // the app's slice; not kept
 	h.ctx = context
@@ -2874,8 +2923,8 @@ dialog_show :: proc(d: Dialog) -> Dialog_Handle {
 
 // Removes the dialog, calls `on_close` and frees the handle. The title and the buttons live in the
 // dialog's own scope, which the backend retires once the card is gone.
-dialog_close :: proc(handle: Dialog_Handle) {
-	h, ok := handle_get(handle)
+dialog_close :: proc(handle: Dialog_Handle, loc := #caller_location) {
+	h, ok := handle_get(handle, "dialog_close", loc)
 	if !ok do return
 	if i, found := slice.linear_search(g_dialogs_pending[:], h); found {
 		ordered_remove(&g_dialogs_pending, i) // never shown: nothing to take down
@@ -2890,6 +2939,7 @@ dialog_close :: proc(handle: Dialog_Handle) {
 	if h.dialog.on_close != nil {
 		callback_enter()
 		defer callback_exit()
+		callback_in(h.slot, "on_close")
 		h.dialog.on_close(h.dialog.user)
 	}
 	dialog_free(h)
@@ -2906,7 +2956,10 @@ dialog_present :: proc(h: ^Dialog_State) {
 	g_scope_override = h.scope
 	defer g_scope_override = outer
 	content := h.dialog.content
-	if h.dialog.build != nil do content = h.dialog.build(h.dialog.user, handle_of(h))
+	if h.dialog.build != nil {
+		callback_in(h.slot, "build")
+		content = h.dialog.build(h.dialog.user, handle_of(h))
+	}
 	children := make([dynamic]Flex_Child, context.temp_allocator)
 	if h.dialog.title != "" {
 		style: Text_Style
@@ -2918,7 +2971,7 @@ dialog_present :: proc(h: ^Dialog_State) {
 	if len(h.buttons) > 0 {
 		row := make([]Flex_Child, len(h.buttons), context.temp_allocator)
 		for bh, i in h.buttons {
-			bh.handle = state(button_create({title = bh.button.title, on_click = dialog_button_clicked, user = bh}))
+			bh.handle = state(button_create({title = bh.button.title, on_click = dialog_button_clicked, user = bh}, g_slots[h.slot.index].site))
 			row[i] = {bh.handle.root, 1}
 		}
 		append(&children, Flex_Child{state(row_create(row, spacing = 8)).root, 0})
@@ -3078,8 +3131,8 @@ PALETTE_DARK :: Palette{
 @(private) g_dark:       bool // resolved
 @(private) g_theme_live: bool // theme_start ran
 
-theme_set :: proc(t: Theme) {
-	assert(len(g_nav) == 0, "nv.theme_set after nv.run")
+theme_set :: proc(t: Theme, loc := #caller_location) {
+	assert(len(g_nav) == 0, "nv.theme_set after nv.run", loc = loc)
 	g_theme = t
 }
 
@@ -3145,6 +3198,7 @@ theme_notify :: proc() {
 	if g_theme.on_change != nil {
 		callback_enter()
 		defer callback_exit()
+		callback_in_other("theme", "on_change")
 		g_theme.on_change(g_theme.user)
 	}
 }
@@ -3235,10 +3289,10 @@ automation_enabled :: proc "contextless" () -> bool {
 // desktops' native tooltip) or after a long press (a bubble), as Flutter's Tooltip, for the topmost
 // such area at the pointer that no later `.Barrier` covers. A `cursor` likewise sets the mouse
 // cursor over the area (Flutter's MouseRegion), the topmost such area's (cursor.odin).
-auto_region :: proc(p: ^Painter, kind: Auto_Kind, x, y, w, h: f64, type := "", key := "", tooltip := "", text := "", value := Auto_Value.None, scroll := Auto_Scroll{}, cursor := Cursor.Default) {
+auto_region :: proc(p: ^Painter, kind: Auto_Kind, x, y, w, h: f64, type := "", key := "", tooltip := "", text := "", value := Auto_Value.None, scroll := Auto_Scroll{}, cursor := Cursor.Default, loc := #caller_location) {
 	if tooltip != "" || cursor != .Default || kind == .Barrier do tip_record(p, {x, y, w, h}, tooltip, cursor, kind == .Barrier)
 	if !g_auto.on do return
-	assert(kind == .Region || kind == .Control || kind == .Scrollable || kind == .Barrier, "auto_region: a region kind")
+	assert(kind == .Region || kind == .Control || kind == .Scrollable || kind == .Barrier, "auto_region: a region kind", loc = loc)
 	auto_record(p, kind, {x, y, w, h}, type, key, tooltip, text, value, scroll)
 }
 
@@ -3246,8 +3300,8 @@ auto_region :: proc(p: ^Painter, kind: Auto_Kind, x, y, w, h: f64, type := "", k
 // Call it while the page the view belongs to is the one being built (or the top page): the tag
 // goes with that page's widgets. A `tooltip` is also the view's native tooltip, automation or not
 // (hover on the desktops, a long press on Android; none on iOS).
-view_set_auto :: proc(handle: Handle($T), type: string, key := "", tooltip := "") {
-	v := view_of(handle, "view_set_auto")
+view_set_auto :: proc(handle: Handle($T), type: string, key := "", tooltip := "", loc := #caller_location) {
+	v := view_of(handle, "view_set_auto", loc)
 	if v == nil do return
 	if tooltip != "" do g_backend.view_set_tooltip(v, tooltip)
 	if !g_auto.on do return
@@ -3370,7 +3424,7 @@ automation_drag :: proc(x, y, dx, dy: f64, ms: int) -> bool {
 	d := new(Auto_Drag, nv_heap())
 	d^ = {h = h, serial = w.serial, x = x - r[0], y = y - r[1], dx = dx, dy = dy, steps = steps, interval = max(1, ms / steps), scroll = h.canvas.on_scroll != nil}
 	if !d.scroll do canvas_pointer_notify(h, .Down, d.x, d.y)
-	post_after(d.interval, auto_drag_step, d)
+	post_after_as(d.interval, auto_drag_step, d, "")
 	return true
 }
 

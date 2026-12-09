@@ -13,7 +13,7 @@ import win "core:sys/windows"
 // files only. Run from a posted timer too, owned by the window.
 @(private)
 _file_request :: proc(r: ^File_Request) {
-	post_main(r.folder ? folder_dialog_run : file_dialog_run, r)
+	post_main_as(r.folder ? folder_dialog_run : file_dialog_run, r, "")
 }
 
 @(private)
