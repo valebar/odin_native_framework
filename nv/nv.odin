@@ -42,7 +42,7 @@ import "core:time"
 View :: distinct rawptr
 
 // A widget's view, to embed in a Row / Column / Stack / Container / Dialog / Scaffold.
-view :: proc{list_view, label_view, input_view, button_view, canvas_view, image_view, progress_view, container_view, layout_view, stack_view, scaffold_view, flex_view, widget_view}
+view :: proc{list_view, label_view, input_view, button_view, canvas_view, canvas_list_view, image_view, progress_view, container_view, layout_view, stack_view, scaffold_view, flex_view, widget_view}
 
 // A widget, page or dialog, as the app holds it: an index into a table and the generation it was made
 // in, so a handle kept past its page or dialog is told apart from whatever took its slot. Every proc
@@ -3211,6 +3211,7 @@ theme_notify :: proc() {
 	g_dark = dark
 	g_backend.theme_recolor()
 	for p := g_progress; p != nil; p = p.next do canvas_redraw(handle_of(p.canvas))
+	for l := g_canvas_lists; l != nil; l = l.next do canvas_redraw(handle_of(l.canvas)) // default colours follow the palette
 	scaffold_recolor()
 	if g_theme.on_change != nil {
 		callback_enter()

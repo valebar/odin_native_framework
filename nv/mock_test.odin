@@ -174,6 +174,7 @@ mock_end :: proc(t: ^testing.T, loc := #caller_location) {
 	mock_fire_timers() // the cancelled ones only free themselves
 	testing.expectf(t, len(g_nodes) == 0, "%d layout nodes outlived their scopes", len(g_nodes), loc = loc)
 	testing.expectf(t, g_progress == nil, "a progress outlived its scope", loc = loc)
+	testing.expectf(t, g_canvas_lists == nil, "a canvas list outlived its scope", loc = loc)
 	testing.expectf(t, g_scaffolds == nil, "a scaffold outlived its scope", loc = loc)
 	testing.expectf(t, mock.views == 0, "%d views outlived their page or dialog", mock.views, loc = loc)
 	used := core_slots_used()

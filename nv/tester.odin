@@ -109,7 +109,7 @@ tester_end :: proc(w: ^Tester, loc := #caller_location) {
 	testing.expectf(t, len(g_headless.views) == 0, "nv.tester_end: %d views outlived their pages", len(g_headless.views), loc = loc)
 	headless_end()
 	testing.expectf(t, len(g_nodes) == 0, "nv.tester_end: %d layout nodes outlived their pages", len(g_nodes), loc = loc)
-	testing.expectf(t, g_progress == nil && g_scaffolds == nil, "nv.tester_end: a progress or scaffold outlived its page", loc = loc)
+	testing.expectf(t, g_progress == nil && g_scaffolds == nil && g_canvas_lists == nil, "nv.tester_end: a progress, scaffold or canvas list outlived its page", loc = loc)
 	used := core_slots_used()
 	testing.expectf(t, used == 0, "nv.tester_end: %d handles outlived their pages", used, loc = loc)
 	core_free()

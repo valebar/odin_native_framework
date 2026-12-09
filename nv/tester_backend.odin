@@ -909,7 +909,7 @@ core_reset :: proc() {
 	g_lifecycle, g_quit, g_modifiers = {}, {}, {}
 	g_main_ctx = {}
 	g_scope_override, g_scopes_retired = nil, {}
-	g_progress, g_scaffolds = nil, nil
+	g_progress, g_scaffolds, g_canvas_lists = nil, nil, nil
 	g_slots, g_slot_free = {}, 0
 	g_nodes, g_layout_dirty = {}, false
 	g_file_request = nil
