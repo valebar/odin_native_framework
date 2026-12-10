@@ -70,7 +70,7 @@ main :: proc() {
 // The root page (app/tests runs it in the widget tester). Page.actions is copied by run,
 // so the static array is only read once.
 home_page :: proc(state: ^State) -> nv.Page {
-	@(static) actions: [6]nv.Action
+	@(static) actions: [7]nv.Action
 	actions = {
 		{title = "Add", icon = .Add, user = state, on_click = proc(user: rawptr) {
 			push_detail((^State)(user), "New item", 1)
@@ -85,6 +85,9 @@ home_page :: proc(state: ^State) -> nv.Page {
 		}},
 		{title = "Scaffold", icon = .Home, on_click = proc(_: rawptr) {
 			push_scaffold_demo()
+		}},
+		{title = "Controls", icon = .Star, on_click = proc(_: rawptr) {
+			push_controls_demo()
 		}},
 		{title = "Theme", icon = .Settings, on_click = proc(_: rawptr) {
 			next := nv.Mode((int(nv.theme_mode()) + 1) % len(nv.Mode))
@@ -240,6 +243,7 @@ build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		child = nv.view(search), padding = nv.insets_all(8), radius = 10,
 		color = {0.93, 0.95, 1, 1}, border_color = {0.7, 0.75, 0.85, 1}, border_width = 1,
 	})
+	demo_from_env()
 	return nv.view(nv.column_create({{nv.view(s.header), 0}, {nv.view(hint), 0}, {nv.view(search_box), 0}, {nv.view(lists), 2}, {nv.view(s.canvas), 1}}, spacing = 8))
 }
 

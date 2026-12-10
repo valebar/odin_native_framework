@@ -116,6 +116,7 @@ HEADLESS_BACKEND :: Backend{
 	layout_init         = proc(h: ^Layout_State) { h.root = tv_holder(h.layout.child) },
 	label_init          = proc(h: ^Label_State) { h.root = View(tv_new(.Label, h)) },
 	label_update        = proc(h: ^Label_State, parts: Label_Parts) {},
+	label_measure_wrapped = proc(h: ^Label_State, width: f64) -> f64 { return 20 * f64(headless_wrapped_lines(h.label.text, width)) },
 	input_init          = headless_input_init,
 	input_text          = proc(h: ^Input_State, allocator := context.allocator) -> string { return strings.clone(tv_of(h.root).text, allocator) },
 	input_set_text      = headless_input_set_text,
@@ -383,6 +384,15 @@ headless_view_place :: proc(v: View, r: Rect) {
 	if t.parent != nil && t.parent.kind == .Bar_Slot do headless_bar_update()
 }
 
+// Lines of 8-point characters broken at `width`.
+headless_wrapped_lines :: proc(text: string, width: f64) -> int {
+	per := max(int(width / 8), 1)
+	lines := 0
+	text := text
+	for line in strings.split_lines_iterator(&text) do lines += max((strings.rune_count(line) + per - 1) / per, 1)
+	return max(lines, 1)
+}
+
 headless_view_measure :: proc(v: View) -> [2]f64 {
 	t := tv_of(v)
 	#partial switch t.kind {
@@ -392,7 +402,8 @@ headless_view_measure :: proc(v: View) -> [2]f64 {
 		for line in strings.split_lines_iterator(&text) do width = max(width, strings.rune_count(line))
 		return {8 * f64(width), 20 * f64(strings.count((^Label_State)(t.ptr).label.text, "\n") + 1)}
 	case .Button:
-		return {8 * f64(strings.rune_count((^Button_State)(t.ptr).button.title)) + 16, 32}
+		b := (^Button_State)(t.ptr).button
+		return {8 * f64(strings.rune_count(b.title)) + 16 + (b.icon != .None ? 24 : 0), 32}
 	case .Input:
 		return {120, 28}
 	case .Fab:
@@ -947,6 +958,7 @@ overflow_walk :: proc(n: ^Node, out: ^[dynamic]Tester_Overflow) {
 		t := tv_of(n.view)
 		if t == nil || (t.kind != .Label && t.kind != .Button) do return
 		need := node_natural(n)
+		if k.wrap != nil do need = {n.rect.w, node_height_for(n, n.rect.w)} // breaks its lines at any width
 		if need.x <= n.rect.w + OVERFLOW_SLACK && need.y <= n.rect.h + OVERFLOW_SLACK do return
 		what := t.kind == .Label ? fmt.tprintf("label %q", (^Label_State)(t.ptr).label.text) : fmt.tprintf("button %q", (^Button_State)(t.ptr).button.title)
 		append(out, Tester_Overflow{n, fmt.tprintf("the %s is cut: it needs %v × %v points and has %v × %v%s",
@@ -960,7 +972,7 @@ overflow_walk :: proc(n: ^Node, out: ^[dynamic]Tester_Overflow) {
 			if c.node == nil || c.node.hidden do continue
 			if shown > 0 do used += k.spacing
 			shown += 1
-			if c.flex <= 0 do used += node_natural(c.node)[main]
+			if c.flex <= 0 do used += k.axis == .Vertical ? node_height_for(c.node, n.slot.w) : node_natural(c.node)[main]
 		}
 		if used > size[main] + OVERFLOW_SLACK {
 			name := k.axis == .Horizontal ? "Row" : "Column"

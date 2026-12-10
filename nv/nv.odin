@@ -1070,14 +1070,21 @@ container_frame :: proc "contextless" (h: ^Container_State) -> Insets {
 		c.margin.right + b + c.padding.right, c.margin.bottom + b + c.padding.bottom}
 }
 
-// Single-line text; `heading` makes it a heading (bold and a little larger), `style` overrides
-// the theme's heading / body style (a loaded `Text_Style.font` replaces the system font; then
-// `heading` only picks the heading size: load a bold face for bold text).
+// Text; `heading` makes it a heading (bold and a little larger), `style` overrides the theme's
+// heading / body style (a loaded `Text_Style.font` replaces the system font; then `heading` only
+// picks the heading size: load a bold face for bold text). One line per "\n" unless `wrap`, which
+// also breaks lines at the label's width (its height follows: a Column, a dialog or a Stack layer
+// gives it its width first). `align` places the lines in a frame wider than the text.
 Label :: struct {
 	text:    string, // copied
 	heading: bool,
 	style:   Text_Style,
+	align:   Text_Align,
+	wrap:    bool,
 }
+
+// Where text sits across its frame; Start and End follow the reading direction.
+Text_Align :: enum u8 { Start, Center, End }
 
 Label_Handle :: Handle(Label_State)
 
@@ -1099,9 +1106,19 @@ label_create :: proc(l: Label, loc := #caller_location) -> Label_Handle {
 	font_retain(h.label.style.font)
 	scope_on_dispose(label_dispose, h)
 	g_backend.label_init(h)
-	node_new_measured(h.root)
+	n := node_new_measured(h.root)
+	if l.wrap {
+		leaf := &n.kind.(Node_Leaf)
+		leaf.wrap, leaf.user = label_wrap_height, h
+	}
 	auto_register(.Label, h, h.root)
 	return handle_of(h)
+}
+
+// A wrapping label's height at `width` (the backend breaks the lines).
+@(private)
+label_wrap_height :: proc(n: ^Node, width: f64) -> f64 {
+	return g_backend.label_measure_wrapped((^Label_State)(n.kind.(Node_Leaf).user), width)
 }
 
 @(private)
@@ -1233,13 +1250,21 @@ input_notify :: proc(h: ^Input_State, cb: proc(user: rawptr, text: string)) {
 	cb(h.input.user, g_backend.input_text(h, context.temp_allocator))
 }
 
-// Push button with a text title. `style` is as on Label.
+// Push button with a text title, an optional icon before it. `style` is as on Label; `kind` picks
+// the platform's look (Material's elevated / filled / text / outlined buttons).
 Button :: struct {
 	title:    string, // copied
 	on_click: proc(user: rawptr), // optional
 	user:     rawptr,
-	style:    Text_Style, // over the theme's body style; the color is ignored on Windows
+	style:    Text_Style, // over the theme's body style; a Filled button's text color defaults to white
+	kind:     Button_Kind,
+	color:    Color, // Filled: the fill, else the text (and an Outlined frame); alpha 0 = the theme's accent where the kind uses one
+	icon:     Icon,  // before the title; .None for none
 }
+
+// Default: the platform's own push button. Filled: the accent's fill, white text. Text: no frame,
+// the accent's text. Outlined: a thin frame around the accent's text.
+Button_Kind :: enum u8 { Default, Filled, Text, Outlined }
 
 Button_Handle :: Handle(Button_State)
 
@@ -1251,10 +1276,11 @@ Button_Handle :: Handle(Button_State)
 	root:    View,   // view embedded by the app
 	control: rawptr, // NSButton* / UIButton* / Button / GtkButton* / Button HWND
 	target:  rawptr, // target / listener object, where the platform needs one
+	disabled: bool,  // button_set_enabled(false): greyed, no on_click
 }
 
-// What _button_update re-applies from h.button.
-@(private) Button_Part :: enum u8 {Title}
+// What _button_update re-applies from h.button (and h.disabled).
+@(private) Button_Part :: enum u8 {Title, Enabled}
 @(private) Button_Parts :: bit_set[Button_Part; u8]
 
 button_create :: proc(b: Button, loc := #caller_location) -> Button_Handle {
@@ -1296,10 +1322,18 @@ button_set_title :: proc(handle: Button_Handle, title: string, loc := #caller_lo
 	g_backend.button_update(h, {.Title})
 }
 
+// Greys the button out (false) or back; a disabled button calls no on_click.
+button_set_enabled :: proc(handle: Button_Handle, enabled: bool, loc := #caller_location) {
+	h, ok := handle_get(handle, "button_set_enabled", loc)
+	if !ok || h.disabled == !enabled do return
+	h.disabled = !enabled
+	g_backend.button_update(h, {.Enabled})
+}
+
 // Called by the backends when the button was clicked.
 @(private)
 button_notify :: proc(h: ^Button_State) {
-	if h.button.on_click == nil || !scope_live(h.scope) do return
+	if h.disabled || h.button.on_click == nil || !scope_live(h.scope) do return
 	callback_enter()
 	defer callback_exit()
 	callback_in(h.slot, "on_click")
@@ -2918,6 +2952,8 @@ Dialog_Button :: struct {
 	title:    string, // copied
 	on_click: proc(user: rawptr, dialog: Dialog_Handle), // optional
 	user:     rawptr,
+	kind:     Button_Kind, // as Button's: .Text for Material's dialog actions
+	color:    Color,       // as Button's (a destructive red)
 }
 
 Dialog_Handle :: Handle(Dialog_State)
@@ -3024,7 +3060,8 @@ dialog_present :: proc(h: ^Dialog_State) {
 	if len(h.buttons) > 0 {
 		row := make([]Flex_Child, len(h.buttons), context.temp_allocator)
 		for bh, i in h.buttons {
-			bh.handle = state(button_create({title = bh.button.title, on_click = dialog_button_clicked, user = bh}, g_slots[h.slot.index].site))
+			b := bh.button
+			bh.handle = state(button_create({title = b.title, on_click = dialog_button_clicked, user = bh, kind = b.kind, color = b.color}, g_slots[h.slot.index].site))
 			row[i] = {bh.handle.root, 1}
 		}
 		append(&children, Flex_Child{state(row_create(row, spacing = 8)).root, 0})
@@ -3321,6 +3358,7 @@ Auto_Element :: struct {
 	scroll:      Auto_Scroll,
 	rect:        [4]f64, // x, y, width, height in window points, cut to what is shown
 	hit:         bool,   // a tap at the rect's centre reaches it; a label: nothing covers it there
+	disabled:    bool,   // a button greyed out by button_set_enabled: a tap does nothing
 	view:        View,   // the native view it is in
 	canvas:      rawptr, // its canvas (^Canvas_State) for canvas elements, else nil
 	seq:         int,    // draw order on its canvas
@@ -3389,7 +3427,8 @@ automation_snapshot :: proc(allocator := context.allocator) -> []Auto_Element {
 		case .Button:
 			h := (^Button_State)(w.ptr)
 			if !scope_live(h.scope) do continue
-			append(&out, Auto_Element{kind = .Button, type = "ElevatedButton", text = strings.clone(h.button.title, allocator), rect = r, view = w.root})
+			type := [Button_Kind]string{.Default = "ElevatedButton", .Filled = "FilledButton", .Text = "TextButton", .Outlined = "OutlinedButton"}
+			append(&out, Auto_Element{kind = .Button, type = type[h.button.kind], text = strings.clone(h.button.title, allocator), rect = r, view = w.root, disabled = h.disabled})
 		case .Input:
 			h := (^Input_State)(w.ptr)
 			if !scope_live(h.scope) do continue
@@ -3455,7 +3494,9 @@ automation_tap :: proc(x, y: f64) -> bool {
 		canvas_pointer_notify(h, .Down, x - r[0], y - r[1])
 		canvas_pointer_notify(h, .Up, x - r[0], y - r[1])
 	case .Button:
-		button_notify((^Button_State)(w.ptr))
+		b := (^Button_State)(w.ptr)
+		if b.disabled do return false
+		button_notify(b)
 	case .Input:
 		input_focus(handle_of((^Input_State)(w.ptr)))
 	case .Label:

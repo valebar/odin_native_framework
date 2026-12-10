@@ -1,0 +1,27 @@
+#+build !js
+package main
+
+import "core:os"
+import nv "../nv"
+
+_ :: os
+_ :: nv
+
+// Debug builds: NV_DEMO=controls | controls-dialog | scaffold in the environment opens that page
+// at start, for click-throughs without input (iOS: SIMCTL_CHILD_NV_DEMO).
+demo_from_env :: proc() {
+	when ODIN_DEBUG {
+		@(static) done: bool
+		if done do return
+		done = true
+		demo := os.get_env("NV_DEMO", context.temp_allocator)
+		if demo == "" do return
+		nv.post_after(300, proc(user: rawptr) {
+			switch (^string)(user)^ {
+			case "controls", "controls-dialog": push_controls_demo()
+			case "scaffold": push_scaffold_demo()
+			}
+			if (^string)(user)^ == "controls-dialog" do nv.post_after(300, proc(_: rawptr) { controls_ask_delete() }, nil)
+		}, new_clone(demo))
+	}
+}

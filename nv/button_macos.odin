@@ -8,27 +8,91 @@ package nv
 
 import "base:intrinsics"
 import NS "core:sys/darwin/Foundation"
+import OBJC "core:sys/darwin/ObjectiveC"
 
 @(private) button_class: NS.Class
 
 @(private)
 _button_init :: proc(h: ^Button_State) {
 	t := objc_own(button_target_alloc(h)) // weak target; lives as long as the handle's scope
-	button := button_push(ns_string(h.button.title), t, intrinsics.objc_find_selector("nvClick:")) // autoreleased
+	b := h.button
+	action := intrinsics.objc_find_selector("nvClick:")
+	button: ^Button_View
+	if b.kind == .Default {
+		button = button_push(ns_string(b.title), t, action) // autoreleased
+	} else { // drawn through its layer: a fill or a frame, the title tinted
+		cls := objc_class(&styled_button_class, "NVStyledButton", "NSButton", {
+			{"intrinsicContentSize", auto_cast styled_button_size, "{CGSize=dd}@:"},
+		})
+		button = send(^Button_View, (^NS.Object)(rawptr(cls)), "buttonWithTitle:target:action:", ns_string(b.title), t, action)
+	}
 	objc_own(button)->retain() // *_create returns owned views
-	s := h.button.style
-	if style_sets_font(s) do send(nil, button, "setFont:", apple_font(s, font_point_size(send(^NS.Object, button, "font")), false))
+	s := b.style
+	size := font_point_size(send(^NS.Object, button, "font"))
+	if style_sets_font(s) do send(nil, button, "setFont:", apple_font(s, size, false))
+	accent := g_theme.accent.a > 0 ? canvas_color(g_theme.accent) : send(^NS.Object, objc_class_object("NSColor"), "controlAccentColor")
+	color := b.color.a > 0 ? canvas_color(b.color) : accent
+	switch b.kind {
+	case .Default:
+		if g_theme.accent.a > 0 do send(nil, button, "setBezelColor:", accent)
+		if b.color.a > 0 do send(nil, button, "setContentTintColor:", color)
+	case .Filled, .Text, .Outlined:
+		send(nil, button, "setBordered:", NS.BOOL(false))
+		send(nil, button, "setWantsLayer:", NS.BOOL(true))
+		layer := send(^NS.Object, button, "layer")
+		send(nil, layer, "setCornerRadius:", NS.Float(6))
+		cg := send(rawptr, color, "CGColor")
+		if b.kind == .Filled {
+			send(nil, layer, "setBackgroundColor:", cg)
+			send(nil, button, "setContentTintColor:", send(^NS.Object, objc_class_object("NSColor"), "whiteColor"))
+		} else {
+			send(nil, button, "setContentTintColor:", color)
+		}
+		if b.kind == .Outlined {
+			send(nil, layer, "setBorderWidth:", NS.Float(1))
+			send(nil, layer, "setBorderColor:", cg)
+		}
+	}
 	if s.color.a > 0 do send(nil, button, "setContentTintColor:", canvas_color(s.color))
-	if g_theme.accent.a > 0 do send(nil, button, "setBezelColor:", canvas_color(g_theme.accent))
+	if img := button_symbol(b.icon, size); img != nil {
+		send(nil, button, "setImage:", img)
+		send(nil, button, "setImagePosition:", NS.Integer(2)) // NSImageLeft
+		send(nil, button, "setImageHugsTitle:", NS.BOOL(true)) // beside the title in a wide button
+	}
 
 	h.root = View(button)
 	h.control = button
 	h.target = t
 }
 
+@(private = "file") styled_button_class: NS.Class
+
+// A styled button's size: the borderless title's, padded like a push button.
+@(private = "file")
+styled_button_size :: proc "c" (self: NS.id, cmd: NS.SEL) -> NS.Size {
+	sup := OBJC.objc_super{receiver = self, super_class = OBJC.class_getSuperclass(styled_button_class)}
+	size := (proc "c" (^OBJC.objc_super, NS.SEL) -> NS.Size)(rawptr(OBJC.objc_msgSendSuper))(&sup, cmd)
+	return {size.width + 24, max(size.height + 8, 28)}
+}
+
+// The icon as an SF Symbol at the title's size; nil for none.
+@(private = "file")
+button_symbol :: proc(icon: Icon, size: f64) -> ^NS.Object {
+	name := sf_symbol_names[icon]
+	if name == "" do return nil
+	img := send(^NS.Object, objc_class_object("NSImage"), "imageWithSystemSymbolName:accessibilityDescription:", ns_string(name), (^NS.String)(nil))
+	if img == nil do return nil
+	cfg := send(^NS.Object, objc_class_object("NSImageSymbolConfiguration"), "configurationWithPointSize:weight:", NS.Float(size), NS.Float(0))
+	return send(^NS.Object, img, "imageWithSymbolConfiguration:", cfg)
+}
+
 @(private)
 _button_update :: proc(h: ^Button_State, parts: Button_Parts) {
 	if .Title in parts do button_set_title_ns((^Button_View)(h.control), ns_string(h.button.title))
+	if .Enabled in parts {
+		send(nil, (^NS.Object)(h.control), "setEnabled:", NS.BOOL(!h.disabled))
+		if h.button.kind != .Default do send(nil, (^NS.Object)(h.control), "setAlphaValue:", NS.Float(h.disabled ? 0.38 : 1)) // the layer's fill greys too
+	}
 }
 
 @(private)

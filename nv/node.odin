@@ -30,6 +30,8 @@ Node_Leaf :: struct {
 	measure: proc(n: ^Node) -> [2]f64, // nil: `natural` as set
 	user:    rawptr,
 	stale:   bool, // measure again before the next use
+	wrap:    proc(n: ^Node, width: f64) -> f64, // the height at a width (a wrapping label); nil: natural.y
+	wrap_at: [2]f64, // the last width asked and its height, until stale
 }
 
 // Row / Column: flex 0 hugs its natural size, flex > 0 shares the spare main axis by weight, the
@@ -111,6 +113,55 @@ node_natural :: proc(n: ^Node) -> (out: [2]f64) {
 	return
 }
 
+// The height `n` needs at `width`, margins included: its natural height, except where a wrapping
+// label inside gets taller as it gets narrower (Flutter's height for a width).
+node_height_for :: proc(n: ^Node, width: f64) -> f64 {
+	if n == nil || n.hidden do return 0
+	switch &k in n.kind {
+	case Node_Leaf:
+		if k.wrap == nil do return node_natural(n).y
+		if k.stale {
+			node_natural(n)
+			k.wrap_at = {-1, 0}
+		}
+		if k.wrap_at.x != width do k.wrap_at = {width, k.wrap(n, max(width, 0))}
+		return k.wrap_at.y
+	case Node_Flex:
+		if k.axis == .Vertical {
+			out: f64
+			shown := 0
+			for c in k.children {
+				if c.node == nil || c.node.hidden do continue
+				out += node_height_for(c.node, width) + (shown > 0 ? k.spacing : 0)
+				shown += 1
+			}
+			return out
+		}
+		out: f64
+		widths := flex_lengths(&k, width)
+		for c, i in k.children do if c.node != nil && !c.node.hidden do out = max(out, node_height_for(c.node, widths[i]))
+		return out
+	case Node_Box:
+		c := k.c
+		ins := box_insets(c)
+		h := c.height > 0 ? c.height : node_height_for(k.child, (c.width > 0 ? c.width : width - c.margin.left - c.margin.right) - ins.left - ins.right) + ins.top + ins.bottom
+		return h + c.margin.top + c.margin.bottom
+	case Node_Overlay:
+		out := node_height_for(k.base, width)
+		for l in k.layers {
+			p := l.place
+			if !p.sizes || l.node.hidden do continue
+			w := p.h != .Fill && p.width > 0 ? p.width : width - p.margin.left - p.margin.right
+			h := p.v != .Fill && p.height > 0 ? p.height : node_height_for(l.node, w)
+			out = max(out, h + p.margin.top + p.margin.bottom)
+		}
+		return out
+	case Node_Builder:
+		return node_height_for(k.child, width)
+	}
+	return 0
+}
+
 // Gives `n` its slot and places what is inside, in its own view's space. Hidden nodes keep their
 // last frames.
 node_place :: proc(n: ^Node, slot: Rect) {
@@ -135,6 +186,7 @@ node_place :: proc(n: ^Node, slot: Rect) {
 			natural: [2]f64
 			if (p.h != .Fill && p.width <= 0) || (p.v != .Fill && p.height <= 0) do natural = node_natural(l.node)
 			x, w := overlay_span(p.h, p.margin.left, slot.w - p.margin.right, p.width, natural.x)
+			if p.v != .Fill && p.height <= 0 do natural.y = node_height_for(l.node, w) // at its width
 			y, h := overlay_span(p.v, p.margin.top, slot.h - p.margin.bottom, p.height, natural.y)
 			node_place(l.node, {x, y, w, h})
 		}
@@ -149,7 +201,24 @@ flex_place :: proc(k: ^Node_Flex, w, h: f64) {
 	size := [2]f64{w, h}
 	main := int(k.axis)
 	cross := 1 - main
-	natural := make([]f64, len(k.children), context.temp_allocator)
+	lengths := flex_lengths(k, size[main], size[cross])
+	pos: f64
+	for c, i in k.children {
+		if c.node == nil || c.node.hidden do continue
+		origin, extent: [2]f64
+		origin[main] = pos
+		extent[main] = lengths[i]
+		extent[cross] = size[cross]
+		node_place(c.node, {origin.x, origin.y, extent.x, extent.y})
+		pos += lengths[i] + k.spacing
+	}
+}
+
+// Each child's main-axis length in `main` (temp): flex 0 its natural length (a Column's children
+// at the `cross` width, so a wrapping label is as tall as its lines), the rest shared by weight.
+flex_lengths :: proc(k: ^Node_Flex, main_size: f64, cross_size: f64 = -1) -> []f64 {
+	main := int(k.axis)
+	lengths := make([]f64, len(k.children), context.temp_allocator)
 	shown, total := 0, 0
 	used: f64
 	for c, i in k.children {
@@ -159,29 +228,21 @@ flex_place :: proc(k: ^Node_Flex, w, h: f64) {
 		if c.flex > 0 {
 			total += c.flex
 		} else {
-			natural[i] = node_natural(c.node)[main]
-			used += natural[i]
+			lengths[i] = k.axis == .Vertical && cross_size >= 0 ? node_height_for(c.node, cross_size) : node_natural(c.node)[main]
+			used += lengths[i]
 		}
 	}
-	spare := max(size[main] - used, 0)
-	pos, spent: f64
+	spare := max(main_size - used, 0)
+	spent: f64
 	so_far := 0
 	for c, i in k.children {
-		if c.node == nil || c.node.hidden do continue
-		length := natural[i]
-		if c.flex > 0 { // cumulative, so the parts always add up to `spare`
-			so_far += c.flex
-			end := spare * f64(so_far) / f64(total)
-			length = end - spent
-			spent = end
-		}
-		origin, extent: [2]f64
-		origin[main] = pos
-		extent[main] = length
-		extent[cross] = size[cross]
-		node_place(c.node, {origin.x, origin.y, extent.x, extent.y})
-		pos += length + k.spacing
+		if c.node == nil || c.node.hidden || c.flex <= 0 do continue
+		so_far += c.flex // cumulative, so the parts always add up to `spare`
+		end := spare * f64(so_far) / f64(total)
+		lengths[i] = end - spent
+		spent = end
 	}
+	return lengths
 }
 
 // One axis of an overlay layer between `start` and `end`: `size`, else `natural` but no more than
@@ -307,7 +368,7 @@ layout_flush :: proc() {
 			body := node_of(d.body)
 			w := max(min(dialog_width(d), top.size.x - 2 * DIALOG_EDGE), 0)
 			n := len(g_dialogs)
-			node_place(body, {0, 0, w, node_natural(body).y})
+			node_place(body, {0, 0, w, node_height_for(body, w)})
 			if len(g_dialogs) < n do g_layout_dirty = true // on_layout closed one: the next moved down, unvisited
 			if layout_top_moved(top) do break
 		}

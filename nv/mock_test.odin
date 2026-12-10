@@ -76,6 +76,7 @@ mock_backend := Backend{
 	layout_init         = mock_layout_init,
 	label_init          = mock_label_init,
 	label_update        = mock_label_update,
+	label_measure_wrapped = mock_label_measure_wrapped,
 	input_init          = mock_input_init,
 	input_text          = mock_input_text,
 	input_set_text      = mock_input_set_text,
@@ -440,11 +441,17 @@ mock_input_focus :: proc(h: ^Input_State, select_all: bool) {
 
 mock_button_init :: proc(h: ^Button_State) {
 	h.root = mock_view("button", h.button.title)
-	mock_log("button_init %s", h.button.title)
+	b := h.button
+	if b.kind == .Default && b.color.a == 0 && b.icon == .None do mock_log("button_init %s", b.title)
+	else do mock_log("button_init %s %v %v %v", b.title, b.kind, b.color, b.icon)
 }
 
 mock_button_update :: proc(h: ^Button_State, parts: Button_Parts) {
-	mock_require(parts == {.Title}, "_button_update gets the title")
+	mock_require(parts == {.Title} || parts == {.Enabled}, "_button_update gets the title or the enabled state")
+	if .Enabled in parts {
+		mock_log("button_set_enabled %s %v", h.button.title, !h.disabled)
+		return
+	}
 	mock_view_of(h.root).text = strings.clone(h.button.title, mock_allocator())
 	mock_log("button_set_title %s", h.button.title)
 }
@@ -612,6 +619,12 @@ mock_view_measure :: proc(v: View) -> [2]f64 {
 	case "tabbar": return {0, 56}
 	}
 	return {}
+}
+
+// A wrapping label: 8 per character, its lines broken at `width`, 20 per line.
+mock_label_measure_wrapped :: proc(h: ^Label_State, width: f64) -> f64 {
+	mock_require(h.label.wrap, "_label_measure_wrapped gets a wrapping label")
+	return 20 * f64(headless_wrapped_lines(h.label.text, width))
 }
 
 // The backend's size for the top page's root.

@@ -35,6 +35,7 @@ package nv
 	layout_init:         proc(h: ^Layout_State),
 	label_init:          proc(h: ^Label_State),
 	label_update:        proc(h: ^Label_State, parts: Label_Parts), // re-apply those parts of h.label
+	label_measure_wrapped: proc(h: ^Label_State, width: f64) -> f64, // a `wrap` label's height with its lines broken at `width`
 	input_init:          proc(h: ^Input_State),
 	input_text:          proc(h: ^Input_State, allocator := context.allocator) -> string,
 	input_set_text:      proc(h: ^Input_State, text: string),
@@ -114,6 +115,7 @@ package nv
 	layout_init         = _layout_init,
 	label_init          = _label_init,
 	label_update        = _label_update,
+	label_measure_wrapped = _label_measure_wrapped,
 	input_init          = _input_init,
 	input_text          = _input_text,
 	input_set_text      = _input_set_text,

@@ -1,0 +1,74 @@
+package main
+
+// The Controls page: the native widgets' styles and the stock controls, one of each, as the
+// click-through for the native widgets plan. Every callback logs what it got.
+
+import "core:log"
+import nv "../nv"
+
+Controls_Demo :: struct {
+	disabled: nv.Button_Handle,
+	enabled:  bool,
+}
+
+push_controls_demo :: proc() {
+	nv.push({title = "Controls", build = controls_build, user = new(Controls_Demo), on_pop = proc(user: rawptr) {
+		free((^Controls_Demo)(user))
+	}})
+}
+
+controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
+	d := (^Controls_Demo)(user)
+	wrap := nv.label_create({text = "A long label that wraps at the page's width, so its height follows the lines it needs.", wrap = true})
+	center := nv.label_create({text = "Centred", align = .Center})
+	end := nv.label_create({text = "End aligned", align = .End})
+
+	@(static) names := [?]string{"Default", "Filled", "Text", "Outlined", "Disabled"}
+	clicked :: proc(user: rawptr) { log.info("clicked:", (^string)(user)^) }
+	kinds := nv.row_create({
+		{nv.view(nv.button_create({title = "Default", on_click = clicked, user = &names[0]})), 1},
+		{nv.view(nv.button_create({title = "Filled", kind = .Filled, icon = .Add, on_click = clicked, user = &names[1]})), 1},
+	}, spacing = 8)
+	kinds2 := nv.row_create({
+		{nv.view(nv.button_create({title = "Text", kind = .Text, on_click = clicked, user = &names[2]})), 1},
+		{nv.view(nv.button_create({title = "Outlined", kind = .Outlined, icon = .Star, on_click = clicked, user = &names[3]})), 1},
+	}, spacing = 8)
+
+	d.disabled = nv.button_create({title = "Disabled", kind = .Filled, on_click = clicked, user = &names[4]})
+	nv.button_set_enabled(d.disabled, false)
+	toggle := nv.button_create({title = "Enable", kind = .Outlined, user = d, on_click = proc(user: rawptr) {
+		d := (^Controls_Demo)(user)
+		d.enabled = !d.enabled
+		nv.button_set_enabled(d.disabled, d.enabled)
+		log.info("disabled button enabled:", d.enabled)
+	}})
+	enable_row := nv.row_create({{nv.view(d.disabled), 1}, {nv.view(toggle), 1}}, spacing = 8)
+
+	ask := nv.button_create({title = "Delete…", kind = .Text, color = {0.8, 0.1, 0.1, 1}, icon = .Delete, on_click = proc(_: rawptr) { controls_ask_delete() }})
+
+	return nv.view(nv.container_create({
+		padding = nv.insets_all(16),
+		child = nv.view(nv.column_create({
+			{nv.view(wrap), 0},
+			{nv.view(center), 0},
+			{nv.view(end), 0},
+			{nv.view(kinds), 0},
+			{nv.view(kinds2), 0},
+			{nv.view(enable_row), 0},
+			{nv.view(ask), 0},
+			{nv.view(nv.container_create({})), 1},
+		}, spacing = 12)),
+	}))
+}
+
+controls_ask_delete :: proc() {
+	nv.dialog_show({
+		title = "Delete the recording?",
+		content = nv.view(nv.label_create({text = "The file and its markers are removed from the device. This can't be undone.", wrap = true})),
+		modal = true,
+		buttons = {
+			{title = "Cancel", kind = .Text, on_click = proc(_: rawptr, h: nv.Dialog_Handle) { log.info("delete: cancel"); nv.dialog_close(h) }},
+			{title = "Delete", kind = .Text, color = {0.8, 0.1, 0.1, 1}, on_click = proc(_: rawptr, h: nv.Dialog_Handle) { log.info("delete: confirmed"); nv.dialog_close(h) }},
+		},
+	})
+}
