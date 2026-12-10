@@ -124,6 +124,8 @@ GtkAlign       :: enum i32 { Fill = 0, Start = 1, End = 2, Center = 3 }
 GtkPropagationPhase :: enum i32 { None = 0, Capture = 1, Bubble = 2, Target = 3 }
 GtkOverflow    :: enum i32 { Visible = 0, Hidden = 1 }
 PangoEllipsizeMode :: enum i32 { None = 0, Start = 1, Middle = 2, End = 3 }
+GtkJustification   :: enum i32 { Left = 0, Right = 1, Center = 2, Fill = 3 }
+PANGO_WRAP_WORD_CHAR :: i32(2)
 
 G_APPLICATION_DEFAULT_FLAGS :: i32(0)
 G_APPLICATION_NON_UNIQUE    :: i32(1 << 5)
@@ -251,6 +253,7 @@ foreign gtk {
 	gtk_label_set_text      :: proc(label: ^GtkWidget, str: cstring) ---
 	gtk_label_set_xalign    :: proc(label: ^GtkWidget, xalign: f32) ---
 	gtk_label_set_ellipsize :: proc(label: ^GtkWidget, mode: PangoEllipsizeMode) ---
+	gtk_label_set_justify   :: proc(label: ^GtkWidget, jtype: GtkJustification) ---
 	gtk_label_set_attributes :: proc(label: ^GtkWidget, attrs: ^PangoAttrList) ---
 	gtk_entry_set_attributes :: proc(entry: ^GtkWidget, attrs: ^PangoAttrList) ---
 

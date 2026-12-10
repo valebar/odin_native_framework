@@ -43,6 +43,8 @@ jc_linear_layout := Jni_Class{name = "android/widget/LinearLayout"}
 jc_linear_layout_layout_params := Jni_Class{name = "android/widget/LinearLayout$LayoutParams"}
 jc_layout_inflater := Jni_Class{name = "android/view/LayoutInflater"}
 jc_text_view := Jni_Class{name = "android/widget/TextView"}
+jc_image_span := Jni_Class{name = "android/text/style/ImageSpan"}
+jc_drawable := Jni_Class{name = "android/graphics/drawable/Drawable"}
 jc_button := Jni_Class{name = "android/widget/Button"}
 jc_edit_text := Jni_Class{name = "android/widget/EditText"}
 jc_list_view := Jni_Class{name = "android/widget/ListView"}
@@ -54,6 +56,7 @@ jc_canvas := Jni_Class{name = "android/graphics/Canvas"}
 jc_rect_f := Jni_Class{name = "android/graphics/RectF"}
 jc_gradient_drawable := Jni_Class{name = "android/graphics/drawable/GradientDrawable"}
 jc_inset_drawable := Jni_Class{name = "android/graphics/drawable/InsetDrawable"}
+jc_ripple_drawable := Jni_Class{name = "android/graphics/drawable/RippleDrawable"}
 jc_bitmap := Jni_Class{name = "android/graphics/Bitmap"}
 jc_bitmap_config := Jni_Class{name = "android/graphics/Bitmap$Config"}
 jc_bitmap_factory := Jni_Class{name = "android/graphics/BitmapFactory"}
@@ -521,6 +524,24 @@ view_set_elevation :: proc "contextless" (env: JNI_Env, self: jobject, elevation
 	jni_call_void(env, self, &jm_view_set_elevation, jv_float(elevation))
 }
 
+// android.view.View.setStateListAnimator(android.animation.StateListAnimator)
+jm_view_set_state_list_animator := Jni_Method{cls = &jc_view, name = "setStateListAnimator", sig = "(Landroid/animation/StateListAnimator;)V"}
+view_set_state_list_animator :: proc "contextless" (env: JNI_Env, self: jobject, animator: jobject) {
+	jni_call_void(env, self, &jm_view_set_state_list_animator, jv_obj(animator))
+}
+
+// android.view.View.setEnabled(boolean)
+jm_view_set_enabled := Jni_Method{cls = &jc_view, name = "setEnabled", sig = "(Z)V"}
+view_set_enabled :: proc "contextless" (env: JNI_Env, self: jobject, enabled: bool) {
+	jni_call_void(env, self, &jm_view_set_enabled, jv_bool(enabled))
+}
+
+// android.view.View.setAlpha(float)
+jm_view_set_alpha := Jni_Method{cls = &jc_view, name = "setAlpha", sig = "(F)V"}
+view_set_alpha :: proc "contextless" (env: JNI_Env, self: jobject, alpha: f32) {
+	jni_call_void(env, self, &jm_view_set_alpha, jv_float(alpha))
+}
+
 // android.view.View.setClipToOutline(boolean)
 jm_view_set_clip_to_outline := Jni_Method{cls = &jc_view, name = "setClipToOutline", sig = "(Z)V"}
 view_set_clip_to_outline :: proc "contextless" (env: JNI_Env, self: jobject, clip: bool) {
@@ -815,6 +836,24 @@ text_view_set_gravity :: proc "contextless" (env: JNI_Env, self: jobject, gravit
 	jni_call_void(env, self, &jm_text_view_set_gravity, jv_int(gravity))
 }
 
+// android.widget.TextView.getCurrentTextColor()
+jm_text_view_get_current_text_color := Jni_Method{cls = &jc_text_view, name = "getCurrentTextColor", sig = "()I"}
+text_view_get_current_text_color :: proc "contextless" (env: JNI_Env, self: jobject) -> jint {
+	return jni_call_int(env, self, &jm_text_view_get_current_text_color)
+}
+
+// android.text.style.ImageSpan.<init>(android.graphics.drawable.Drawable, int)
+jm_image_span_new := Jni_Method{cls = &jc_image_span, name = "<init>", sig = "(Landroid/graphics/drawable/Drawable;I)V"}
+image_span_new :: proc "contextless" (env: JNI_Env, drawable: jobject, vertical_alignment: int) -> jobject {
+	return jni_new_object(env, &jm_image_span_new, jv_obj(drawable), jv_int(vertical_alignment))
+}
+
+// android.graphics.drawable.Drawable.setBounds(int, int, int, int)
+jm_drawable_set_bounds := Jni_Method{cls = &jc_drawable, name = "setBounds", sig = "(IIII)V"}
+drawable_set_bounds :: proc "contextless" (env: JNI_Env, self: jobject, left: int, top: int, right: int, bottom: int) {
+	jni_call_void(env, self, &jm_drawable_set_bounds, jv_int(left), jv_int(top), jv_int(right), jv_int(bottom))
+}
+
 // android.widget.Button.<init>(android.content.Context)
 jm_button_new := Jni_Method{cls = &jc_button, name = "<init>", sig = "(Landroid/content/Context;)V"}
 button_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
@@ -1059,6 +1098,12 @@ gradient_drawable_set_shape :: proc "contextless" (env: JNI_Env, self: jobject, 
 jm_inset_drawable_new := Jni_Method{cls = &jc_inset_drawable, name = "<init>", sig = "(Landroid/graphics/drawable/Drawable;IIII)V"}
 inset_drawable_new :: proc "contextless" (env: JNI_Env, drawable: jobject, left: int, top: int, right: int, bottom: int) -> jobject {
 	return jni_new_object(env, &jm_inset_drawable_new, jv_obj(drawable), jv_int(left), jv_int(top), jv_int(right), jv_int(bottom))
+}
+
+// android.graphics.drawable.RippleDrawable.<init>(android.content.res.ColorStateList, android.graphics.drawable.Drawable, android.graphics.drawable.Drawable)
+jm_ripple_drawable_new := Jni_Method{cls = &jc_ripple_drawable, name = "<init>", sig = "(Landroid/content/res/ColorStateList;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V"}
+ripple_drawable_new :: proc "contextless" (env: JNI_Env, color: jobject, content: jobject, mask: jobject) -> jobject {
+	return jni_new_object(env, &jm_ripple_drawable_new, jv_obj(color), jv_obj(content), jv_obj(mask))
 }
 
 // android.graphics.Bitmap.getWidth()

@@ -48,9 +48,9 @@ entry.nv-plain { outline: none; border: none; box-shadow: none; background: none
 .nv-dialog.nv-light { background-color: #ffffff; color: #000000; border-color: rgba(0, 0, 0, 0.15); }
 .nv-dialog.nv-light entry { background-color: #ffffff; color: #000000; border-color: #c0bfbc; }
 .nv-dialog.nv-light entry > text > placeholder { color: rgba(0, 0, 0, 0.45); }
-.nv-dialog.nv-light button:not(.nv-accent) { background-image: none; background-color: #f0f0f0; color: #000000;
+.nv-dialog.nv-light button:not(.nv-accent):not(.nv-kind) { background-image: none; background-color: #f0f0f0; color: #000000;
              border-color: #c0bfbc; }
-.nv-dialog.nv-light button:not(.nv-accent):hover { background-color: #e6e6e6; }
+.nv-dialog.nv-light button:not(.nv-accent):not(.nv-kind):hover { background-color: #e6e6e6; }
 button.nv-fab { min-width: 56px; min-height: 56px; padding: 0; border-radius: 28px; color: white;
                 background-image: none; background-color: @theme_selected_bg_color;
                 box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35); }

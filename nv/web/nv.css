@@ -63,6 +63,9 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 /* Label, Button, Input */
 .nv-label { display: flex; align-items: center; min-width: 0; }
 .nv-label > span { flex: 0 1 auto; min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.nv-label.nv-center { justify-content: center; text-align: center; }
+.nv-label.nv-end { justify-content: flex-end; text-align: end; }
+.nv-label.nv-wrap > span { white-space: pre-wrap; overflow-wrap: break-word; text-overflow: clip; }
 .nv-heading { font-size: 20px; font-weight: 700; }
 .nv-button {
 	margin: 0; font: inherit; color: var(--nv-text); background: var(--nv-surface); white-space: nowrap;
@@ -73,6 +76,21 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 .nv-button.nv-accent { background: var(--nv-accent); border-color: transparent; color: #fff; }
 .nv-button.nv-accent:hover { background: color-mix(in srgb, #fff 12%, var(--nv-accent)); }
 .nv-button.nv-accent:active { background: color-mix(in srgb, #000 15%, var(--nv-accent)); }
+/* Button kinds: the colour is --nv-btn (Button.color, inline), else the accent. */
+.nv-button.nv-filled, .nv-button.nv-flat, .nv-button.nv-outlined {
+	--nv-c: var(--nv-btn, var(--nv-accent));
+	background: transparent; border-color: transparent; color: var(--nv-c); font-weight: 500;
+}
+.nv-button.nv-filled { background: var(--nv-c); color: #fff; }
+.nv-button.nv-filled:hover { background: color-mix(in srgb, #fff 12%, var(--nv-c)); }
+.nv-button.nv-filled:active { background: color-mix(in srgb, #000 15%, var(--nv-c)); }
+.nv-button.nv-flat { padding: 6px 10px; }
+.nv-button.nv-outlined { border-color: var(--nv-c); }
+.nv-button.nv-flat:hover, .nv-button.nv-outlined:hover { background: color-mix(in srgb, var(--nv-c) 8%, transparent); }
+.nv-button.nv-flat:active, .nv-button.nv-outlined:active { background: color-mix(in srgb, var(--nv-c) 16%, transparent); }
+.nv-button.nv-with-icon { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+#nv-app .nv-button > svg { width: 18px; height: 18px; }
+.nv-button:disabled { opacity: 0.38; cursor: default; pointer-events: none; }
 .nv-input {
 	margin: 0; font: inherit; color: var(--nv-text); background: var(--nv-bg); min-width: 0;
 	border: 1px solid var(--nv-sep); border-radius: 8px; padding: 6px 10px; caret-color: var(--nv-accent);

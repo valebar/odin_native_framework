@@ -154,6 +154,9 @@ foreign gtk3 {
 	gtk_gesture_rotate_new      :: proc(widget: ^GtkWidget) -> ^GtkEventController ---
 	gtk_get_current_event_state :: proc(state: ^u32) -> gboolean ---
 
+	gtk_label_set_line_wrap      :: proc(label: ^GtkWidget, wrap: gboolean) ---
+	gtk_label_set_line_wrap_mode :: proc(label: ^GtkWidget, mode: i32) ---
+
 	gtk_entry_get_text :: proc(entry: ^GtkWidget) -> cstring ---
 	gtk_entry_set_text :: proc(entry: ^GtkWidget, text: cstring) ---
 
@@ -461,6 +464,11 @@ gx_widget_set_can_target :: proc "contextless" (w: ^GtkWidget, can: bool) {
 	g_object_set_data(w, NV_NO_TARGET, can ? nil : w)
 }
 
+gx_label_set_wrap :: proc "contextless" (l: ^GtkWidget) {
+	gtk_label_set_line_wrap(l, true)
+	gtk_label_set_line_wrap_mode(l, PANGO_WRAP_WORD_CHAR)
+}
+
 gx_entry_get_text :: proc "contextless" (e: ^GtkWidget) -> cstring { return gtk_entry_get_text(e) }
 gx_entry_set_text :: proc "contextless" (e: ^GtkWidget, text: cstring) { gtk_entry_set_text(e, text) }
 
@@ -561,13 +569,15 @@ nv_holder_allocate :: proc "c" (w: ^GtkWidget, a: ^GdkRectangle) {
 	gtk_widget_set_clip(w, &clip)
 }
 
-// GTK 3 wants a child allocated at least its minimum.
+// GTK 3 wants a child allocated at least its minimum (its height's for that width: a wrapping
+// label's plain minimum height is one word per line).
 @(private = "file")
 child_size_at_least_min :: proc "contextless" (child: ^GtkWidget, a: ^GdkRectangle) {
 	min_w, min_h, nat: i32
 	gtk_widget_get_preferred_width(child, &min_w, &nat)
-	gtk_widget_get_preferred_height(child, &min_h, &nat)
-	a.width, a.height = max(a.width, min_w), max(a.height, min_h)
+	a.width = max(a.width, min_w)
+	gtk_widget_get_preferred_height_for_width(child, a.width, &min_h, &nat)
+	a.height = max(a.height, min_h)
 }
 
 @(private = "file")

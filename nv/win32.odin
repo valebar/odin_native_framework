@@ -62,6 +62,14 @@ foreign user32 {
 	GetAncestor :: proc(hwnd: win.HWND, flags: win.UINT) -> win.HWND ---
 	WindowFromPoint :: proc(pt: win.POINT) -> win.HWND ---
 	GetNextDlgTabItem :: proc(hDlg, hCtl: win.HWND, bPrevious: win.BOOL) -> win.HWND ---
+	DrawFocusRect :: proc(hDC: win.HDC, lprc: ^win.RECT) -> win.BOOL ---
+}
+
+foreign import uxtheme "system:UxTheme.lib"
+
+@(default_calling_convention="system")
+foreign uxtheme {
+	DrawThemeBackground :: proc(hTheme: win.HTHEME, hdc: win.HDC, iPartId, iStateId: i32, pRect, pClipRect: ^win.RECT) -> win.HRESULT ---
 }
 
 MWMO_INPUTAVAILABLE :: 0x0004

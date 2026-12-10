@@ -2,15 +2,22 @@
 #+private
 package nv
 
-// Web label backend: a div centering one line of text (a span, cut with an ellipsis) in the box a
-// Row / Column stretches it to, as the other toolkits do, with the heading class for a heading and
-// the style inline over it.
+// Web label backend: a div centering its text (a span, one line per "\n" cut with an ellipsis, or
+// with `wrap` broken at the width) in the box a Row / Column stretches it to, as the other toolkits
+// do, with the heading class for a heading and the style inline over it.
 
 @(private)
 _label_init :: proc(h: ^Label_State) {
-	label := js_label(h.label.heading ? "nv-label nv-heading" : "nv-label")
+	l := h.label
+	label := js_label(l.heading ? "nv-label nv-heading" : "nv-label")
 	scope_on_dispose(web_release, rawptr(uintptr(label)))
-	web_style_text(label, h.label.style)
+	web_style_text(label, l.style)
+	if l.wrap do js_class(label, "nv-wrap", true)
+	switch l.align {
+	case .Start:
+	case .Center: js_class(label, "nv-center", true)
+	case .End:    js_class(label, "nv-end", true)
+	}
 	h.root = web_view(label)
 	_label_update(h, ~{})
 }
@@ -18,4 +25,9 @@ _label_init :: proc(h: ^Label_State) {
 @(private)
 _label_update :: proc(h: ^Label_State, parts: Label_Parts) {
 	if .Text in parts do js_text(web_id(h.root), h.label.text)
+}
+
+@(private)
+_label_measure_wrapped :: proc(h: ^Label_State, width: f64) -> f64 {
+	return js_measure_wrapped(web_id(h.root), width)
 }

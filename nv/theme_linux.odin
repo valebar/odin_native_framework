@@ -114,6 +114,7 @@ theme_css_reload :: proc() {
 		fmt.sbprintf(&b, "button.nv-accent {{ background-image: none; background-color: %s; color: white; }}\n", c)
 		fmt.sbprintf(&b, "button.nv-accent:hover {{ background-color: mix(%s, white, 0.1); }}\n", c)
 		fmt.sbprintf(&b, "button.nv-accent:active {{ background-color: shade(%s, 0.85); }}\n", c)
+		strings.write_string(&b, "button.nv-accent:disabled { background-color: alpha(@theme_fg_color, 0.12); color: alpha(@theme_fg_color, 0.38); }\n")
 		when NV_GTK == 3 {
 			fmt.sbprintf(&b, "entry:focus {{ border-color: %s; box-shadow: inset 0 0 0 1px alpha(%s, 0.6); }}\n", c, c)
 			fmt.sbprintf(&b, "treeview.view:selected {{ background-color: alpha(%s, 0.25); color: @theme_fg_color; }}\n", c)

@@ -2,9 +2,11 @@
 package main
 
 import "core:os"
+import "core:strings"
 import nv "../nv"
 
 _ :: os
+_ :: strings
 _ :: nv
 
 // Debug builds: NV_DEMO=controls | controls-dialog | scaffold in the environment opens that page
@@ -22,6 +24,6 @@ demo_from_env :: proc() {
 			case "scaffold": push_scaffold_demo()
 			}
 			if (^string)(user)^ == "controls-dialog" do nv.post_after(300, proc(_: rawptr) { controls_ask_delete() }, nil)
-		}, new_clone(demo))
+		}, new_clone(strings.clone(demo)))
 	}
 }

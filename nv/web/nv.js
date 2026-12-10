@@ -125,9 +125,10 @@ function onPopState(e) {
 // ---- Layout: the core places every view (node.odin) ----
 
 // A view's natural size: its CSS size, else its max-content box (unbounded by its parent), measured
-// in #nv-app (for the font and the classes) when it is not in the document yet.
+// in #nv-app (for the font and the classes) when it is not in the document yet. With `width`, the
+// box at that width instead (a wrapping label's lines broken there).
 let measureHost = null;
-function measure(el) {
+function measure(el, width) {
 	let top = null;
 	if (!el.isConnected) {
 		if (!measureHost) {
@@ -139,8 +140,9 @@ function measure(el) {
 		measureHost.append(top);
 	}
 	const s = el.style, w = s.width, h = s.height, mw = s.minWidth;
-	s.width = s.height = "";
-	s.minWidth = "max-content";
+	s.height = "";
+	s.width = width === undefined ? "" : `${width}px`;
+	s.minWidth = width === undefined ? "max-content" : "";
 	const r = el.getBoundingClientRect();
 	s.width = w;
 	s.height = h;
@@ -564,13 +566,14 @@ const imports = {
 		out[0] = r.width;
 		out[1] = r.height;
 	},
+	js_measure_wrapped: (id, width) => measure(els[id], width).height,
 	js_observe_size: (id) => {
 		new ResizeObserver((entries) => {
 			for (const e of entries) ex.nv_web_resize(e.contentRect.width, e.contentRect.height);
 		}).observe(els[id]);
 	},
 	js_clear: (id) => els[id].replaceChildren(),
-	// A label is a box centering one line of text, which is cut with an ellipsis (nv.css).
+	// A label is a box centering its text, cut with an ellipsis unless it wraps (nv.css).
 	js_label: (cp, cn) => {
 		const el = document.createElement("div");
 		el.className = S(cp, cn);
@@ -587,6 +590,7 @@ const imports = {
 		if (!on) redrawStale();
 	},
 	js_inert: (id, on) => { els[id].inert = !!on; },
+	js_disabled: (id, on) => { els[id].disabled = !!on; },
 	js_focus: (id) => els[id].focus(),
 	js_input_focus: (id, all) => {
 		const el = els[id];

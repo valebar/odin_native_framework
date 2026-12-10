@@ -69,6 +69,9 @@ foreign gtk4 {
 	gtk_image_new_from_icon_name  :: proc(icon_name: cstring) -> ^GtkWidget ---
 	gtk_toggle_button_set_group   :: proc(button: ^GtkWidget, group: ^GtkWidget) ---
 
+	gtk_label_set_wrap      :: proc(label: ^GtkWidget, wrap: gboolean) ---
+	gtk_label_set_wrap_mode :: proc(label: ^GtkWidget, mode: i32) ---
+
 	gtk_editable_get_text :: proc(editable: ^GtkWidget) -> cstring ---
 	gtk_editable_set_text :: proc(editable: ^GtkWidget, text: cstring) ---
 
@@ -222,7 +225,7 @@ holder_measure :: proc "c" (_: ^GtkWidget, _: GtkOrientation, _: i32, minimum, n
 }
 
 // The frames count from the border box; the layout's from the content box, inside a Container's
-// CSS border. A child gets at least its minimum.
+// CSS border. A child gets at least its minimum (its height's for that width: a wrapping label).
 @(private = "file")
 holder_allocate :: proc "c" (w: ^GtkWidget, width, height, _: i32) {
 	context = g_linux.ctx
@@ -234,8 +237,9 @@ holder_allocate :: proc "c" (w: ^GtkWidget, width, height, _: i32) {
 		x, y, cw, ch := holder_child_rect(c)
 		min_w, min_h, nat, mb, nb: i32
 		gtk_widget_measure(c, .Horizontal, -1, &min_w, &nat, &mb, &nb)
-		gtk_widget_measure(c, .Vertical, -1, &min_h, &nat, &mb, &nb)
-		a := GdkRectangle{x - border, y - border, max(cw, min_w), max(ch, min_h)}
+		cw = max(cw, min_w)
+		gtk_widget_measure(c, .Vertical, cw, &min_h, &nat, &mb, &nb)
+		a := GdkRectangle{x - border, y - border, cw, max(ch, min_h)}
 		gtk_widget_size_allocate(c, &a, -1)
 	}
 }
@@ -307,6 +311,12 @@ gx_press_target :: proc "contextless" (gesture: ^GtkEventController, x, y: f64) 
 
 // A widget the pointer passes through (a chart over a page).
 gx_widget_set_can_target :: proc "contextless" (w: ^GtkWidget, can: bool) { gtk_widget_set_can_target(w, gboolean(can)) }
+
+// Breaks lines at the allocated width, inside a word only when it alone is too wide.
+gx_label_set_wrap :: proc "contextless" (l: ^GtkWidget) {
+	gtk_label_set_wrap(l, true)
+	gtk_label_set_wrap_mode(l, PANGO_WRAP_WORD_CHAR)
+}
 
 gx_entry_get_text :: proc "contextless" (e: ^GtkWidget) -> cstring { return gtk_editable_get_text(e) }
 gx_entry_set_text :: proc "contextless" (e: ^GtkWidget, text: cstring) { gtk_editable_set_text(e, text) }

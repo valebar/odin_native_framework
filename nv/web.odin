@@ -43,6 +43,7 @@ foreign nv_js {
 	js_class          :: proc(id: Web_Id, class: string, on: b32) ---
 	js_hidden         :: proc(id: Web_Id, hidden: b32) ---
 	js_inert          :: proc(id: Web_Id, inert: b32) ---
+	js_disabled       :: proc(id: Web_Id, disabled: b32) --- // a form control's `disabled`
 	js_focus          :: proc(id: Web_Id) ---
 	js_input_focus    :: proc(id: Web_Id, select_all: b32) ---
 	js_input_kind     :: proc(id: Web_Id, keyboard: Keyboard, secure: b32) ---
@@ -68,6 +69,7 @@ foreign nv_js {
 	js_canvas_redraw  :: proc(id: Web_Id) ---
 	js_place          :: proc(id: Web_Id, x, y, w, h: f64) ---
 	js_measure        :: proc(id: Web_Id, out: ^[2]f64) --- // the natural (max-content) size
+	js_measure_wrapped :: proc(id: Web_Id, width: f64) -> f64 --- // the height at that width
 	js_observe_size   :: proc(id: Web_Id) --- // nv_web_resize on every change of its content box
 	js_fill_rect      :: proc(x, y, w, h: f64, argb: u32) ---
 	js_stroke_rect    :: proc(x, y, w, h: f64, argb: u32, width: f64) ---
