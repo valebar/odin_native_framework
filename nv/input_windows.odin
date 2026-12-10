@@ -93,6 +93,7 @@ input_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, 
 		cs := (^win.CREATESTRUCTW)(uintptr(lparam))
 		win.SetWindowLongPtrW(hwnd, win.GWLP_USERDATA, win.LONG_PTR(uintptr(cs.lpCreateParams)))
 	}
+	if msg == win.WM_CLOSE do return 0 // a multi-line Edit's Escape asks its parent to close
 	h := (^Input_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA)))
 	if h == nil || h.field == nil do return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 	context = h.ctx

@@ -180,6 +180,7 @@ _slider_init :: proc(h: ^Slider_State) {
 	}
 	h.root, h.control = View(sc), sc
 	_slider_update(h, ~{})
+	scope_on_dispose(proc(data: rawptr) { if g_slider_drag == data do g_slider_drag = nil }, h) // popped mid-drag
 	g_signal_connect(sc, "value-changed", rawptr(on_slider_changed), h)
 	when NV_GTK == 3 {
 		g_signal_connect(sc, "button-press-event", rawptr(on_slider_button), h)
@@ -207,7 +208,11 @@ on_slider_changed :: proc "c" (sc: ^GtkWidget, user: gpointer) {
 	callback_enter()
 	defer callback_exit()
 	slider_notify(h, gtk_range_get_value(sc), g_slider_drag != h)
-	if gtk_range_get_value(sc) != h.slider.value do gtk_range_set_value(sc, h.slider.value) // on the step, or set back
+	if gtk_range_get_value(sc) != h.slider.value { // on the step, or set back
+		h.silent = true
+		gtk_range_set_value(sc, h.slider.value)
+		h.silent = false
+	}
 }
 
 @(private = "file")

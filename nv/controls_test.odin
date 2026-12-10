@@ -333,3 +333,33 @@ test_tester_controls :: proc(t: ^testing.T) {
 	testing.expect_value(t, f.rect[3], 68)
 	tester_end(w)
 }
+
+// Review fixes: an app closing its menu inside on_select, and a menu anchored in a dialog's own
+// widgets closing with the dialog.
+@(test)
+test_menu_close_in_select_and_with_dialog :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root := Mock_Page{name = "Root"}
+	mock_launch(&root)
+	@(static) shown: Menu_Handle
+	callback_enter()
+	shown = menu_show({items = {{title = "A"}}, on_select = proc(_: rawptr, _: int) { menu_close(shown) }}, root.label)
+	callback_exit()
+	mock_menu_answer(0) // menu_close inside: no double free
+	testing.expect(t, g_menu == nil && state(shown) == nil)
+
+	@(static) anchor: Label_Handle
+	callback_enter()
+	d := dialog_show({build = proc(_: rawptr, _: Dialog_Handle) -> View {
+		anchor = label_create({text = "in dialog"})
+		return view(anchor)
+	}})
+	callback_exit()
+	callback_enter()
+	menu_show({items = {{title = "A"}}}, anchor)
+	callback_exit()
+	mock_log_clear()
+	dialog_close(d)
+	testing.expect(t, g_menu == nil && mock.menu == nil)
+}

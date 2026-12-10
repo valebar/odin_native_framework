@@ -442,6 +442,7 @@ Menu_Handle :: Handle(Menu_State)
 	ctx:    runtime.Context,
 	page:   ^Page_State,
 	anchor: View, // the widget it points at
+	scope:  ^Scope, // the anchor's: a dialog's closing takes the menu down
 	rect:   Rect, // in the anchor's space
 	native: rawptr,
 	target: rawptr,
@@ -456,7 +457,9 @@ Menu_Handle :: Handle(Menu_State)
 menu_show :: proc(m: Menu, anchor: Handle($T), rect: [4]f64 = {}, loc := #caller_location) -> Menu_Handle {
 	v := view_of(anchor, "menu_show", loc)
 	if v == nil || len(g_nav) == 0 do return {}
-	return menu_present(m, v, rect, loc)
+	h := menu_present(m, v, rect, loc)
+	if g_menu != nil do g_menu.scope = g_slots[anchor.index].scope
+	return h
 }
 
 @(private)
@@ -487,7 +490,7 @@ menu_present :: proc(m: Menu, v: View, rect: [4]f64, loc: runtime.Source_Code_Lo
 // Closes the menu, calling nothing.
 menu_close :: proc(handle: Menu_Handle, loc := #caller_location) {
 	h, ok := handle_get(handle, "menu_close", loc)
-	if !ok do return
+	if !ok || g_menu != h do return // already answering: menu_notify frees it
 	menu_dismiss(h)
 }
 
@@ -531,6 +534,12 @@ menu_notify :: proc(h: ^Menu_State, index: int) {
 @(private)
 menu_close_page :: proc(page: ^Page_State) {
 	if g_menu != nil && g_menu.page == page do menu_dismiss(g_menu)
+}
+
+// So does a menu anchored in a closing dialog's widgets.
+@(private)
+menu_close_scope :: proc(s: ^Scope) {
+	if g_menu != nil && s != nil && g_menu.scope == s do menu_dismiss(g_menu)
 }
 
 // ---- helpers ----

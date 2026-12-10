@@ -3057,6 +3057,7 @@ dialog_close :: proc(handle: Dialog_Handle, loc := #caller_location) {
 		j, shown := slice.linear_search(g_dialogs[:], h)
 		if !shown do return
 		ordered_remove(&g_dialogs, j) // before _dialog_close: the backend reads dialog_top_modal for the state after
+		menu_close_scope(h.scope)
 		if h.scope != nil do h.scope.detached = true // its buttons call the app no more (on_close frees)
 		g_backend.dialog_close(h) // retires h.scope now or later
 		h.card, h.scrim, h.body, h.scope = nil, nil, nil, nil
