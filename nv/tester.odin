@@ -481,8 +481,9 @@ tester_scroll_at :: proc(w: ^Tester, x, y, dx, dy: f64, touchpad := false, loc :
 
 // A finger (or the mouse) that is down, from tester_press: Flutter's TestGesture. Move it with
 // tester_move, end it with tester_up or tester_cancel. A second finger on a pressed canvas with
-// on_scale pinches (on_scale Down, a Move as either moves, Up when one lifts), and the press it
-// interrupted hears nothing more, Up included; without on_scale it is ignored. At most five.
+// on_scale pinches (on_scale Down, a Move as either moves, Up when one lifts or is cancelled);
+// on_pointer hears neither during it, then, as on Android, the finger still down (Moves, its Up),
+// or Cancel after a cancel. Without on_scale it is ignored. At most five.
 Tester_Gesture :: struct {
 	id: int, // 0: none went down
 }
@@ -531,8 +532,8 @@ tester_up :: proc(w: ^Tester, g: Tester_Gesture, loc := #caller_location) {
 	tester_frame(w, loc)
 }
 
-// The platform takes the finger (a scroll view above, the system): a canvas gets Cancel, a pinch
-// ends with Cancel, nothing taps.
+// The platform takes the finger (a scroll view above, the system): a canvas gets Cancel (a pinch's
+// finger ends the pinch with Up, then the press with Cancel, and the other finger is done), nothing taps.
 tester_cancel :: proc(w: ^Tester, g: Tester_Gesture, loc := #caller_location) {
 	f := tester_finger(w, g, "tester_cancel", loc)
 	if f == nil do return
@@ -554,8 +555,8 @@ tester_long_press :: proc(w: ^Tester, f: Finder, ms := 600, loc := #caller_locat
 // Two fingers pinch at the centre of the one element `f` finds: they go down on a diagonal 100
 // points apart, spread to `scale` times that and turn `rotation` degrees (clockwise) over `ms`, then
 // lift. The canvas's on_scale gets Down (1, 1), Moves and Up with about `scale` and `rotation`, its
-// on_pointer only the first finger's Down. False when it did not pinch (no on_scale there); a
-// finger that missed the canvas is cancelled, not lifted, so it taps nothing.
+// on_pointer the first finger's Down and, as it lifts last, its Up. False when it did not pinch (no
+// on_scale there); a finger that missed the canvas is cancelled, not lifted, so it taps nothing.
 tester_pinch :: proc(w: ^Tester, f: Finder, scale: f64, rotation: f64 = 0, ms := 300, loc := #caller_location) -> bool {
 	e, ok := tester_element(w, f, loc)
 	if !ok do return false

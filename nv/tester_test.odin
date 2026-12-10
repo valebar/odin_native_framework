@@ -8,6 +8,7 @@ import "core:fmt"
 import "core:log"
 import "core:strings"
 import "core:testing"
+import "core:time"
 
 // A counter: a label, an Add button, a field echoed into a label, and a Reset action.
 Tt_Counter :: struct {
@@ -929,7 +930,7 @@ test_tester_pinch :: proc(t: ^testing.T) {
 	tester_run(w, tt_gestures_page(&g))
 
 	testing.expect(t, tester_pinch(w, find_widget(g.canvas), 2, 90))
-	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down}), "only the first finger's Down")
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down, .Up}), "the first finger's Down, and its Up as it lifts last")
 	testing.expect_value(t, len(g.scales), 20) // Down, a Move a step, Up
 	testing.expect_value(t, g.scales[0], Pointer.Down)
 	testing.expect_value(t, g.scales[19], Pointer.Up)
@@ -949,12 +950,26 @@ test_tester_pinch :: proc(t: ^testing.T) {
 	testing.expect(t, tt_near(g.scale, [5]f64{1, 1, 100, 194, 90}))
 	tester_up(w, b)
 	testing.expect(t, tt_slice_equal(g.scales[:], []Pointer{.Down, .Move, .Move, .Up}))
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down}), "nothing during the pinch")
 	tester_move(w, a, 10, 0)
 	tester_up(w, a)
-	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down}), "the interrupted press sends no Move or Up")
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down, .Move, .Up}), "as on Android, the finger left goes on")
+	testing.expect(t, tt_near(g.last, [2]f64{110, 144}))
 	p := tester_press_at(w, 100, 200)
 	tester_up(w, p)
-	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down, .Down, .Up}))
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down, .Move, .Up, .Down, .Up}))
+
+	// A cancel ends the pinch with Up (as every backend does) and the press with Cancel; the other finger is done.
+	clear(&g.pointer)
+	clear(&g.scales)
+	a = tester_press_at(w, 100, 200)
+	b = tester_press_at(w, 200, 200)
+	tester_cancel(w, b)
+	tester_move(w, a, 10, 0)
+	tester_up(w, a)
+	testing.expect(t, tt_slice_equal(g.scales[:], []Pointer{.Down, .Up}))
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down, .Cancel}))
+	testing.expect(t, tt_near(g.last, [2]f64{100, 144}), "at the finger still down")
 }
 
 @(test)
@@ -1061,6 +1076,8 @@ test_tester_canvas_list_long_press :: proc(t: ^testing.T) {
 	tester_run(w, list_fixture_page(&f))
 	// Rows are 50 high from the page's top (56): row 2 at y 181.
 	g := tester_press_at(w, 100, 181)
+	_, _, at := canvas_list_press(f.list)
+	testing.expect(t, time.tick_since(at) < time.Minute, "canvas_list_press is on the real clock")
 	tester_pump(w, 400)
 	testing.expect_value(t, f.longs, 0)
 	tester_pump(w, 100)

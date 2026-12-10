@@ -772,8 +772,8 @@ Finger :: struct {
 	list:        ^Tv,           // a native list it scrolls
 	pos, start:  [2]f64,        // window points
 	moved:       f64,           // the farthest it went from start
-	ignored:     bool,          // a second finger the canvas can't pinch with, or a third
-	interrupted: bool,          // a pinch took the press: on_pointer hears nothing more of it
+	ignored:     bool,          // a second finger the canvas can't pinch with, a third, or a cancelled pinch's other
+	interrupted: bool,          // in a pinch: on_pointer hears nothing of it until the other finger lifts
 }
 
 // The pinch two fingers on one canvas make (one at a time).
@@ -863,7 +863,7 @@ finger_pinching :: proc(f: ^Finger) -> bool {
 	return p.a != 0 && (p.a == f.id || p.b == f.id)
 }
 
-// The pinch's Move (after its fingers moved), Up or Cancel (which end it), as the fingers are now.
+// The pinch's Move (after its fingers moved) or Up (which ends it), as the fingers are now.
 finger_pinch :: proc(kind: Pointer) {
 	p := &g_headless.pinch
 	if p.a == 0 do return
@@ -893,7 +893,18 @@ finger_pinch :: proc(kind: Pointer) {
 finger_up :: proc(f: ^Finger, cancel: bool) {
 	defer f^ = {}
 	if finger_pinching(f) {
-		finger_pinch(cancel ? .Cancel : .Up)
+		p, h := g_headless.pinch, finger_canvas(f)
+		finger_pinch(.Up) // as every backend ends it, a cancelled one too
+		o := finger_of(p.a == f.id ? p.b : p.a)
+		if o == nil do return
+		if !cancel {
+			o.interrupted = false // as on Android: the finger still down goes on to on_pointer
+		} else if h != nil {
+			// The platform took the gesture (Android's ACTION_CANCEL): on_pointer gets Cancel, the other finger nothing more.
+			o.ignored = true
+			l := finger_local(h, o.pos)
+			canvas_pointer_notify(h, .Cancel, l.x, l.y, touch = !g_headless.mouse)
+		}
 		return
 	}
 	if f.ignored || f.interrupted do return

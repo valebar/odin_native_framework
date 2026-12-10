@@ -1362,7 +1362,7 @@ Canvas :: struct {
 	// span, 1 when the platform has none) since Down, (fx, fy) the focal point, `rotation` the
 	// fingers' turn since Down in degrees, clockwise on screen (0 where the platform has none). A
 	// press it interrupts gets no Up (the app ends it at the pinch's Down), and on_pointer waits
-	// until the pinch ends.
+	// until the pinch ends; a finger still down then may go on with Moves and an Up (Android).
 	on_scale:   proc(user: rawptr, kind: Pointer, scale, vscale, fx, fy, rotation: f64),
 	// Optional: a key while the canvas has the keyboard focus (canvas_focus, or a press on it).
 	// A held key repeats as downs; every down gets its up, a lost focus sends the ups. True: handled,

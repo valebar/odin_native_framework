@@ -97,7 +97,7 @@ test_canvas_list_tap_and_drag :: proc(t: ^testing.T) {
 	testing.expect_value(t, canvas_list_scroll(f.list), 100)
 	testing.expect_value(t, f.scrolls, 1)
 	x, y, at := canvas_list_press(f.list)
-	testing.expect(t, x == 10 && y == 300 && at == state(f.list).down_at)
+	testing.expect(t, x == 10 && y == 300 && at == state(f.list).press_at)
 
 	// Past the end: clamped to content - height.
 	canvas_list_scroll_to(f.list, 5000)

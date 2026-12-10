@@ -71,7 +71,8 @@ Canvas_List_Handle :: Handle(Canvas_List_State)
 	last_x:      f64,
 	last_y:      f64,
 	down_scroll: f64,
-	down_at:     time.Tick,
+	down_at:     time.Tick, // clock_tick's (a test's fake clock): the long press
+	press_at:    time.Tick, // the real clock's: canvas_list_press, which apps compare with time.tick_since
 	press:       List_Hit, // what the press is on; nothing once it became a drag
 	dragging:    bool,
 	inner:       bool,     // the drag is the owner's (Canvas_List.drag)
@@ -159,7 +160,7 @@ canvas_list_size :: proc(handle: Canvas_List_Handle, loc := #caller_location) ->
 canvas_list_press :: proc(handle: Canvas_List_Handle, loc := #caller_location) -> (x, y: f64, at: time.Tick) {
 	h, ok := handle_get(handle, "canvas_list_press", loc)
 	if !ok do return
-	return h.down_x, h.down_y, h.down_at
+	return h.down_x, h.down_y, h.press_at
 }
 
 // Applies from the next draw.
@@ -218,7 +219,7 @@ canvas_list_pointer :: proc(user: rawptr, kind: Pointer, x, y: f64) {
 	switch kind {
 	case .Down:
 		h.down, h.dragging, h.long = true, false, false
-		h.down_y, h.down_scroll, h.down_at = y, h.scroll, clock_tick()
+		h.down_y, h.down_scroll, h.down_at, h.press_at = y, h.scroll, clock_tick(), time.tick_now()
 		h.down_x, h.last_y, h.inner, h.horiz, h.last_x = x, y, false, false, x
 		h.press = o.hit(o.user, x, y + h.scroll)
 		if h.press.kind != 0 && o.long != nil do post_after_as(LIST_LONG_PRESS_MS, canvas_list_long_press, nil, "")
