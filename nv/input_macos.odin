@@ -3,7 +3,7 @@
 package nv
 
 // macOS input backend: an editable NSTextField (an NSSecureTextField for `secure`; the keyboard
-// kind does not apply). Its delegate (NVInputDelegate) gets controlTextDidChange: for every edit
+// kind does not apply; `lines` > 1: an NVMultiField that wraps). Its delegate (NVInputDelegate) gets controlTextDidChange: for every edit
 // and control:textView:doCommandBySelector: for Return (insertNewline:). setStringValue: sends no
 // change notification. A plain field is one line high, centred in a box (NVInputBox) that sends
 // its clicks to the field: AppKit puts a borderless field's text at the top of its frame, and the
@@ -17,12 +17,39 @@ import AK "vendor:darwin/AppKit"
 
 @(private) input_class: NS.Class
 @(private) input_box_class: NS.Class
+@(private = "file") input_multi_class: NS.Class
+
+// A multi-line field's height: its lines in its font, plus the bezel.
+@(private = "file")
+input_multi_size :: proc "c" (self: NS.id, cmd: NS.SEL) -> NS.Size {
+	sup := OBJC.objc_super{receiver = self, super_class = OBJC.class_getSuperclass(input_multi_class)}
+	size := (proc "c" (^OBJC.objc_super, NS.SEL) -> NS.Size)(rawptr(OBJC.objc_msgSendSuper))(&sup, cmd)
+	d := send(NS.id, (^NS.Object)(self), "delegate")
+	if d == nil do return size
+	h := objc_handle(d, Input_State)
+	font := send(^NS.Object, (^NS.Object)(self), "font")
+	line := send(NS.Float, font, "ascender") - send(NS.Float, font, "descender") + send(NS.Float, font, "leading")
+	return {size.width, NS.Float(f64(h.input.lines)) * line + 6}
+}
 
 @(private)
 _input_init :: proc(h: ^Input_State) {
 	text := ns_string(h.input.text)
-	field := h.input.secure ? secure_text_field_editable(text) : text_field_editable(text) // autoreleased; *_create returns owned views
-	objc_own(field)->retain()
+	field: ^Text_Field
+	if h.input.lines > 1 && !h.input.secure { // wraps, Return inserts a newline, `lines` high
+		cls := objc_class(&input_multi_class, "NVMultiField", "NSTextField", {{"intrinsicContentSize", auto_cast input_multi_size, "{CGSize=dd}@:"}})
+		field = send(^Text_Field, send(^NS.Object, (^NS.Object)(rawptr(cls)), "alloc"), "initWithFrame:", NS.Rect{})
+		objc_own(field)
+		send(nil, field, "setStringValue:", text)
+		cell := send(^NS.Object, field, "cell")
+		send(nil, cell, "setWraps:", NS.BOOL(true))
+		send(nil, cell, "setScrollable:", NS.BOOL(false))
+		send(nil, cell, "setUsesSingleLineMode:", NS.BOOL(false))
+		send(nil, cell, "setLineBreakMode:", NS.UInteger(0)) // NSLineBreakByWordWrapping
+	} else {
+		field = h.input.secure ? secure_text_field_editable(text) : text_field_editable(text) // autoreleased; *_create returns owned views
+		objc_own(field)->retain()
+	}
 	if h.input.placeholder != "" do text_field_set_placeholder(field, ns_string(h.input.placeholder))
 	s := h.input.style
 	if style_sets_font(s) do text_field_set_font(field, (^NS_Font)(apple_font(s, font_point_size(send(^NS.Object, field, "font")), false)))
@@ -70,12 +97,18 @@ input_did_change :: proc "c" (self: NS.id, _: NS.SEL, _: ^NS.Notification) {
 	input_notify(h, h.input.on_change)
 }
 
-// Returns false so the field still handles the command (Return ends editing and selects the text).
+// Returns false so the field still handles the command (Return ends editing and selects the text);
+// a multi-line field's Return inserts a newline instead.
 @(private)
-input_do_command :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id, _: NS.id, command: NS.SEL) -> NS.BOOL {
+input_do_command :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id, text_view: NS.id, command: NS.SEL) -> NS.BOOL {
 	h := objc_handle(self, Input_State)
 	context = h.ctx
-	if command == intrinsics.objc_find_selector("insertNewline:") do input_notify(h, h.input.on_submit)
+	if command != intrinsics.objc_find_selector("insertNewline:") do return false
+	if h.input.lines > 1 && !h.input.secure {
+		send(nil, (^NS.Object)(text_view), "insertNewlineIgnoringFieldEditor:", NS.id(nil))
+		return true
+	}
+	input_notify(h, h.input.on_submit)
 	return false
 }
 

@@ -36,6 +36,7 @@ TESTER_BUTTON :: 48.0 // a bar button's width and height
 
 Tv_Kind :: enum u8 {
 	View, Label, Button, Input, Canvas, Image, List, Row, Fab, Tabbar, Tab, Overlay_Scrim,
+	Toggle, Select, Slider, Segmented,
 	Page, Card, Dialog_Scrim,                         // parentless layers (tv_layer)
 	Bar, Bar_Back, Bar_Menu, Bar_Action, Bar_Slot,    // the tester's own (nv_heap)
 }
@@ -123,6 +124,16 @@ HEADLESS_BACKEND :: Backend{
 	input_focus         = proc(h: ^Input_State, select_all: bool) { g_headless.focus = h.root },
 	button_init         = proc(h: ^Button_State) { h.root = View(tv_new(.Button, h)) },
 	button_update       = proc(h: ^Button_State, parts: Button_Parts) {},
+	toggle_init         = proc(h: ^Toggle_State) { h.root = View(tv_new(.Toggle, h)) },
+	toggle_update       = proc(h: ^Toggle_State, parts: Toggle_Parts) {},
+	select_init         = proc(h: ^Select_State) { h.root = View(tv_new(.Select, h)) },
+	select_update       = proc(h: ^Select_State, parts: Select_Parts) {},
+	slider_init         = proc(h: ^Slider_State) { h.root = View(tv_new(.Slider, h)) },
+	slider_update       = proc(h: ^Slider_State, parts: Slider_Parts) {},
+	segmented_init      = proc(h: ^Segmented_State) { h.root = View(tv_new(.Segmented, h)) },
+	segmented_update    = proc(h: ^Segmented_State, parts: Segmented_Parts) {},
+	menu_show           = proc(h: ^Menu_State) {}, // the tester reads g_menu (tester_menu_*)
+	menu_close          = proc(h: ^Menu_State) {},
 	canvas_init         = headless_canvas_init,
 	canvas_redraw       = proc(h: ^Canvas_State) { tv_of(h.root).dirty = true },
 	canvas_focus        = proc(h: ^Canvas_State) { g_headless.focus = h.root },
@@ -405,7 +416,21 @@ headless_view_measure :: proc(v: View) -> [2]f64 {
 		b := (^Button_State)(t.ptr).button
 		return {8 * f64(strings.rune_count(b.title)) + 16 + (b.icon != .None ? 24 : 0), 32}
 	case .Input:
-		return {120, 28}
+		lines := (^Input_State)(t.ptr).input.lines
+		return {120, lines > 1 ? 20 * f64(lines) + 8 : 28}
+	case .Toggle:
+		label := (^Toggle_State)(t.ptr).toggle.label
+		return {(label != "" ? 8 * f64(strings.rune_count(label)) + 8 : 0) + 40, 32}
+	case .Select:
+		width := 0
+		for o in (^Select_State)(t.ptr).select.options do width = max(width, strings.rune_count(o))
+		return {8 * f64(width) + 40, 36}
+	case .Slider:
+		return {120, 32}
+	case .Segmented:
+		width := 0
+		for o in (^Segmented_State)(t.ptr).segmented.options do width += strings.rune_count(o) * 8 + 24
+		return {f64(width), 36}
 	case .Fab:
 		title := (^Fab_Handle)(t.ptr).fab.title
 		return title == "" ? {56, 56} : {8 * f64(strings.rune_count(title)) + 48, 48}
@@ -1127,6 +1152,7 @@ core_reset :: proc() {
 	g_back, g_immersive = {}, false
 	g_auto = {}
 	g_tip, g_frames, g_cursor = {}, {}, {}
+	g_menu = nil
 	g_open_files = {}
 }
 

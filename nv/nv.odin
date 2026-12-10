@@ -32,6 +32,7 @@ package nv
 
 import "base:builtin"
 import "base:runtime"
+import "core:fmt"
 import "core:log"
 import "core:slice"
 import "core:strings"
@@ -42,7 +43,7 @@ import "core:time"
 View :: distinct rawptr
 
 // A widget's view, to embed in a Row / Column / Stack / Container / Dialog / Scaffold.
-view :: proc{list_view, label_view, input_view, button_view, canvas_view, canvas_list_view, image_view, progress_view, container_view, layout_view, stack_view, scaffold_view, flex_view, widget_view}
+view :: proc{list_view, label_view, input_view, button_view, toggle_view, select_view, slider_view, segmented_view, canvas_view, canvas_list_view, image_view, progress_view, container_view, layout_view, stack_view, scaffold_view, flex_view, widget_view}
 
 // A widget, page or dialog, as the app holds it: an index into a table and the generation it was made
 // in, so a handle kept past its page or dialog is told apart from whatever took its slot. Every proc
@@ -1158,6 +1159,7 @@ Input :: struct {
 	keyboard:    Keyboard,
 	secure:      bool,       // a password field: the text is masked
 	plain:       bool,       // no frame, border, background or focus ring: the app draws the field around it
+	lines:       int,        // > 1: a multi-line field this many lines high; Return inserts a newline (no on_submit)
 }
 
 // The soft keyboard an Input asks for (iOS, Android, the web's inputmode); the desktops ignore it.
@@ -2788,7 +2790,8 @@ Progress :: struct {
 	color:       Color,      // alpha 0 = the palette's accent
 	track_color: Color,      // the full circle under the arc; alpha 0 = none
 	stroke:      f64,        // points / dp; 4 when 0
-	size:        f64,        // the diameter including the stroke; 36 when 0
+	size:        f64,        // the diameter including the stroke; 36 when 0. Linear: the width, 0 = as wide as its parent lays it out
+	linear:      bool,       // Flutter's LinearProgressIndicator: a bar `stroke` high (4 when 0)
 }
 
 Progress_Handle :: Handle(Progress_State)
@@ -2811,11 +2814,11 @@ progress_create :: proc(p: Progress, loc := #caller_location) -> Progress_Handle
 	h := handle_new(Progress_State, loc)
 	h.progress = p
 	if h.progress.stroke <= 0 do h.progress.stroke = 4
-	if h.progress.size <= 0 do h.progress.size = 36
+	if h.progress.size <= 0 && !p.linear do h.progress.size = 36
 	h.start = clock_tick()
-	h.canvas = state(canvas_create({on_draw = progress_draw, user = h}, loc))
+	h.canvas = state(canvas_create({on_draw = p.linear ? progress_draw_linear : progress_draw, user = h}, loc))
 	size := h.progress.size
-	h.container = state(container_create({child = h.canvas.root, width = size, height = size}))
+	h.container = state(container_create({child = h.canvas.root, width = size, height = p.linear ? h.progress.stroke : size}))
 	h.root = h.container.root
 	h.next = g_progress
 	if g_progress != nil do g_progress.prev = h
@@ -2864,6 +2867,39 @@ progress_draw :: proc(user: rawptr, p: ^Painter, w, h: f64) {
 		canvas_redraw(handle_of(ph.canvas)) // the next frame
 	}
 	if sweep > 0 do stroke_arc(p, cx, cy, r, start, sweep, color, pr.stroke)
+}
+
+@(private)
+progress_draw_linear :: proc(user: rawptr, p: ^Painter, w, h: f64) {
+	ph := (^Progress_State)(user)
+	pr := ph.progress
+	color := pr.color.a > 0 ? pr.color : theme_palette().accent
+	track := pr.track_color
+	if track.a == 0 do track = {color.r, color.g, color.b, color.a * 0.24} // Material 3's track: the colour, faint
+	fill_rect(p, 0, 0, w, h, track)
+	if v, ok := pr.value.?; ok {
+		if v > 0 do fill_rect(p, 0, 0, w * clamp(v, 0, 1), h, color)
+		return
+	}
+	a, b := progress_linear_segments(time.duration_milliseconds(time.tick_diff(ph.start, clock_tick())))
+	for seg in ([2][2]f64{a, b}) {
+		x0, x1 := clamp(seg[0], 0, 1) * w, clamp(seg[1], 0, 1) * w
+		if x1 > x0 do fill_rect(p, x0, 0, x1 - x0, h, color)
+	}
+	canvas_redraw(handle_of(ph.canvas))
+}
+
+// Flutter's indeterminate LinearProgressIndicator at `ms`: two segments sweep right within each
+// 1800 ms cycle (fractions of the width, start and end; may run past 0..1).
+@(private)
+progress_linear_segments :: proc "contextless" (ms: f64) -> (a, b: [2]f64) {
+	t := ms / 1800
+	t -= f64(i64(t))
+	ease :: proc "contextless" (t, from, to: f64) -> f64 { return fast_out_slow_in(clamp((t - from) / (to - from), 0, 1)) }
+	// Flutter's line 1: head 0..750 ms, tail 333..1083 ms; line 2: head 1000..1567, tail 1267..1800.
+	a = {-0.2 + ease(t, 333.0 / 1800, 1083.0 / 1800) * 1.5, -0.2 + ease(t, 0, 750.0 / 1800) * 1.5}
+	b = {-0.2 + ease(t, 1267.0 / 1800, 1.0) * 1.5, -0.2 + ease(t, 1000.0 / 1800, 1567.0 / 1800) * 1.5}
+	return
 }
 
 // Flutter's indeterminate motion (_CircularProgressIndicatorPainter) at `ms`, in degrees: within
@@ -3125,6 +3161,7 @@ dialog_page_modal :: proc "contextless" (page: ^Page_State) -> ^Dialog_State {
 
 @(private)
 dialog_close_page :: proc(page: ^Page_State) {
+	menu_close_page(page)
 	for i := len(g_dialogs) - 1; i >= 0; i -= 1 {
 		if i < len(g_dialogs) && g_dialogs[i].page == page do dialog_close(handle_of(g_dialogs[i])) // on_close may close others
 	}
@@ -3434,6 +3471,25 @@ automation_snapshot :: proc(allocator := context.allocator) -> []Auto_Element {
 			if !scope_live(h.scope) do continue
 			text := h.input.secure ? strings.clone("<hidden>", allocator) : input_text(handle_of(h), allocator)
 			append(&out, Auto_Element{kind = .Field, type = "TextField", text = text, placeholder = strings.clone(h.input.placeholder, allocator), rect = r, view = w.root})
+		case .Toggle:
+			h := (^Toggle_State)(w.ptr)
+			if !scope_live(h.scope) do continue
+			append(&out, Auto_Element{kind = .Control, type = h.toggle.kind == .Switch ? "Switch" : "Checkbox", text = strings.clone(h.toggle.label, allocator),
+				value = h.toggle.on ? .On : .Off, rect = r, view = w.root, disabled = h.disabled})
+		case .Select:
+			h := (^Select_State)(w.ptr)
+			if !scope_live(h.scope) do continue
+			i := h.select.selected
+			append(&out, Auto_Element{kind = .Control, type = "DropdownButton", text = strings.clone(i >= 0 ? h.select.options[i] : "", allocator), rect = r, view = w.root, disabled = h.disabled})
+		case .Slider:
+			h := (^Slider_State)(w.ptr)
+			if !scope_live(h.scope) do continue
+			append(&out, Auto_Element{kind = .Control, type = "Slider", text = fmt.aprint(h.slider.value, allocator = allocator), rect = r, view = w.root, disabled = h.disabled})
+		case .Segmented:
+			h := (^Segmented_State)(w.ptr)
+			if !scope_live(h.scope) do continue
+			i := h.segmented.selected
+			append(&out, Auto_Element{kind = .Control, type = "SegmentedButton", text = strings.clone(i >= 0 ? h.segmented.options[i] : "", allocator), rect = r, view = w.root, disabled = h.disabled})
 		case .Canvas:
 			h := (^Canvas_State)(w.ptr)
 			if !scope_live(h.scope) do continue
@@ -3499,6 +3555,32 @@ automation_tap :: proc(x, y: f64) -> bool {
 		button_notify(b)
 	case .Input:
 		input_focus(handle_of((^Input_State)(w.ptr)))
+	case .Toggle:
+		h := (^Toggle_State)(w.ptr)
+		if h.disabled do return false
+		toggle_notify(h, !h.toggle.on)
+		g_backend.toggle_update(h, {.On}) // a real click flips the control itself
+	case .Select:
+		return !(^Select_State)(w.ptr).disabled // opens the list; tester_select picks
+	case .Slider:
+		h := (^Slider_State)(w.ptr)
+		if h.disabled do return false
+		r, _ := g_auto_backend.rect(w.root)
+		s := &h.slider
+		v := s.min + (s.max - s.min) * clamp((x - r[0]) / max(r[2], 1), 0, 1)
+		slider_notify(h, v, true)
+		h.silent = true
+		g_backend.slider_update(h, {.Value})
+		h.silent = false
+	case .Segmented:
+		h := (^Segmented_State)(w.ptr)
+		n := len(h.segmented.options)
+		if h.disabled || n == 0 do return false
+		r, _ := g_auto_backend.rect(w.root)
+		segmented_notify(h, clamp(int((x - r[0]) / max(r[2], 1) * f64(n)), 0, n - 1))
+		h.silent = true
+		g_backend.segmented_update(h, {.Selected})
+		h.silent = false
 	case .Label:
 		return false
 	}

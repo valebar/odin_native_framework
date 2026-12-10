@@ -60,6 +60,7 @@ mock: struct {
 	modal_after_close: ^Dialog_State,  // dialog_top_modal() as _dialog_close saw it
 	timers:            [dynamic]^Timer, // in post_delayed order, until mock_fire_timers
 	overlaid:          [dynamic][2]View, // (overlay, child) per _overlay_place add
+	menu:              ^Menu_State,     // the shown menu, until menu_notify or _menu_close
 }
 
 mock_backend := Backend{
@@ -83,6 +84,16 @@ mock_backend := Backend{
 	input_focus         = mock_input_focus,
 	button_init         = mock_button_init,
 	button_update       = mock_button_update,
+	toggle_init         = mock_toggle_init,
+	toggle_update       = mock_toggle_update,
+	select_init         = mock_select_init,
+	select_update       = mock_select_update,
+	slider_init         = mock_slider_init,
+	slider_update       = mock_slider_update,
+	segmented_init      = mock_segmented_init,
+	segmented_update    = mock_segmented_update,
+	menu_show           = mock_menu_show,
+	menu_close          = mock_menu_close,
 	canvas_init         = mock_canvas_init,
 	canvas_redraw       = mock_canvas_redraw,
 	canvas_focus        = mock_canvas_focus,
@@ -420,8 +431,91 @@ mock_label_update :: proc(h: ^Label_State, parts: Label_Parts) {
 
 mock_input_init :: proc(h: ^Input_State) {
 	h.root = mock_view("input", h.input.text)
-	if h.input.keyboard == .Text && !h.input.secure do mock_log("input_init %s", h.input.text)
+	if h.input.lines > 1 do mock_log("input_init %s lines %d", h.input.text, h.input.lines)
+	else if h.input.keyboard == .Text && !h.input.secure do mock_log("input_init %s", h.input.text)
 	else do mock_log("input_init %s %v%s", h.input.text, h.input.keyboard, h.input.secure ? " secure" : "")
+}
+
+// ---- the stock controls (controls.odin) ----
+
+mock_toggle_init :: proc(h: ^Toggle_State) {
+	h.root = mock_view("toggle", h.toggle.label)
+	mock_log("toggle_init %v %s %v", h.toggle.kind, h.toggle.label, h.toggle.on)
+}
+
+mock_toggle_update :: proc(h: ^Toggle_State, parts: Toggle_Parts) {
+	mock_require(parts == {.On} || parts == {.Enabled}, "_toggle_update gets one part")
+	if .On in parts do mock_log("toggle_set_on %s %v", h.toggle.label, h.toggle.on)
+	else do mock_log("toggle_set_enabled %s %v", h.toggle.label, !h.disabled)
+}
+
+mock_select_init :: proc(h: ^Select_State) {
+	mock_require(h.silent, "_select_init runs silent")
+	h.root = mock_view("select")
+	mock_log("select_init %v %d", h.select.options, h.select.selected)
+}
+
+mock_select_update :: proc(h: ^Select_State, parts: Select_Parts) {
+	mock_require(.Enabled in parts || h.silent, "_select_update of the options or selection runs silent")
+	if .Options in parts do mock_log("select_set_options %v", h.select.options)
+	if .Selected in parts do mock_log("select_set_selected %d", h.select.selected)
+	if .Enabled in parts do mock_log("select_set_enabled %v", !h.disabled)
+}
+
+mock_slider_init :: proc(h: ^Slider_State) {
+	mock_require(h.silent, "_slider_init runs silent")
+	h.root = mock_view("slider")
+	s := h.slider
+	mock_log("slider_init %v %v %v %v", s.min, s.max, s.value, s.step)
+}
+
+mock_slider_update :: proc(h: ^Slider_State, parts: Slider_Parts) {
+	mock_require(.Enabled in parts || h.silent, "_slider_update of the value runs silent")
+	if .Value in parts do mock_log("slider_set_value %v", h.slider.value)
+	if .Enabled in parts do mock_log("slider_set_enabled %v", !h.disabled)
+}
+
+mock_segmented_init :: proc(h: ^Segmented_State) {
+	mock_require(h.silent, "_segmented_init runs silent")
+	h.root = mock_view("segmented")
+	mock_log("segmented_init %v %d", h.segmented.options, h.segmented.selected)
+}
+
+mock_segmented_update :: proc(h: ^Segmented_State, parts: Segmented_Parts) {
+	mock_require(.Enabled in parts || h.silent, "_segmented_update of the selection runs silent")
+	if .Selected in parts do mock_log("segmented_set_selected %d", h.segmented.selected)
+	if .Enabled in parts do mock_log("segmented_set_enabled %v", !h.disabled)
+}
+
+mock_menu_show :: proc(h: ^Menu_State) {
+	mock_require(g_menu == h && mock.menu == nil && h.anchor != nil, "_menu_show gets the one shown menu")
+	mock.menu = h
+	b := strings.builder_make(context.temp_allocator)
+	for it, i in h.menu.items {
+		if i > 0 do strings.write_string(&b, ",")
+		strings.write_string(&b, it.title)
+		if it.destructive do strings.write_string(&b, "!")
+		if it.disabled do strings.write_string(&b, "-")
+	}
+	mock_log("menu_show %s %s %v %v %v %v", mock_view_name(h.anchor), strings.to_string(b), h.rect.x, h.rect.y, h.rect.w, h.rect.h)
+}
+
+mock_menu_close :: proc(h: ^Menu_State) {
+	mock_require(g_menu != h && mock.menu == h, "_menu_close gets the shown menu, already out of g_menu")
+	mock.menu = nil
+	mock_log("menu_close")
+}
+
+// The user picked item `index` of the shown menu, or dismissed it (-1), as the platform's
+// callback, bracketed.
+mock_menu_answer :: proc(index: int) {
+	h := mock.menu
+	mock_require(h != nil, "a menu is shown")
+	if h == nil do return
+	mock.menu = nil
+	callback_enter()
+	defer callback_exit()
+	menu_notify(h, index)
 }
 
 mock_input_text :: proc(h: ^Input_State, allocator := context.allocator) -> string {
@@ -615,6 +709,9 @@ mock_view_measure :: proc(v: View) -> [2]f64 {
 	case "label":  return {8 * n, 20}
 	case "button": return {8 * n + 16, 32}
 	case "input":  return {120, 28}
+	case "toggle": return {8 * n + 48, 32}
+	case "select", "slider": return {120, 32}
+	case "segmented": return {200, 32}
 	case "fab":    return {56, 56}
 	case "tabbar": return {0, 56}
 	}

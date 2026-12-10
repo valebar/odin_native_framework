@@ -56,6 +56,7 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 			{nv.view(kinds2), 0},
 			{nv.view(enable_row), 0},
 			{nv.view(ask), 0},
+			{nv.view(nv.button_create({title = "Stock controls…", on_click = proc(_: rawptr) { push_stock_demo() }})), 0},
 			{nv.view(nv.container_create({})), 1},
 		}, spacing = 12)),
 	}))

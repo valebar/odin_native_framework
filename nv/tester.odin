@@ -396,6 +396,112 @@ tester_tap_at :: proc(w: ^Tester, x, y: f64, loc := #caller_location) -> bool {
 	return taken
 }
 
+// Picks option `index` of the Select or Segmented `f` finds, as the user would (on_change). Fails
+// the test for anything else or a disabled one.
+tester_select :: proc(w: ^Tester, f: Finder, index: int, loc := #caller_location) -> bool {
+	aw, ok := tester_control(w, f, "tester_select", loc)
+	if !ok do return false
+	#partial switch aw.kind {
+	case .Select:
+		h := (^Select_State)(aw.ptr)
+		if !h.disabled {
+			select_notify(h, index)
+			tester_frame(w, loc)
+			return true
+		}
+	case .Segmented:
+		h := (^Segmented_State)(aw.ptr)
+		if !h.disabled {
+			segmented_notify(h, index)
+			tester_frame(w, loc)
+			return true
+		}
+	case:
+		testing.expectf(w.t, false, "nv.tester_select: %s is not a Select or Segmented", finder_string(f), loc = loc)
+		return false
+	}
+	testing.expectf(w.t, false, "nv.tester_select: %s is disabled", finder_string(f), loc = loc)
+	return false
+}
+
+// Drags the Slider `f` finds to `value` in `steps` moves (on_change per new value), then lets go
+// (on_end). Fails the test for anything else or a disabled one.
+tester_slide :: proc(w: ^Tester, f: Finder, value: f64, steps := 4, loc := #caller_location) -> bool {
+	aw, ok := tester_control(w, f, "tester_slide", loc)
+	if !ok do return false
+	if aw.kind != .Slider || (^Slider_State)(aw.ptr).disabled {
+		testing.expectf(w.t, false, "nv.tester_slide: %s is %s", finder_string(f), aw.kind != .Slider ? "not a Slider" : "disabled", loc = loc)
+		return false
+	}
+	h := (^Slider_State)(aw.ptr)
+	from := h.slider.value
+	n := max(steps, 1)
+	callback_enter()
+	for i in 1..=n do slider_notify(h, from + (value - from) * f64(i) / f64(n), false)
+	slider_notify(h, value, true)
+	callback_exit()
+	tester_frame(w, loc)
+	return true
+}
+
+// The shown menu's item titles (temp), nil without one.
+tester_menu_items :: proc(w: ^Tester) -> []string {
+	m := g_menu
+	if m == nil do return nil
+	out := make([]string, len(m.menu.items), context.temp_allocator)
+	for it, i in m.menu.items do out[i] = it.title
+	return out
+}
+
+// Picks the shown menu's item titled `title` (on_select). Fails the test without a menu, without
+// such an item or for a disabled one.
+tester_menu_choose :: proc(w: ^Tester, title: string, loc := #caller_location) -> bool {
+	m := g_menu
+	if !tester_live(w, loc) do return false
+	if m == nil {
+		testing.expectf(w.t, false, "nv.tester_menu_choose: no menu is shown", loc = loc)
+		return false
+	}
+	for it, i in m.menu.items {
+		if it.title != title do continue
+		if it.disabled {
+			testing.expectf(w.t, false, "nv.tester_menu_choose: %q is disabled", title, loc = loc)
+			return false
+		}
+		callback_enter()
+		menu_notify(m, i)
+		callback_exit()
+		tester_frame(w, loc)
+		return true
+	}
+	testing.expectf(w.t, false, "nv.tester_menu_choose: the menu has no %q", title, loc = loc)
+	return false
+}
+
+// Dismisses the shown menu (a tap outside, Escape): nothing is called. False without one.
+tester_menu_dismiss :: proc(w: ^Tester, loc := #caller_location) -> bool {
+	m := g_menu
+	if !tester_live(w, loc) || m == nil do return false
+	callback_enter()
+	menu_notify(m, -1)
+	callback_exit()
+	tester_frame(w, loc)
+	return true
+}
+
+@(private)
+tester_control :: proc(w: ^Tester, f: Finder, name: string, loc: runtime.Source_Code_Location) -> (Auto_Widget, bool) {
+	e, ok := tester_element(w, f, loc)
+	if !ok do return {}, false
+	aw, found := auto_widget_of(e.view)
+	if !found {
+		testing.expectf(w.t, false, "nv.%s: %s is not a control", name, finder_string(f), loc = loc)
+		return {}, false
+	}
+	headless_sync()
+	return aw, true
+}
+
 // Taps the field `f` finds and replaces its text, as typing would (on_change); `submit` then
 // presses Enter (on_submit). Fails the test for anything but a field a tap reaches.
 tester_enter_text :: proc(w: ^Tester, f: Finder, text: string, submit := false, loc := #caller_location) -> bool {

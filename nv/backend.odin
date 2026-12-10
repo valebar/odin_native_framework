@@ -42,6 +42,16 @@ package nv
 	input_focus:         proc(h: ^Input_State, select_all: bool), // keyboard focus (+ the soft keyboard), all text selected
 	button_init:         proc(h: ^Button_State),
 	button_update:       proc(h: ^Button_State, parts: Button_Parts), // re-apply those parts of h.button
+	toggle_init:         proc(h: ^Toggle_State),
+	toggle_update:       proc(h: ^Toggle_State, parts: Toggle_Parts),
+	select_init:         proc(h: ^Select_State),
+	select_update:       proc(h: ^Select_State, parts: Select_Parts),
+	slider_init:         proc(h: ^Slider_State),
+	slider_update:       proc(h: ^Slider_State, parts: Slider_Parts),
+	segmented_init:      proc(h: ^Segmented_State),
+	segmented_update:    proc(h: ^Segmented_State, parts: Segmented_Parts),
+	menu_show:           proc(h: ^Menu_State), // pops h up at h.anchor / h.rect; menu_notify once it goes (soon after, not inside this call)
+	menu_close:          proc(h: ^Menu_State), // takes it down; no menu_notify follows
 	canvas_init:         proc(h: ^Canvas_State),
 	canvas_redraw:       proc(h: ^Canvas_State),
 	canvas_focus:        proc(h: ^Canvas_State), // keyboard focus to a canvas with on_key
@@ -122,6 +132,16 @@ package nv
 	input_focus         = _input_focus,
 	button_init         = _button_init,
 	button_update       = _button_update,
+	toggle_init         = _toggle_init,
+	toggle_update       = _toggle_update,
+	select_init         = _select_init,
+	select_update       = _select_update,
+	slider_init         = _slider_init,
+	slider_update       = _slider_update,
+	segmented_init      = _segmented_init,
+	segmented_update    = _segmented_update,
+	menu_show           = _menu_show,
+	menu_close          = _menu_close,
 	canvas_init         = _canvas_init,
 	canvas_redraw       = _canvas_redraw,
 	canvas_focus        = _canvas_focus,
