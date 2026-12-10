@@ -63,13 +63,25 @@ foreign user32 {
 	WindowFromPoint :: proc(pt: win.POINT) -> win.HWND ---
 	GetNextDlgTabItem :: proc(hDlg, hCtl: win.HWND, bPrevious: win.BOOL) -> win.HWND ---
 	DrawFocusRect :: proc(hDC: win.HDC, lprc: ^win.RECT) -> win.BOOL ---
+	TrackPopupMenuEx :: proc(hMenu: win.HMENU, uFlags: win.UINT, x, y: i32, hwnd: win.HWND, lptpm: ^TPMPARAMS) -> i32 --- // TPM_RETURNCMD: the item id, 0 for none
+	EndMenu :: proc() -> win.BOOL ---
 }
+
+@(private) TPMPARAMS :: struct {
+	cbSize:    win.UINT,
+	rcExclude: win.RECT,
+}
+
+// A trackbar's WM_HSCROLL code once the drag, the click or the key is over.
+@(private) TB_ENDTRACK :: 8
+@(private) TBCD_CHANNEL :: 3 // a trackbar's NM_CUSTOMDRAW item
 
 foreign import uxtheme "system:UxTheme.lib"
 
 @(default_calling_convention="system")
 foreign uxtheme {
 	DrawThemeBackground :: proc(hTheme: win.HTHEME, hdc: win.HDC, iPartId, iStateId: i32, pRect, pClipRect: ^win.RECT) -> win.HRESULT ---
+	GetThemePartSize :: proc(hTheme: win.HTHEME, hdc: win.HDC, iPartId, iStateId: i32, prc: ^win.RECT, eSize: i32, psz: ^win.SIZE) -> win.HRESULT ---
 }
 
 MWMO_INPUTAVAILABLE :: 0x0004
@@ -144,6 +156,11 @@ foreign gdi32 {
 @(private) CLASS_CONTAINER :: "NVContainer"
 @(private) CLASS_LAYOUT :: "NVLayout"
 @(private) CLASS_PAGE   :: "NVPage"
+@(private) CLASS_TOGGLE    :: "NVToggle"
+@(private) CLASS_SELECT    :: "NVSelect"
+@(private) CLASS_SLIDER    :: "NVSlider"
+@(private) CLASS_SEGMENTED :: "NVSegmented"
+@(private) CLASS_MENU_HOST :: "NVMenuHost"
 
 @(private)
 wstr :: proc(s: string) -> win.wstring {
@@ -193,6 +210,11 @@ register_classes :: proc() {
 	register(CLASS_TABBAR, tabbar_proc)
 	register(CLASS_LAYOUT, holder_proc)
 	register(CLASS_PAGE, page_proc)
+	register(CLASS_TOGGLE, toggle_proc)
+	register(CLASS_SELECT, select_proc)
+	register(CLASS_SLIDER, slider_proc)
+	register(CLASS_SEGMENTED, segmented_proc)
+	register(CLASS_MENU_HOST, menu_host_proc)
 }
 
 // Fonts follow the user's message font (Settings > Accessibility > Text size included) at `dpi`.

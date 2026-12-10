@@ -23,6 +23,7 @@ foreign import nv_js "nv"
 // The kinds nv.js reports through nv_web_event (EV in nv.js).
 @(private) Web_Event :: enum i32 {
 	Button, Input_Change, Input_Submit, Action, Back, Menu, Fab, Scrim, Tab, List_Select, Theme, Dialog_Scrim,
+	Toggle, Select, Slider, Segment, Menu_Pick,
 }
 
 // The icon nv.js draws for the bar's back button, after the nv.Icon ones.
@@ -51,6 +52,16 @@ foreign nv_js {
 	js_listen         :: proc(id: Web_Id, kind: Web_Event, h: rawptr, arg: i32) ---
 	js_value          :: proc(id: Web_Id, buf: []u8) -> int --- // the value's length in bytes; copied if it fits
 	js_set_value      :: proc(id: Web_Id, text: string) ---
+	js_prop_set       :: proc(id: Web_Id, name: string, value: f64) --- // el[name] = value (checked, selectedIndex, ..)
+	js_prop_get       :: proc(id: Web_Id, name: string) -> f64 ---
+	js_option_add     :: proc(id: Web_Id, text: string) --- // an <option> in a <select>, else a segment button
+	js_segment_select :: proc(id: Web_Id, index: i32) ---
+
+	// The popup menu
+	js_menu_create    :: proc(h: ^Menu_State) -> Web_Id ---
+	js_menu_item      :: proc(menu: Web_Id, title: string, icon: i32, destructive, disabled: b32) ---
+	js_menu_open      :: proc(menu, anchor: Web_Id, x, y, w, h: f64) --- // at `anchor`'s (x, y, w, h)
+	js_menu_close     :: proc(menu: Web_Id) --- // takes it down and releases it; no answer follows
 
 	// The document
 	js_title          :: proc(title: string) ---
@@ -253,6 +264,26 @@ nv_web_event :: proc "c" (kind: Web_Event, h: rawptr, arg: i32) {
 		}
 	case .Dialog_Scrim:
 		dialog_scrim_notify(h) // `h` is the scrim's id
+	case .Toggle:
+		t := (^Toggle_State)(h)
+		context = t.ctx
+		web_toggle_changed(t, arg != 0)
+	case .Select:
+		s := (^Select_State)(h)
+		context = s.ctx
+		select_notify(s, int(arg))
+	case .Slider:
+		s := (^Slider_State)(h)
+		context = s.ctx
+		web_slider_moved(s, arg != 0)
+	case .Segment:
+		s := (^Segmented_State)(h)
+		context = s.ctx
+		web_segment_clicked(s, int(arg))
+	case .Menu_Pick:
+		m := (^Menu_State)(h)
+		context = m.ctx
+		web_menu_picked(m, int(arg))
 	}
 }
 

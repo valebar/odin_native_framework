@@ -75,6 +75,17 @@ jc_nv_fetch := Jni_Class{name = "nv/NvFetch"}
 jc_nv_files := Jni_Class{name = "nv/NvFiles"}
 jc_nv_tap_listener := Jni_Class{name = "nv/NvTapListener"}
 jc_nv_timer := Jni_Class{name = "nv/NvTimer"}
+jc_switch := Jni_Class{name = "android/widget/Switch"}
+jc_check_box := Jni_Class{name = "android/widget/CheckBox"}
+jc_compound_button := Jni_Class{name = "android/widget/CompoundButton"}
+jc_spinner := Jni_Class{name = "android/widget/Spinner"}
+jc_abs_spinner := Jni_Class{name = "android/widget/AbsSpinner"}
+jc_array_adapter := Jni_Class{name = "android/widget/ArrayAdapter"}
+jc_seek_bar := Jni_Class{name = "android/widget/SeekBar"}
+jc_progress_bar := Jni_Class{name = "android/widget/ProgressBar"}
+jc_nv_controls := Jni_Class{name = "nv/NvControls"}
+jc_nv_select_adapter := Jni_Class{name = "nv/NvSelectAdapter"}
+jc_nv_menu := Jni_Class{name = "nv/NvMenu"}
 
 // android.app.Activity.getWindow()
 jm_activity_get_window := Jni_Method{cls = &jc_activity, name = "getWindow", sig = "()Landroid/view/Window;"}
@@ -1390,5 +1401,177 @@ nv_tap_listener_new :: proc "contextless" (env: JNI_Env, handle: i64, kind: int)
 jm_nv_timer_start := Jni_Method{cls = &jc_nv_timer, name = "start", sig = "(JJ)V", static = true}
 nv_timer_start :: proc "contextless" (env: JNI_Env, timer: i64, ms: i64) {
 	jni_call_void(env, nil, &jm_nv_timer_start, jv_long(timer), jv_long(ms))
+}
+
+// android.widget.Switch.<init>(android.content.Context)
+jm_switch_new := Jni_Method{cls = &jc_switch, name = "<init>", sig = "(Landroid/content/Context;)V"}
+switch_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
+	return jni_new_object(env, &jm_switch_new, jv_obj(ctx))
+}
+
+// android.widget.CheckBox.<init>(android.content.Context)
+jm_check_box_new := Jni_Method{cls = &jc_check_box, name = "<init>", sig = "(Landroid/content/Context;)V"}
+check_box_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
+	return jni_new_object(env, &jm_check_box_new, jv_obj(ctx))
+}
+
+// android.widget.CompoundButton.setChecked(boolean)
+jm_compound_button_set_checked := Jni_Method{cls = &jc_compound_button, name = "setChecked", sig = "(Z)V"}
+compound_button_set_checked :: proc "contextless" (env: JNI_Env, self: jobject, checked: bool) {
+	jni_call_void(env, self, &jm_compound_button_set_checked, jv_bool(checked))
+}
+
+// android.widget.CompoundButton.setOnCheckedChangeListener(android.widget.CompoundButton$OnCheckedChangeListener)
+jm_compound_button_set_on_checked_change_listener := Jni_Method{cls = &jc_compound_button, name = "setOnCheckedChangeListener", sig = "(Landroid/widget/CompoundButton$OnCheckedChangeListener;)V"}
+compound_button_set_on_checked_change_listener :: proc "contextless" (env: JNI_Env, self: jobject, listener: jobject) {
+	jni_call_void(env, self, &jm_compound_button_set_on_checked_change_listener, jv_obj(listener))
+}
+
+// android.widget.Spinner.<init>(android.content.Context, int)
+jm_spinner_new := Jni_Method{cls = &jc_spinner, name = "<init>", sig = "(Landroid/content/Context;I)V"}
+spinner_new :: proc "contextless" (env: JNI_Env, ctx: jobject, mode: int) -> jobject {
+	return jni_new_object(env, &jm_spinner_new, jv_obj(ctx), jv_int(mode))
+}
+
+// android.widget.AbsSpinner.setAdapter(android.widget.SpinnerAdapter)
+jm_abs_spinner_set_adapter := Jni_Method{cls = &jc_abs_spinner, name = "setAdapter", sig = "(Landroid/widget/SpinnerAdapter;)V"}
+abs_spinner_set_adapter :: proc "contextless" (env: JNI_Env, self: jobject, adapter: jobject) {
+	jni_call_void(env, self, &jm_abs_spinner_set_adapter, jv_obj(adapter))
+}
+
+// android.widget.AbsSpinner.setSelection(int)
+jm_abs_spinner_set_selection := Jni_Method{cls = &jc_abs_spinner, name = "setSelection", sig = "(I)V"}
+abs_spinner_set_selection :: proc "contextless" (env: JNI_Env, self: jobject, position: int) {
+	jni_call_void(env, self, &jm_abs_spinner_set_selection, jv_int(position))
+}
+
+// android.widget.AdapterView.setOnItemSelectedListener(android.widget.AdapterView$OnItemSelectedListener)
+jm_adapter_view_set_on_item_selected_listener := Jni_Method{cls = &jc_adapter_view, name = "setOnItemSelectedListener", sig = "(Landroid/widget/AdapterView$OnItemSelectedListener;)V"}
+adapter_view_set_on_item_selected_listener :: proc "contextless" (env: JNI_Env, self: jobject, listener: jobject) {
+	jni_call_void(env, self, &jm_adapter_view_set_on_item_selected_listener, jv_obj(listener))
+}
+
+// android.widget.ArrayAdapter.clear()
+jm_array_adapter_clear := Jni_Method{cls = &jc_array_adapter, name = "clear", sig = "()V"}
+array_adapter_clear :: proc "contextless" (env: JNI_Env, self: jobject) {
+	jni_call_void(env, self, &jm_array_adapter_clear)
+}
+
+// android.widget.SeekBar.<init>(android.content.Context)
+jm_seek_bar_new := Jni_Method{cls = &jc_seek_bar, name = "<init>", sig = "(Landroid/content/Context;)V"}
+seek_bar_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
+	return jni_new_object(env, &jm_seek_bar_new, jv_obj(ctx))
+}
+
+// android.widget.SeekBar.setOnSeekBarChangeListener(android.widget.SeekBar$OnSeekBarChangeListener)
+jm_seek_bar_set_on_seek_bar_change_listener := Jni_Method{cls = &jc_seek_bar, name = "setOnSeekBarChangeListener", sig = "(Landroid/widget/SeekBar$OnSeekBarChangeListener;)V"}
+seek_bar_set_on_seek_bar_change_listener :: proc "contextless" (env: JNI_Env, self: jobject, listener: jobject) {
+	jni_call_void(env, self, &jm_seek_bar_set_on_seek_bar_change_listener, jv_obj(listener))
+}
+
+// android.widget.ProgressBar.setMax(int)
+jm_progress_bar_set_max := Jni_Method{cls = &jc_progress_bar, name = "setMax", sig = "(I)V"}
+progress_bar_set_max :: proc "contextless" (env: JNI_Env, self: jobject, max: int) {
+	jni_call_void(env, self, &jm_progress_bar_set_max, jv_int(max))
+}
+
+// android.widget.ProgressBar.setProgress(int)
+jm_progress_bar_set_progress := Jni_Method{cls = &jc_progress_bar, name = "setProgress", sig = "(I)V"}
+progress_bar_set_progress :: proc "contextless" (env: JNI_Env, self: jobject, progress: int) {
+	jni_call_void(env, self, &jm_progress_bar_set_progress, jv_int(progress))
+}
+
+// android.widget.ProgressBar.setMinWidth(int)
+jm_progress_bar_set_min_width := Jni_Method{cls = &jc_progress_bar, name = "setMinWidth", sig = "(I)V"}
+progress_bar_set_min_width :: proc "contextless" (env: JNI_Env, self: jobject, width: int) {
+	jni_call_void(env, self, &jm_progress_bar_set_min_width, jv_int(width))
+}
+
+// android.widget.LinearLayout.setMeasureWithLargestChildEnabled(boolean)
+jm_linear_layout_set_measure_with_largest_child_enabled := Jni_Method{cls = &jc_linear_layout, name = "setMeasureWithLargestChildEnabled", sig = "(Z)V"}
+linear_layout_set_measure_with_largest_child_enabled :: proc "contextless" (env: JNI_Env, self: jobject, enabled: bool) {
+	jni_call_void(env, self, &jm_linear_layout_set_measure_with_largest_child_enabled, jv_bool(enabled))
+}
+
+// android.widget.LinearLayout.setShowDividers(int)
+jm_linear_layout_set_show_dividers := Jni_Method{cls = &jc_linear_layout, name = "setShowDividers", sig = "(I)V"}
+linear_layout_set_show_dividers :: proc "contextless" (env: JNI_Env, self: jobject, mode: int) {
+	jni_call_void(env, self, &jm_linear_layout_set_show_dividers, jv_int(mode))
+}
+
+// android.widget.LinearLayout.setDividerDrawable(android.graphics.drawable.Drawable)
+jm_linear_layout_set_divider_drawable := Jni_Method{cls = &jc_linear_layout, name = "setDividerDrawable", sig = "(Landroid/graphics/drawable/Drawable;)V"}
+linear_layout_set_divider_drawable :: proc "contextless" (env: JNI_Env, self: jobject, divider: jobject) {
+	jni_call_void(env, self, &jm_linear_layout_set_divider_drawable, jv_obj(divider))
+}
+
+// android.graphics.drawable.GradientDrawable.setSize(int, int)
+jm_gradient_drawable_set_size := Jni_Method{cls = &jc_gradient_drawable, name = "setSize", sig = "(II)V"}
+gradient_drawable_set_size :: proc "contextless" (env: JNI_Env, self: jobject, width: int, height: int) {
+	jni_call_void(env, self, &jm_gradient_drawable_set_size, jv_int(width), jv_int(height))
+}
+
+// android.widget.TextView.setLines(int)
+jm_text_view_set_lines := Jni_Method{cls = &jc_text_view, name = "setLines", sig = "(I)V"}
+text_view_set_lines :: proc "contextless" (env: JNI_Env, self: jobject, lines: int) {
+	jni_call_void(env, self, &jm_text_view_set_lines, jv_int(lines))
+}
+
+// nv.NvControls.<init>(long, int)
+jm_nv_controls_new := Jni_Method{cls = &jc_nv_controls, name = "<init>", sig = "(JI)V"}
+nv_controls_new :: proc "contextless" (env: JNI_Env, handle: i64, index: int) -> jobject {
+	return jni_new_object(env, &jm_nv_controls_new, jv_long(handle), jv_int(index))
+}
+
+// static nv.NvControls.tint(android.view.View, int)
+jm_nv_controls_tint := Jni_Method{cls = &jc_nv_controls, name = "tint", sig = "(Landroid/view/View;I)V", static = true}
+nv_controls_tint :: proc "contextless" (env: JNI_Env, v: jobject, accent: int) {
+	jni_call_void(env, nil, &jm_nv_controls_tint, jv_obj(v), jv_int(accent))
+}
+
+// nv.NvSelectAdapter.<init>(android.content.Context)
+jm_nv_select_adapter_new := Jni_Method{cls = &jc_nv_select_adapter, name = "<init>", sig = "(Landroid/content/Context;)V"}
+nv_select_adapter_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
+	return jni_new_object(env, &jm_nv_select_adapter_new, jv_obj(ctx))
+}
+
+// nv.NvSelectAdapter.style(float, int, android.graphics.Typeface)
+jm_nv_select_adapter_style := Jni_Method{cls = &jc_nv_select_adapter, name = "style", sig = "(FILandroid/graphics/Typeface;)V"}
+nv_select_adapter_style :: proc "contextless" (env: JNI_Env, self: jobject, size: f32, color: int, typeface: jobject) {
+	jni_call_void(env, self, &jm_nv_select_adapter_style, jv_float(size), jv_int(color), jv_obj(typeface))
+}
+
+// nv.NvSelectAdapter.option(java.lang.String)
+jm_nv_select_adapter_option := Jni_Method{cls = &jc_nv_select_adapter, name = "option", sig = "(Ljava/lang/String;)V"}
+nv_select_adapter_option :: proc (env: JNI_Env, self: jobject, title: string) {
+	title_ := jni_string(env, strings.clone_to_cstring(title, context.temp_allocator))
+	defer jni_delete_local_ref(env, title_)
+	jni_call_void(env, self, &jm_nv_select_adapter_option, jv_obj(title_))
+}
+
+// nv.NvMenu.<init>(android.app.Activity, long)
+jm_nv_menu_new := Jni_Method{cls = &jc_nv_menu, name = "<init>", sig = "(Landroid/app/Activity;J)V"}
+nv_menu_new :: proc "contextless" (env: JNI_Env, a: jobject, handle: i64) -> jobject {
+	return jni_new_object(env, &jm_nv_menu_new, jv_obj(a), jv_long(handle))
+}
+
+// nv.NvMenu.add(java.lang.String, boolean, boolean)
+jm_nv_menu_add := Jni_Method{cls = &jc_nv_menu, name = "add", sig = "(Ljava/lang/String;ZZ)V"}
+nv_menu_add :: proc (env: JNI_Env, self: jobject, title: string, destructive: bool, disabled: bool) {
+	title_ := jni_string(env, strings.clone_to_cstring(title, context.temp_allocator))
+	defer jni_delete_local_ref(env, title_)
+	jni_call_void(env, self, &jm_nv_menu_add, jv_obj(title_), jv_bool(destructive), jv_bool(disabled))
+}
+
+// nv.NvMenu.show(android.view.View, int, int, int, int)
+jm_nv_menu_show := Jni_Method{cls = &jc_nv_menu, name = "show", sig = "(Landroid/view/View;IIII)V"}
+nv_menu_show :: proc "contextless" (env: JNI_Env, self: jobject, target: jobject, x: int, y: int, width: int, height: int) {
+	jni_call_void(env, self, &jm_nv_menu_show, jv_obj(target), jv_int(x), jv_int(y), jv_int(width), jv_int(height))
+}
+
+// nv.NvMenu.close()
+jm_nv_menu_close := Jni_Method{cls = &jc_nv_menu, name = "close", sig = "()V"}
+nv_menu_close :: proc "contextless" (env: JNI_Env, self: jobject) {
+	jni_call_void(env, self, &jm_nv_menu_close)
 }
 

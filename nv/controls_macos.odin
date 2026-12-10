@@ -270,6 +270,10 @@ menu_pop_up :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
 		h := m.h
 		anchor := (^NS.Object)(h.anchor)
 		r := h.rect
+		if r.w <= 0 && r.h <= 0 { // shown before the first layout: the whole anchor
+			b := send(NS.Rect, anchor, "bounds")
+			r = {0, 0, f64(b.size.width), f64(b.size.height)}
+		}
 		y := r.y + r.h
 		if !send(bool, anchor, "isFlipped") do y = f64(send(NS.Rect, anchor, "bounds").size.height) - y
 		send(NS.BOOL, m.menu, "popUpMenuPositioningItem:atLocation:inView:", NS.id(nil), NS.Point{NS.Float(r.x), NS.Float(y)}, anchor)

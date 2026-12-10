@@ -114,7 +114,31 @@ foreign gtk4 {
 	gtk_widget_set_focusable             :: proc(widget: ^GtkWidget, focusable: gboolean) ---
 	gtk_widget_set_cursor_from_name      :: proc(widget: ^GtkWidget, name: cstring) --- // nil: the parent's
 	gtk_event_controller_get_current_event_state :: proc(controller: ^GtkEventController) -> u32 --- // GdkModifierType
+
+	gtk_check_button_get_active    :: proc(button: ^GtkWidget) -> gboolean ---
+	gtk_check_button_set_active    :: proc(button: ^GtkWidget, setting: gboolean) ---
+	gtk_drop_down_new_from_strings :: proc(strings: [^]cstring) -> ^GtkWidget ---
+	gtk_drop_down_set_model        :: proc(dropdown: ^GtkWidget, model: rawptr) --- // not taken
+	gtk_drop_down_get_selected     :: proc(dropdown: ^GtkWidget) -> guint ---
+	gtk_drop_down_set_selected     :: proc(dropdown: ^GtkWidget, position: guint) ---
+	gtk_string_list_new            :: proc(strings: [^]cstring) -> rawptr ---
+	gtk_popover_new                :: proc() -> ^GtkWidget ---
+	gtk_popover_set_child          :: proc(popover: ^GtkWidget, child: ^GtkWidget) ---
+	gtk_popover_present            :: proc(popover: ^GtkWidget) ---
+	gtk_widget_set_parent          :: proc(widget: ^GtkWidget, parent: ^GtkWidget) ---
+	gtk_widget_unparent            :: proc(widget: ^GtkWidget) ---
+	gtk_scrolled_window_set_policy    :: proc(scrolled_window: ^GtkWidget, hscrollbar_policy, vscrollbar_policy: i32) ---
+	gtk_scrolled_window_set_has_frame :: proc(scrolled_window: ^GtkWidget, has_frame: gboolean) ---
+	gtk_text_view_add_overlay         :: proc(text_view: ^GtkWidget, child: ^GtkWidget, xpos, ypos: i32) ---
+	gtk_event_controller_legacy_new   :: proc() -> ^GtkEventController ---
+	gdk_event_get_event_type          :: proc(event: rawptr) -> i32 --- // GdkEventType
 }
+
+GDK_BUTTON_PRESS   :: i32(2)
+GDK_BUTTON_RELEASE :: i32(3)
+GDK_TOUCH_BEGIN    :: i32(17)
+GDK_TOUCH_END      :: i32(19)
+GDK_TOUCH_CANCEL   :: i32(20)
 
 // ---- constructors (GTK 3 shows what it makes; GTK 4 widgets are visible from the start) ----
 
@@ -341,5 +365,29 @@ gx_clipboard_set_text :: proc "contextless" (text: cstring) -> bool {
 	gdk_clipboard_set_text(gdk_display_get_clipboard(display), text)
 	return true
 }
+
+// ---- stock controls and the multi-line input ----
+
+gx_check_button_new :: proc "contextless" (label: cstring) -> ^GtkWidget { return gtk_check_button_new_with_label(label) }
+gx_check_button_get_active :: proc "contextless" (b: ^GtkWidget) -> bool { return bool(gtk_check_button_get_active(b)) }
+gx_check_button_set_active :: proc "contextless" (b: ^GtkWidget, on: bool) { gtk_check_button_set_active(b, gboolean(on)) }
+
+// A popover pointing into `anchor`, its child; we hold a reference until gx_popover_detach and an unref.
+gx_popover_new :: proc "contextless" (anchor: ^GtkWidget) -> ^GtkWidget {
+	p := gtk_popover_new()
+	g_object_ref_sink(p)
+	gtk_widget_set_parent(p, anchor)
+	return p
+}
+gx_popover_set_child :: proc "contextless" (p, child: ^GtkWidget) { gtk_popover_set_child(p, child) }
+// Before the anchor goes: a finalized widget must have no children left.
+gx_popover_detach :: proc "contextless" (p: ^GtkWidget) { gtk_widget_unparent(p) }
+
+gx_scrolled_window_new :: proc "contextless" () -> ^GtkWidget { return gtk_scrolled_window_new() }
+gx_scrolled_window_set_child :: proc "contextless" (sw, child: ^GtkWidget) { gtk_scrolled_window_set_child(sw, child) }
+gx_scrolled_window_set_frame :: proc "contextless" (sw: ^GtkWidget) { gtk_scrolled_window_set_has_frame(sw, true) }
+
+// A child over the text at (x, y) of the buffer (the placeholder).
+gx_text_view_add_child :: proc "contextless" (tv, child: ^GtkWidget, x, y: i32) { gtk_text_view_add_overlay(tv, child, x, y) }
 
 } // when NV_GTK == 4

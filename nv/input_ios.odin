@@ -5,12 +5,17 @@ package nv
 // iOS input backend: a rounded UITextField. UIControl target-action delivers the edits
 // (EditingChanged) and Return (EditingDidEndOnExit, which also dismisses the keyboard) to an
 // NVInputTarget object. setText: sends no events. The number pads have no Return key.
+// `lines` > 1: an NVTextView (UITextView, `lines` high, wrapping, Return a newline) whose delegate
+// gets textViewDidChange:, with a UILabel over it as the placeholder.
 
 import "base:intrinsics"
 import "core:strings"
 import NS "core:sys/darwin/Foundation"
+import OBJC "core:sys/darwin/ObjectiveC"
 
 @(private) input_class: NS.Class
+@(private = "file") text_view_class, text_view_delegate_class: NS.Class
+@(private = "file") PLACEHOLDER_TAG :: NS.Integer(0x6e76)
 
 // UIKeyboardType by Keyboard; Text and Sentences keep the default keyboard.
 @(private) input_keyboard_types := [Keyboard]NS.Integer{
@@ -23,6 +28,10 @@ import NS "core:sys/darwin/Foundation"
 
 @(private)
 _input_init :: proc(h: ^Input_State) {
+	if h.input.lines > 1 && !h.input.secure {
+		text_view_init(h)
+		return
+	}
 	field := objc_own(ui_text_field_new())
 	ui_text_field_set_border_style(field, h.input.plain ? UI_TEXT_BORDER_STYLE_NONE : UI_TEXT_BORDER_STYLE_ROUNDED_RECT)
 	ui_text_field_set_return_key_type(field, UI_RETURN_KEY_DONE)
@@ -47,13 +56,14 @@ _input_init :: proc(h: ^Input_State) {
 
 @(private)
 _input_text :: proc(h: ^Input_State, allocator := context.allocator) -> string {
-	s := ui_text_field_text((^UI_Text_Field)(h.field))
+	s := send(^NS.String, (^NS.Object)(h.field), "text") // a UITextField or a UITextView
 	return s == nil ? "" : strings.clone(s->odinString(), allocator)
 }
 
 @(private)
 _input_set_text :: proc(h: ^Input_State, text: string) {
-	ui_text_field_set_text((^UI_Text_Field)(h.field), ns_string(text))
+	send(nil, (^NS.Object)(h.field), "setText:", ns_string(text))
+	if h.input.lines > 1 && !h.input.secure do text_view_placeholder_sync((^NS.Object)(h.field))
 }
 
 @(private)
@@ -94,4 +104,94 @@ input_select_all :: proc "c" (data: rawptr) {
 	field := (^NS.Object)(data)
 	if send(NS.BOOL, field, "isFirstResponder") do send(nil, field, "selectAll:", NS.id(nil))
 	send(nil, field, "release")
+}
+
+// ---- Multi-line ----
+
+@(private = "file")
+text_view_init :: proc(h: ^Input_State) {
+	cls := objc_class(&text_view_class, "NVTextView", "UITextView", {
+		{"intrinsicContentSize", auto_cast text_view_size, "{CGSize=dd}@:"},
+		{"traitCollectionDidChange:", auto_cast text_view_traits, "v@:@"},
+	})
+	tv := objc_own(send(^UI_View, send(^NS.Object, (^NS.Object)(rawptr(cls)), "alloc"), "initWithFrame:", NS.Rect{}))
+	s := h.input.style
+	font := apple_font(s, 17, false)
+	send(nil, tv, "setFont:", font)
+	send(nil, tv, "setTextColor:", s.color.a > 0 ? canvas_color(s.color) : send(^NS.Object, UI_Color, "labelColor"))
+	send(nil, tv, "setText:", ns_string(h.input.text))
+	if h.input.keyboard != .Text do send(nil, tv, "setKeyboardType:", input_keyboard_types[h.input.keyboard])
+	if h.input.keyboard == .Sentences do send(nil, tv, "setAutocapitalizationType:", UI_TEXT_AUTOCAPITALIZATION_SENTENCES)
+	if h.input.plain {
+		send(nil, tv, "setBackgroundColor:", NS.id(nil))
+	} else { // a rounded field's frame
+		ui_view_set_corner_radius(tv, 6)
+		text_view_border(tv)
+	}
+	if h.input.placeholder != "" {
+		ph := objc_own(ui_label_new())
+		ui_label_set_text(ph, ns_string(h.input.placeholder))
+		ui_label_set_font(ph, (^UI_Font)(font))
+		send(nil, ph, "setTextColor:", send(^NS.Object, UI_Color, "placeholderTextColor"))
+		send(nil, ph, "setTag:", PLACEHOLDER_TAG)
+		send(nil, ph, "setUserInteractionEnabled:", NS.BOOL(false))
+		inset := send(UI_Edge_Insets, tv, "textContainerInset")
+		pad := send(NS.Float, send(^NS.Object, tv, "textContainer"), "lineFragmentPadding")
+		size := send(NS.Size, ph, "intrinsicContentSize")
+		send(nil, ph, "setFrame:", NS.Rect{{inset.left + pad, inset.top}, size})
+		ui_view_add_subview(tv, ph)
+		text_view_placeholder_sync(tv)
+	}
+
+	dcls := objc_class(&text_view_delegate_class, "NVTextViewDelegate", "NSObject", {
+		{"textViewDidChange:", auto_cast text_view_changed, "v@:@"},
+	}, {"UITextViewDelegate"})
+	d := objc_own(objc_alloc_with_handle(dcls, h))
+	send(nil, tv, "setDelegate:", d) // weak; the delegate lives as long as the handle's scope
+	objc_clear_delegate_on_dispose(tv)
+
+	h.root = View(tv)
+	h.field = tv
+	h.delegate = d
+}
+
+// `lines` lines of the font plus the insets; no width of its own (160, a Column stretches it).
+@(private = "file")
+text_view_size :: proc "c" (self: NS.id, _: NS.SEL) -> NS.Size {
+	tv := (^NS.Object)(self)
+	d := send(NS.id, tv, "delegate")
+	lines := d != nil ? objc_handle(d, Input_State).input.lines : 1
+	inset := send(UI_Edge_Insets, tv, "textContainerInset")
+	line := send(NS.Float, send(^NS.Object, tv, "font"), "lineHeight")
+	return {160, NS.Float(lines) * line + inset.top + inset.bottom}
+}
+
+// A CGColor doesn't follow the appearance: set again on a trait change.
+@(private = "file")
+text_view_traits :: proc "c" (self: NS.id, cmd: NS.SEL, previous: NS.id) {
+	sup := OBJC.objc_super{receiver = self, super_class = OBJC.class_getSuperclass(text_view_class)}
+	(proc "c" (^OBJC.objc_super, NS.SEL, NS.id))(rawptr(OBJC.objc_msgSendSuper))(&sup, cmd, previous)
+	if send(NS.Float, send(^NS.Object, (^NS.Object)(self), "layer"), "borderWidth") > 0 do text_view_border((^UI_View)(self)) // not a plain one
+}
+
+@(private = "file")
+text_view_border :: proc "c" (tv: ^UI_View) {
+	c := send(^UI_Color, UI_Color, "systemGray4Color")
+	ui_view_set_layer_border(tv, send(^UI_Color, c, "resolvedColorWithTraitCollection:", send(^NS.Object, tv, "traitCollection")), 1)
+}
+
+@(private = "file")
+text_view_placeholder_sync :: proc "c" (tv: ^NS.Object) {
+	ph := send(^NS.Object, tv, "viewWithTag:", PLACEHOLDER_TAG)
+	if ph == nil do return
+	n := send(NS.UInteger, send(^NS.String, tv, "text"), "length")
+	send(nil, ph, "setHidden:", NS.BOOL(n > 0))
+}
+
+@(private = "file")
+text_view_changed :: proc "c" (self: NS.id, _: NS.SEL, tv: NS.id) {
+	h := objc_handle(self, Input_State)
+	context = h.ctx
+	text_view_placeholder_sync((^NS.Object)(tv))
+	input_notify(h, h.input.on_change)
 }

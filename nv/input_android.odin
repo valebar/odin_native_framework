@@ -4,7 +4,8 @@ package nv
 
 // Android input backend: a single-line EditText with a Done action key. nv.NvInputListener
 // (Java shim) forwards its TextWatcher and OnEditorActionListener callbacks. setText also fires
-// the TextWatcher, which h.silent mutes.
+// the TextWatcher, which h.silent mutes. `lines` > 1: a multi-line EditText `lines` high, text
+// at the top, without the action listener, so Enter (soft or hardware) inserts a newline.
 
 @(private) ANDROID_IME_ACTION_DONE :: 6 // EditorInfo.IME_ACTION_DONE
 
@@ -12,6 +13,7 @@ package nv
 @(private) ANDROID_TYPE_CLASS_TEXT               :: 0x1
 @(private) ANDROID_TYPE_CLASS_NUMBER             :: 0x2
 @(private) ANDROID_TYPE_TEXT_FLAG_CAP_SENTENCES  :: 0x4000
+@(private) ANDROID_TYPE_TEXT_FLAG_MULTI_LINE     :: 0x20000
 @(private) ANDROID_TYPE_TEXT_VARIATION_PASSWORD  :: 0x80
 @(private) ANDROID_TYPE_NUMBER_FLAG_SIGNED       :: 0x1000
 @(private) ANDROID_TYPE_NUMBER_FLAG_DECIMAL      :: 0x2000
@@ -38,11 +40,19 @@ _input_init :: proc(h: ^Input_State) {
 	env := g_android.env
 
 	et := edit_text_new(env, g_android.activity)
-	text_view_set_single_line(env, et)
-	// After setSingleLine, whose transformation would undo the password's; before the style, since
-	// a password type sets a monospace typeface.
-	if t := android_input_type(h.input); t != 0 do text_view_set_input_type(env, et, t)
-	text_view_set_ime_options(env, et, ANDROID_IME_ACTION_DONE)
+	t := android_input_type(h.input)
+	multi := h.input.lines > 1 && !h.input.secure && t & ANDROID_TYPE_CLASS_NUMBER == 0
+	if multi {
+		text_view_set_input_type(env, et, t | ANDROID_TYPE_CLASS_TEXT | ANDROID_TYPE_TEXT_FLAG_MULTI_LINE)
+		text_view_set_lines(env, et, h.input.lines)
+		text_view_set_gravity(env, et, 0x30 | 0x00800003) // top, start
+	} else {
+		text_view_set_single_line(env, et)
+		// After setSingleLine, whose transformation would undo the password's; before the style,
+		// since a password type sets a monospace typeface.
+		if t != 0 do text_view_set_input_type(env, et, t)
+		text_view_set_ime_options(env, et, ANDROID_IME_ACTION_DONE)
+	}
 	text_view_set_text(env, et, h.input.text)
 	if h.input.placeholder != "" do text_view_set_hint(env, et, h.input.placeholder)
 	android_style_text(env, et, h.input.style)
@@ -51,7 +61,7 @@ _input_init :: proc(h: ^Input_State) {
 
 	listener := nv_input_listener_new(env, i64(uintptr(h)))
 	text_view_add_text_changed_listener(env, et, listener)
-	text_view_set_on_editor_action_listener(env, et, listener)
+	if !multi do text_view_set_on_editor_action_listener(env, et, listener) // a hardware Enter would submit
 
 	h.root = View(android_own_ref(env, et))
 	h.field = rawptr(h.root)

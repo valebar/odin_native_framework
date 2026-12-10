@@ -4,6 +4,7 @@ package nv
 
 // Minimal hand-written UIKit bindings (iOS only).
 
+import "base:intrinsics"
 import NS "core:sys/darwin/Foundation"
 
 // The shared Apple code (cg.odin) uses UIFont / UIColor under these names, AppKit's on macOS (appkit_macos.odin).
@@ -102,6 +103,23 @@ UI_VIEW_AUTORESIZING_FLEXIBLE_SIZE      :: NS.UInteger(2 | 16) // FlexibleWidth 
 UI_CONTROL_EVENT_TOUCH_UP_INSIDE        :: NS.UInteger(1 << 6)
 UI_CONTROL_EVENT_EDITING_CHANGED        :: NS.UInteger(1 << 17)
 UI_CONTROL_EVENT_EDITING_DID_END_ON_EXIT :: NS.UInteger(1 << 19) // Return; also dismisses the keyboard
+UI_CONTROL_EVENT_TOUCH_UP_OUTSIDE       :: NS.UInteger(1 << 7)
+UI_CONTROL_EVENT_TOUCH_CANCEL           :: NS.UInteger(1 << 8)
+UI_CONTROL_EVENT_VALUE_CHANGED          :: NS.UInteger(1 << 12)
+UI_CONTROL_CONTENT_HORIZONTAL_ALIGNMENT_LEADING :: NS.Integer(4)
+UI_BUTTON_CONFIGURATION_INDICATOR_POPUP :: NS.Integer(2)
+UI_MENU_ELEMENT_STATE_ON                :: NS.Integer(1)
+UI_SEGMENTED_CONTROL_NO_SEGMENT         :: NS.Integer(-1)
+UI_ALERT_CONTROLLER_STYLE_ACTION_SHEET  :: NS.Integer(0)
+UI_ALERT_ACTION_STYLE_DEFAULT           :: NS.Integer(0)
+UI_ALERT_ACTION_STYLE_CANCEL            :: NS.Integer(1)
+UI_ALERT_ACTION_STYLE_DESTRUCTIVE       :: NS.Integer(2)
+
+// The block runtime's stack block class: a block literal with captures starts as one, `copy` moves it to the heap.
+foreign import libsystem "system:System"
+foreign libsystem {
+	_NSConcreteStackBlock: intrinsics.objc_class
+}
 
 // Returns an owned (+1) window.
 ui_window_new :: proc "c" (scene: NS.id) -> ^UI_Window {

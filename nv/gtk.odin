@@ -149,7 +149,10 @@ foreign gobj {
 	g_object_set                 :: proc(object: gpointer, first_property_name: cstring, #c_vararg args: ..any) ---
 	g_object_set_data            :: proc(object: gpointer, key: cstring, data: gpointer) ---
 	g_object_get_data            :: proc(object: gpointer, key: cstring) -> gpointer ---
+	g_signal_handlers_disconnect_matched :: proc(instance: gpointer, mask: i32, signal_id: guint, detail: u32, closure, func, data: gpointer) -> guint ---
 }
+
+G_SIGNAL_MATCH_DATA :: i32(1 << 4)
 
 @(default_calling_convention="c")
 foreign glib {
@@ -277,10 +280,53 @@ foreign gtk {
 	gtk_gesture_group                   :: proc(group_gesture, gesture: ^GtkEventController) ---
 
 	gtk_toggle_button_new        :: proc() -> ^GtkWidget ---
+	gtk_toggle_button_new_with_label :: proc(label: cstring) -> ^GtkWidget ---
 	gtk_toggle_button_set_active :: proc(button: ^GtkWidget, is_active: gboolean) ---
 	gtk_toggle_button_get_active :: proc(button: ^GtkWidget) -> gboolean ---
 	gtk_image_set_pixel_size     :: proc(image: ^GtkWidget, pixel_size: i32) ---
+
+	// Stock controls (controls_linux.odin)
+	gtk_switch_new                   :: proc() -> ^GtkWidget ---
+	gtk_switch_get_active            :: proc(sw: ^GtkWidget) -> gboolean ---
+	gtk_switch_set_active            :: proc(sw: ^GtkWidget, is_active: gboolean) ---
+	gtk_check_button_new_with_label  :: proc(label: cstring) -> ^GtkWidget ---
+	gtk_scale_new_with_range         :: proc(orientation: GtkOrientation, min, max, step: f64) -> ^GtkWidget ---
+	gtk_scale_set_draw_value         :: proc(scale: ^GtkWidget, draw_value: gboolean) ---
+	gtk_scale_set_digits             :: proc(scale: ^GtkWidget, digits: i32) ---
+	gtk_range_set_value              :: proc(range: ^GtkWidget, value: f64) ---
+	gtk_range_get_value              :: proc(range: ^GtkWidget) -> f64 ---
+	gtk_range_set_increments         :: proc(range: ^GtkWidget, step, page: f64) ---
+	gtk_range_set_round_digits       :: proc(range: ^GtkWidget, round_digits: i32) ---
+	gtk_popover_set_pointing_to      :: proc(popover: ^GtkWidget, rect: ^GdkRectangle) ---
+	gtk_popover_set_position         :: proc(popover: ^GtkWidget, position: i32) ---
+	gtk_popover_popup                :: proc(popover: ^GtkWidget) --- // 3.22
+	gtk_popover_popdown              :: proc(popover: ^GtkWidget) --- // 3.22
+	gtk_widget_create_pango_layout   :: proc(widget: ^GtkWidget, text: cstring) -> rawptr --- // PangoLayout*, owned
+
+	// Multi-line input (input_linux.odin)
+	gtk_text_view_new                :: proc() -> ^GtkWidget ---
+	gtk_text_view_get_buffer         :: proc(text_view: ^GtkWidget) -> rawptr --- // GtkTextBuffer*, the view's
+	gtk_text_view_set_wrap_mode      :: proc(text_view: ^GtkWidget, wrap_mode: i32) ---
+	gtk_text_view_set_accepts_tab    :: proc(text_view: ^GtkWidget, accepts_tab: gboolean) ---
+	gtk_text_view_set_left_margin    :: proc(text_view: ^GtkWidget, margin: i32) ---
+	gtk_text_view_set_right_margin   :: proc(text_view: ^GtkWidget, margin: i32) ---
+	gtk_text_view_set_top_margin     :: proc(text_view: ^GtkWidget, margin: i32) --- // 3.18
+	gtk_text_view_set_bottom_margin  :: proc(text_view: ^GtkWidget, margin: i32) --- // 3.18
+	gtk_text_view_set_input_hints    :: proc(text_view: ^GtkWidget, hints: u32) ---
+	gtk_text_buffer_set_text         :: proc(buffer: rawptr, text: cstring, len: i32) ---
+	gtk_text_buffer_get_bounds       :: proc(buffer: rawptr, start, end: ^GtkTextIter) ---
+	gtk_text_buffer_get_text         :: proc(buffer: rawptr, start, end: ^GtkTextIter, include_hidden_chars: gboolean) -> cstring --- // g_free it
+	gtk_text_buffer_get_char_count   :: proc(buffer: rawptr) -> i32 ---
+	gtk_text_buffer_select_range     :: proc(buffer: rawptr, ins, bound: ^GtkTextIter) ---
+	gtk_text_buffer_place_cursor     :: proc(buffer: rawptr, where_: ^GtkTextIter) ---
+	gtk_scrolled_window_set_min_content_height :: proc(scrolled_window: ^GtkWidget, height: i32) ---
 }
+
+// GtkTextIter: an opaque struct on the stack (gtktextiter.h: 14 fields, 80 bytes on 64-bit).
+GtkTextIter :: struct #align(8) { _: [80]u8 }
+
+GTK_WRAP_WORD_CHAR   :: i32(3)
+GTK_POS_BOTTOM       :: i32(3)
 
 @(default_calling_convention="c")
 foreign gdk {
@@ -340,6 +386,7 @@ foreign pango {
 	pango_attr_size_new_absolute :: proc(size: i32) -> ^PangoAttribute --- // device units × PANGO_SCALE
 	pango_attr_weight_new        :: proc(weight: i32) -> ^PangoAttribute ---
 	pango_attr_style_new         :: proc(style: i32) -> ^PangoAttribute ---
+	pango_layout_get_pixel_size  :: proc(layout: rawptr, width, height: ^i32) ---
 }
 
 @(default_calling_convention="c")

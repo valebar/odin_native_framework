@@ -7,9 +7,14 @@ package nv
 // parent that Row / Column never re-parents. Enter produces no notification in a single-line
 // Edit, so the control is subclassed to catch it (and to swallow the beep). `secure` is
 // ES_PASSWORD (comctl32 v6 masks with a bullet), Keyboard.Number ES_NUMBER (digits only); the other
-// keyboards have no desktop meaning.
+// keyboards have no desktop meaning. `lines` > 1: a multi-line Edit that wraps, `lines` lines
+// high, where Return inserts a newline (its text has "\r\n", the app's "\n") and Tab still moves
+// the focus; it has no cue banner, so the subclass draws the placeholder.
 
+import "core:strings"
 import win "core:sys/windows"
+
+@(private = "file") DT_HINT_LINES :: win.DrawTextFormat(u32(win.DrawTextFormat.DT_WORDBREAK) | u32(win.DrawTextFormat.DT_NOPREFIX))
 
 @(private)
 _input_init :: proc(h: ^Input_State) {
@@ -17,13 +22,14 @@ _input_init :: proc(h: ^Input_State) {
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 
 	style := win.WS_CHILD | win.WS_VISIBLE | win.WS_TABSTOP | win.ES_AUTOHSCROLL
+	if input_multi(h) do style = win.WS_CHILD | win.WS_VISIBLE | win.WS_TABSTOP | win.WS_VSCROLL | win.ES_MULTILINE | win.ES_AUTOVSCROLL | win.ES_WANTRETURN
 	if h.input.secure do style |= win.ES_PASSWORD
 	if h.input.keyboard == .Number do style |= win.ES_NUMBER
-	edit := win.CreateWindowExW(h.input.plain ? 0 : win.WS_EX_CLIENTEDGE, wstr("Edit"), wstr(h.input.text), style,
+	edit := win.CreateWindowExW(h.input.plain ? 0 : win.WS_EX_CLIENTEDGE, wstr("Edit"), wstr(input_crlf(h, h.input.text)), style,
 		0, 0, 0, 0, container, nil, g_windows.hinstance, nil)
 	win.SendMessageW(edit, win.WM_SETFONT, win.WPARAM(uintptr(style_font(h.input.style, g_windows.font))), 0)
 	theme_control(edit)
-	if h.input.placeholder != "" && !h.input.plain do win.Edit_SetCueBannerText(edit, wstr(h.input.placeholder)) // a plain one draws its own (edit_subclass_proc)
+	if h.input.placeholder != "" && !input_hint_drawn(h) do win.Edit_SetCueBannerText(edit, wstr(h.input.placeholder)) // a plain one draws its own (edit_subclass_proc)
 	win.SetWindowSubclass(edit, edit_subclass_proc, 0, win.DWORD_PTR(uintptr(h)))
 
 	h.root = View(container)
@@ -35,21 +41,50 @@ _input_text :: proc(h: ^Input_State, allocator := context.allocator) -> string {
 	edit := win.HWND(h.field)
 	buf := make([]u16, win.GetWindowTextLengthW(edit) + 1, context.temp_allocator)
 	n := win.GetWindowTextW(edit, raw_data(buf), i32(len(buf)))
-	text, _ := win.utf16_to_utf8(buf[:n], allocator)
+	if !input_multi(h) {
+		text, _ := win.utf16_to_utf8(buf[:n], allocator)
+		return text
+	}
+	crlf, _ := win.utf16_to_utf8(buf[:n], context.temp_allocator)
+	text, replaced := strings.replace_all(crlf, "\r\n", "\n", allocator)
+	if !replaced do text = strings.clone(crlf, allocator)
 	return text
 }
 
 @(private)
+input_multi :: proc "contextless" (h: ^Input_State) -> bool {
+	return h.input.lines > 1 && !h.input.secure
+}
+
+// Whether the subclass draws the placeholder: a plain field (the cue banner's grey is lost on a
+// dark one) and a multi-line one (no cue banner).
+@(private)
+input_hint_drawn :: proc "contextless" (h: ^Input_State) -> bool {
+	return h.input.plain || input_multi(h)
+}
+
+// A multi-line Edit's line breaks are "\r\n".
+@(private)
+input_crlf :: proc(h: ^Input_State, text: string) -> string {
+	if !input_multi(h) || !strings.contains(text, "\n") do return text
+	lf, _ := strings.replace_all(text, "\r\n", "\n", context.temp_allocator)
+	crlf, _ := strings.replace_all(lf, "\n", "\r\n", context.temp_allocator)
+	return crlf
+}
+
+@(private)
 _input_set_text :: proc(h: ^Input_State, text: string) {
-	win.SetWindowTextW(win.HWND(h.field), wstr(text)) // sends EN_CHANGE, muted by h.silent
+	win.SetWindowTextW(win.HWND(h.field), wstr(input_crlf(h, text))) // sends EN_CHANGE, muted by h.silent
 }
 
 // Natural size in px: one line of its font plus the client edge and a little padding, the height
-// of a dialog edit box. The width is just a sensible default for a flex-0 input.
+// of a dialog edit box (`lines` lines for a multi-line one). The width is just a sensible default
+// for a flex-0 input.
 @(private)
 input_measure :: proc "contextless" (container: win.HWND) -> [2]i32 {
 	h := (^Input_State)(uintptr(win.GetWindowLongPtrW(container, win.GWLP_USERDATA)))
-	return {px(200), font_height(control_font(win.HWND(h.field))) + px(7)}
+	lines := input_multi(h) ? i32(h.input.lines) : 1
+	return {px(200), lines * font_height(control_font(win.HWND(h.field))) + px(7)}
 }
 
 @(private)
@@ -66,7 +101,7 @@ input_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, 
 	case win.WM_SIZE:
 		rc: win.RECT
 		win.GetClientRect(hwnd, &rc)
-		if h.input.plain {
+		if h.input.plain && !input_multi(h) {
 			// One line, centred: an edit draws its text at the top.
 			eh := min(font_height(control_font(win.HWND(h.field))) + px(4), rc.bottom)
 			win.MoveWindow(win.HWND(h.field), 0, (rc.bottom - eh) / 2, rc.right, eh, true)
@@ -102,7 +137,7 @@ input_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, 
 		return win.LRESULT(uintptr(light ? g_theme_windows.light : g_theme_windows.surface))
 	case win.WM_COMMAND:
 		if win.HWND(uintptr(lparam)) == win.HWND(h.field) && win.HIWORD(u32(wparam)) == win.EN_CHANGE {
-			if h.input.plain && h.input.placeholder != "" do win.InvalidateRect(win.HWND(h.field), nil, true) // the hint comes or goes
+			if input_hint_drawn(h) && h.input.placeholder != "" do win.InvalidateRect(win.HWND(h.field), nil, true) // the hint comes or goes
 			input_notify(h, h.input.on_change)
 			return 0
 		}
@@ -113,20 +148,23 @@ input_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, 
 @(private)
 edit_subclass_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM, id: win.UINT_PTR, ref: win.DWORD_PTR) -> win.LRESULT {
 	switch msg {
-	case win.WM_GETDLGCODE: // Return is on_submit's, not the dialog manager's
+	case win.WM_GETDLGCODE: // Return is on_submit's (a multi-line field's newline), not the dialog manager's
 		if m := (^win.MSG)(uintptr(lparam)); m != nil && m.wParam == win.VK_RETURN {
 			return win.DefSubclassProc(hwnd, msg, wparam, lparam) | DLGC_WANTALLKEYS
 		}
+		if m := (^win.MSG)(uintptr(lparam)); m != nil && m.wParam == win.VK_TAB { // a multi-line Edit wants Tab: the focus moves
+			return win.DefSubclassProc(hwnd, msg, wparam, lparam) & ~win.LRESULT(DLGC_WANTALLKEYS | DLGC_WANTTAB)
+		}
 	case win.WM_CHAR:
-		if wparam == win.VK_RETURN {
+		if wparam == win.VK_RETURN && !input_multi((^Input_State)(uintptr(ref))) {
 			h := (^Input_State)(uintptr(ref))
 			context = h.ctx
 			input_notify(h, h.input.on_submit)
 			return 0 // the Edit would beep
 		}
-	case win.WM_PAINT: // a plain field's hint: the cue banner's grey is lost on a dark field
+	case win.WM_PAINT: // a plain or multi-line field's hint (input_hint_drawn)
 		h := (^Input_State)(uintptr(ref))
-		if !h.input.plain || h.input.placeholder == "" || win.GetWindowTextLengthW(hwnd) > 0 do break
+		if !input_hint_drawn(h) || h.input.placeholder == "" || win.GetWindowTextLengthW(hwnd) > 0 do break
 		r := win.DefSubclassProc(hwnd, msg, wparam, lparam)
 		context = h.ctx
 		callback_enter()
@@ -139,11 +177,12 @@ edit_subclass_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.
 		old := win.SelectObject(dc, win.HGDIOBJ(uintptr(win.SendMessageW(hwnd, win.WM_GETFONT, 0, 0))))
 		text := h.input.style.color.a > 0 ? h.input.style.color : (in_light_dialog(hwnd) ? PALETTE_LIGHT : theme_palette()).text
 		bg := h.brush != nil ? h.fill : colorref_color(brush_colorref(background_brush_of(hwnd)))
+		if !h.input.plain do bg = in_light_dialog(hwnd) ? DIALOG_LIGHT : theme_palette().surface // WM_CTLCOLOREDIT's
 		hint := text * 0.6 + bg * 0.4 // Flutter's hint over the field
 		hint.a = 1
 		win.SetBkMode(dc, .TRANSPARENT)
 		win.SetTextColor(dc, colorref(hint))
-		win.DrawTextW(dc, wstr(h.input.placeholder), -1, &rc, DT_ROW)
+		win.DrawTextW(dc, wstr(h.input.placeholder), -1, &rc, input_multi(h) ? DT_HINT_LINES : DT_ROW)
 		win.SelectObject(dc, old)
 		win.ReleaseDC(hwnd, dc)
 		return r

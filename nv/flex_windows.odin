@@ -43,6 +43,8 @@ measure :: proc(hwnd: win.HWND) -> [2]i32 {
 		return fab_measure(hwnd)
 	case CLASS_TABBAR:
 		return tabbar_measure(hwnd)
+	case CLASS_TOGGLE, CLASS_SELECT, CLASS_SLIDER, CLASS_SEGMENTED:
+		return control_measure(hwnd)
 	case "Static":
 		buf: [256]u16
 		n := win.GetWindowTextW(hwnd, &buf[0], len(buf))

@@ -13,7 +13,8 @@
 // Web_Event in web.odin.
 const EV = {
 	BUTTON: 0, INPUT_CHANGE: 1, INPUT_SUBMIT: 2, ACTION: 3, BACK: 4, MENU: 5, FAB: 6, SCRIM: 7,
-	TAB: 8, LIST_SELECT: 9, THEME: 10, DIALOG_SCRIM: 11,
+	TAB: 8, LIST_SELECT: 9, THEME: 10, DIALOG_SCRIM: 11, TOGGLE: 12, SELECT: 13, SLIDER: 14, SEGMENT: 15,
+	MENU_PICK: 16,
 };
 
 let mem = null; // odin.WasmMemoryInterface
@@ -542,6 +543,104 @@ function systemAccent() {
 	return ((a << 24) | (Number(m[0]) << 16) | (Number(m[1]) << 8) | Number(m[2])) >>> 0;
 }
 
+// ---- the popup menu ----
+
+const ICON_CHECK = 8; // nv.Icon.Done
+
+// A card of item buttons on a transparent barrier over #nv-app: a click on the barrier or Escape
+// dismisses (-1), an item answers its index. Answers go out from a later task, after the element is
+// released; menuEnd (js_menu_close, or the answer) makes sure there is at most one.
+function menuCreate(h) {
+	const barrier = document.createElement("div");
+	barrier.className = "nv-menu-barrier";
+	const card = document.createElement("div");
+	card.className = "nv-menu";
+	card.setAttribute("role", "menu");
+	barrier.append(card);
+	const m = {h, barrier, card, id: 0, ended: false, timer: 0};
+	barrier.nvMenu = m;
+	barrier.addEventListener("click", (e) => { if (e.target === barrier) menuAnswer(m, -1); });
+	barrier.addEventListener("contextmenu", (e) => { e.preventDefault(); menuAnswer(m, -1); });
+	card.addEventListener("click", (e) => {
+		const b = e.target.closest(".nv-menu-item");
+		if (b && !b.disabled) menuAnswer(m, [...card.children].indexOf(b));
+	});
+	m.onKey = (e) => {
+		if (e.key !== "Escape" && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+		e.preventDefault();
+		e.stopPropagation();
+		if (e.key === "Escape") { menuAnswer(m, -1); return; }
+		const items = [...card.querySelectorAll(".nv-menu-item:not(:disabled)")];
+		if (!items.length) return;
+		const i = items.indexOf(document.activeElement), d = e.key === "ArrowDown" ? 1 : -1;
+		items[i < 0 ? (d > 0 ? 0 : items.length - 1) : (i + d + items.length) % items.length].focus();
+	};
+	m.id = put(barrier);
+	return m.id;
+}
+
+function menuItem(id, p, n, icon, destructive, disabled) {
+	const m = els[id].nvMenu;
+	const b = document.createElement("button");
+	b.type = "button";
+	b.className = destructive ? "nv-menu-item nv-danger" : "nv-menu-item";
+	b.setAttribute("role", "menuitem");
+	b.disabled = !!disabled;
+	if (icon > 0) b.append(iconSvg(icon));
+	const t = document.createElement("span");
+	t.textContent = S(p, n);
+	b.append(t);
+	m.card.append(b);
+}
+
+// Below (x, y, w, h) in the anchor, its left edge on the area's; above it when there is no room
+// below, and inside the app either way.
+function menuOpen(id, anchor, x, y, w, h) {
+	const m = els[id].nvMenu;
+	const app = document.getElementById("nv-app");
+	if (m.card.querySelector("svg")) m.card.classList.add("nv-menu-icons");
+	app.append(m.barrier);
+	const a = app.getBoundingClientRect(), r = els[anchor] ? els[anchor].getBoundingClientRect() : a;
+	const cw = m.card.offsetWidth, ch = m.card.offsetHeight, margin = 8;
+	const ax = r.left - a.left + x, ay = r.top - a.top + y;
+	let top = ay + h;
+	if (top + ch > a.height - margin && ay - ch >= margin) top = ay - ch;
+	m.card.style.left = `${Math.max(margin, Math.min(ax, a.width - cw - margin))}px`;
+	m.card.style.top = `${Math.max(margin, Math.min(top, a.height - ch - margin))}px`;
+	document.addEventListener("keydown", m.onKey, true);
+	m.focus = document.activeElement;
+	const first = m.card.querySelector(".nv-menu-item:not(:disabled)");
+	if (first) first.focus({preventScroll: true});
+}
+
+// Takes it off the screen and gives the focus back.
+function menuHide(m) {
+	if (m.hidden) return;
+	m.hidden = true;
+	document.removeEventListener("keydown", m.onKey, true);
+	const had = m.barrier.contains(document.activeElement);
+	m.barrier.remove();
+	if (had && m.focus && m.focus.isConnected) m.focus.focus({preventScroll: true});
+}
+
+function menuEnd(m) {
+	if (m.ended) return;
+	m.ended = true;
+	clearTimeout(m.timer);
+	menuHide(m);
+	release(m.id);
+}
+
+function menuAnswer(m, i) {
+	if (m.ended || m.timer) return;
+	menuHide(m);
+	m.timer = setTimeout(() => {
+		if (m.ended) return;
+		menuEnd(m);
+		event(EV.MENU_PICK, m.h, i);
+	});
+}
+
 // ---- the import module ----
 
 const imports = {
@@ -590,7 +689,12 @@ const imports = {
 		if (!on) redrawStale();
 	},
 	js_inert: (id, on) => { els[id].inert = !!on; },
-	js_disabled: (id, on) => { els[id].disabled = !!on; },
+	// A group without `disabled` of its own (a segmented control) disables its buttons.
+	js_disabled: (id, on) => {
+		const el = els[id];
+		if ("disabled" in el) el.disabled = !!on;
+		else for (const b of el.querySelectorAll("button")) b.disabled = !!on;
+	},
 	js_focus: (id) => els[id].focus(),
 	js_input_focus: (id, all) => {
 		const el = els[id];
@@ -622,6 +726,18 @@ const imports = {
 			el.addEventListener("keydown", (e) => {
 				if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); event(kind, h, arg); }
 			});
+		} else if (kind === EV.TOGGLE) {
+			el.addEventListener("change", () => event(kind, h, el.checked ? 1 : 0));
+		} else if (kind === EV.SELECT) {
+			el.addEventListener("change", () => event(kind, h, el.selectedIndex));
+		} else if (kind === EV.SLIDER) { // arg: the end of a drag (or a key)
+			el.addEventListener("input", () => event(kind, h, 0));
+			el.addEventListener("change", () => event(kind, h, 1));
+		} else if (kind === EV.SEGMENT) {
+			el.addEventListener("click", (e) => {
+				const b = e.target.closest(".nv-segment");
+				if (b && b.parentElement === el) event(kind, h, [...el.children].indexOf(b));
+			});
 		} else {
 			el.addEventListener("click", () => event(kind, h, arg));
 		}
@@ -632,6 +748,35 @@ const imports = {
 		return b.length;
 	},
 	js_set_value: (id, p, n) => { els[id].value = S(p, n); },
+	js_prop_set: (id, p, n, v) => {
+		const el = els[id], k = S(p, n);
+		el[k] = typeof el[k] === "boolean" ? v !== 0 : v;
+	},
+	js_prop_get: (id, p, n) => Number(els[id][S(p, n)]),
+	// A <select>'s option, else a segment: a button with the check Material shows on the selected one.
+	js_option_add: (id, p, n) => {
+		const el = els[id];
+		if (el.tagName === "SELECT") { el.append(new Option(S(p, n))); return; }
+		const b = document.createElement("button");
+		b.type = "button";
+		b.className = "nv-segment";
+		b.setAttribute("role", "radio");
+		b.setAttribute("aria-checked", "false");
+		const t = document.createElement("span");
+		t.textContent = S(p, n);
+		b.append(iconSvg(ICON_CHECK), t);
+		el.append(b);
+	},
+	js_segment_select: (id, i) => {
+		[...els[id].children].forEach((b, j) => {
+			b.classList.toggle("nv-selected", j === i);
+			b.setAttribute("aria-checked", j === i ? "true" : "false");
+		});
+	},
+	js_menu_create: menuCreate,
+	js_menu_item: menuItem,
+	js_menu_open: menuOpen,
+	js_menu_close: (id) => menuEnd(els[id].nvMenu),
 	js_title: (p, n) => { document.title = S(p, n); },
 	js_root_style: (kp, kn, vp, vn) => document.documentElement.style.setProperty(S(kp, kn), S(vp, vn)),
 	js_history: historySync,

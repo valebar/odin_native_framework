@@ -202,6 +202,16 @@ foreign gtk3 {
 	gtk_tree_model_get_type           :: proc() -> GType ---
 	gtk_tree_model_row_inserted       :: proc(model: rawptr, path: rawptr, iter: ^GtkTreeIter) ---
 	gtk_tree_model_row_deleted        :: proc(model: rawptr, path: rawptr) ---
+
+	gtk_widget_destroy                 :: proc(widget: ^GtkWidget) ---
+	gtk_combo_box_text_new             :: proc() -> ^GtkWidget ---
+	gtk_combo_box_text_append_text     :: proc(combo_box: ^GtkWidget, text: cstring) ---
+	gtk_combo_box_text_remove_all      :: proc(combo_box: ^GtkWidget) ---
+	gtk_combo_box_set_active           :: proc(combo_box: ^GtkWidget, index: i32) ---
+	gtk_combo_box_get_active           :: proc(combo_box: ^GtkWidget) -> i32 ---
+	gtk_popover_new                    :: proc(relative_to: ^GtkWidget) -> ^GtkWidget ---
+	gtk_scrolled_window_set_shadow_type :: proc(scrolled_window: ^GtkWidget, type: i32) ---
+	gtk_text_view_add_child_in_window  :: proc(text_view: ^GtkWidget, child: ^GtkWidget, which_window: i32, xpos, ypos: i32) ---
 }
 
 @(default_calling_convention="c")
@@ -510,6 +520,31 @@ gx_clipboard_set_text :: proc "contextless" (text: cstring) -> bool {
 	if cb == nil do return false
 	gtk_clipboard_set_text(cb, text, -1)
 	return true
+}
+
+// ---- stock controls and the multi-line input ----
+
+gx_check_button_new :: proc "contextless" (label: cstring) -> ^GtkWidget { return shown(gtk_check_button_new_with_label(label)) }
+gx_check_button_get_active :: proc "contextless" (b: ^GtkWidget) -> bool { return bool(gtk_toggle_button_get_active(b)) }
+gx_check_button_set_active :: proc "contextless" (b: ^GtkWidget, on: bool) { gtk_toggle_button_set_active(b, gboolean(on)) }
+
+// A popover pointing into `anchor` (its relative_to); we hold a reference until gx_popover_detach
+// and an unref. Not shown: gtk_popover_popup shows it.
+gx_popover_new :: proc "contextless" (anchor: ^GtkWidget) -> ^GtkWidget {
+	p := gtk_popover_new(anchor)
+	g_object_ref_sink(p)
+	return p
+}
+gx_popover_set_child :: proc "contextless" (p, child: ^GtkWidget) { gtk_container_add(p, child) }
+gx_popover_detach :: proc "contextless" (p: ^GtkWidget) { gtk_widget_destroy(p) }
+
+gx_scrolled_window_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_scrolled_window_new(nil, nil)) }
+gx_scrolled_window_set_child :: proc "contextless" (sw, child: ^GtkWidget) { gtk_container_add(sw, child) }
+gx_scrolled_window_set_frame :: proc "contextless" (sw: ^GtkWidget) { gtk_scrolled_window_set_shadow_type(sw, 1) } // GTK_SHADOW_IN
+
+// A child over the text at (x, y) of the text window (the placeholder).
+gx_text_view_add_child :: proc "contextless" (tv, child: ^GtkWidget, x, y: i32) {
+	gtk_text_view_add_child_in_window(tv, child, 2, x, y) // GTK_TEXT_WINDOW_TEXT
 }
 
 // Wayland reports the pointer's and a touchpad's deltas differently from X11 (canvas_gtk3_linux.odin).

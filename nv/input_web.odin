@@ -4,15 +4,25 @@ package nv
 
 // Web input backend: an <input type=text> (password when secure; the keyboard is an inputmode, see
 // js_input_kind in nv.js). Its `input` event reports the user's edits only (a value set from code
-// fires nothing, h.silent is moot) and Enter submits.
+// fires nothing, h.silent is moot) and Enter submits. `lines` > 1: a <textarea> that many rows high,
+// which wraps and takes Enter as a newline (no submit).
 
+import "core:fmt"
 import "core:strings"
 
 @(private)
 _input_init :: proc(h: ^Input_State) {
-	field := web_create("input", "nv-input")
-	js_attr(field, "type", "text")
-	js_attr(field, "enterkeyhint", "done")
+	multi := h.input.lines > 1 && !h.input.secure
+	field: Web_Id
+	if multi {
+		field = web_create("textarea", "nv-input nv-textarea")
+		js_attr(field, "rows", fmt.tprint(h.input.lines))
+		js_attr(field, "enterkeyhint", "enter")
+	} else {
+		field = web_create("input", "nv-input")
+		js_attr(field, "type", "text")
+		js_attr(field, "enterkeyhint", "done")
+	}
 	js_attr(field, "autocomplete", "off")
 	if h.input.keyboard != .Text || h.input.secure do js_input_kind(field, h.input.keyboard, b32(h.input.secure))
 	if h.input.placeholder != "" do js_attr(field, "placeholder", h.input.placeholder)
@@ -24,7 +34,7 @@ _input_init :: proc(h: ^Input_State) {
 		js_style(field, "outline", "none")
 	}
 	js_listen(field, .Input_Change, h, 0)
-	js_listen(field, .Input_Submit, h, 0)
+	if !multi do js_listen(field, .Input_Submit, h, 0)
 	h.root = web_view(field)
 	h.field = rawptr(uintptr(field))
 }

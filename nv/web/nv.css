@@ -96,9 +96,86 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 	border: 1px solid var(--nv-sep); border-radius: 8px; padding: 6px 10px; caret-color: var(--nv-accent);
 }
 .nv-input::placeholder { color: var(--nv-text2); }
-.nv-button:focus-visible, .nv-input:focus {
+.nv-textarea { display: block; resize: none; overflow-y: auto; }
+.nv-button:focus-visible, .nv-input:focus, .nv-select:focus-visible, .nv-slider:focus-visible,
+.nv-segment:focus-visible, .nv-switch > input:focus-visible {
 	outline: 2px solid color-mix(in srgb, var(--nv-accent) 60%, transparent); outline-offset: 1px;
 }
+
+/* Stock controls. Toggle: a label around the box; a switch sits at the end, a checkbox first. */
+.nv-toggle { display: flex; align-items: center; gap: 12px; min-width: 0; cursor: pointer; user-select: none; }
+.nv-toggle.nv-switch { justify-content: space-between; }
+.nv-toggle > span { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nv-toggle > input { flex: none; margin: 0; cursor: inherit; }
+.nv-toggle:has(> input:disabled) { opacity: 0.38; cursor: default; }
+.nv-check > input { width: 18px; height: 18px; accent-color: var(--nv-accent); }
+/* Material 3's switch: a 52 × 32 track, the thumb 16 off and 24 on. */
+.nv-switch > input {
+	appearance: none; position: relative; width: 52px; height: 32px; border-radius: 16px;
+	border: 2px solid var(--nv-text2); background: color-mix(in srgb, var(--nv-text) 8%, var(--nv-bg));
+	transition: background-color 0.15s, border-color 0.15s;
+}
+.nv-switch > input::before {
+	content: ""; position: absolute; left: 6px; top: 6px; width: 16px; height: 16px; border-radius: 50%;
+	background: var(--nv-text2); transition: transform 0.15s, width 0.15s, height 0.15s, left 0.15s, top 0.15s;
+}
+.nv-switch > input:checked { background: var(--nv-accent); border-color: var(--nv-accent); }
+.nv-switch > input:checked::before { left: 2px; top: 2px; width: 24px; height: 24px; background: #fff; transform: translateX(20px); }
+.nv-switch > input:not(:disabled):active::before { left: 0; top: 0; width: 28px; height: 28px; }
+.nv-switch > input:checked:not(:disabled):active::before { transform: translateX(20px); }
+/* Select: the button look, a chevron drawn by two gradients. */
+.nv-select {
+	appearance: none; margin: 0; min-width: 0; font: inherit; color: var(--nv-text); cursor: pointer;
+	border: 1px solid var(--nv-sep); border-radius: 8px; padding: 6px 32px 6px 10px;
+	background: linear-gradient(45deg, transparent 50%, var(--nv-text2) 50%) calc(100% - 17px) 55% / 5px 5px no-repeat,
+		linear-gradient(135deg, var(--nv-text2) 50%, transparent 50%) calc(100% - 12px) 55% / 5px 5px no-repeat,
+		var(--nv-surface);
+}
+.nv-select:hover { background-color: color-mix(in srgb, var(--nv-text) 6%, var(--nv-surface)); }
+.nv-select option { background: var(--nv-bg); color: var(--nv-text); }
+.nv-slider { margin: 0; width: 160px; height: 24px; accent-color: var(--nv-accent); background: transparent; cursor: pointer; }
+.nv-select:disabled, .nv-slider:disabled { opacity: 0.38; cursor: default; }
+/* Segmented: Material 3's SegmentedButton, equal segments, a check on the selected one. */
+.nv-segmented {
+	--nv-outline: color-mix(in srgb, var(--nv-text2) 70%, var(--nv-bg));
+	display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; min-height: 40px;
+	border: 1px solid var(--nv-outline); border-radius: 20px; overflow: hidden;
+}
+.nv-segment {
+	display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; margin: 0; padding: 0 12px;
+	border: none; border-left: 1px solid var(--nv-outline); background: transparent; color: var(--nv-text);
+	font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.nv-segment:first-child { border-left: none; }
+.nv-segment > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#nv-app .nv-segment > svg { width: 18px; height: 18px; display: none; }
+#nv-app .nv-segment.nv-selected > svg { display: block; }
+.nv-segment:hover { background: color-mix(in srgb, var(--nv-text) 6%, transparent); }
+.nv-segment.nv-selected { background: color-mix(in srgb, var(--nv-accent) 22%, var(--nv-bg)); }
+.nv-segment:focus-visible { outline-offset: -2px; }
+.nv-segment:disabled { opacity: 0.38; cursor: default; }
+
+/* The popup menu: a card on a transparent barrier over everything (a click on it dismisses). */
+.nv-menu-barrier { position: absolute; inset: 0; z-index: 1001; }
+.nv-menu {
+	position: absolute; min-width: 112px; max-width: 280px; max-height: calc(100% - 16px); overflow-y: auto;
+	padding: 8px 0; border-radius: 4px; background: var(--nv-surface);
+	outline: 1px solid color-mix(in srgb, var(--nv-sep) 60%, transparent);
+	box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+.nv-menu-item {
+	display: flex; align-items: center; gap: 12px; width: 100%; height: 48px; margin: 0; padding: 0 12px;
+	border: none; background: transparent; color: var(--nv-text); font: inherit; text-align: start;
+	white-space: nowrap; cursor: pointer;
+}
+.nv-menu-icons .nv-menu-item:not(:has(> svg)) { padding-left: 48px; }
+.nv-menu-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nv-menu-item > svg { color: var(--nv-text2); }
+.nv-menu-item:hover, .nv-menu-item:focus-visible { background: color-mix(in srgb, var(--nv-text) 8%, transparent); outline: none; }
+.nv-menu-item:focus { outline: none; }
+.nv-menu-item:disabled { opacity: 0.38; cursor: default; background: transparent; }
+.nv-menu-item.nv-danger { color: #b3261e; color: light-dark(#b3261e, #f2b8b5); }
+.nv-menu-item.nv-danger > svg { color: inherit; }
 
 /* List: absolutely placed rows over a spacer as tall as all of them, so the list has no natural
    size of its own (like a canvas) and scrolls. */

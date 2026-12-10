@@ -450,7 +450,8 @@ Menu_Handle :: Handle(Menu_State)
 @(private) g_menu: ^Menu_State // the shown one
 
 // Shows a menu at `anchor` (any widget handle), pointing at `rect` inside it (the anchor's points:
-// a canvas area such as a ⋮ button), or at the whole widget when rect is zero. A shown menu is
+// a canvas area such as a ⋮ button), or at the whole widget when rect is zero (h.rect is then the
+// anchor's laid-out size, still empty before the first layout: backends then take its bounds). A shown menu is
 // closed first, calling nothing. Returns a handle for menu_close.
 menu_show :: proc(m: Menu, anchor: Handle($T), rect: [4]f64 = {}, loc := #caller_location) -> Menu_Handle {
 	v := view_of(anchor, "menu_show", loc)

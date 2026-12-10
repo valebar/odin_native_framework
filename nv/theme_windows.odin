@@ -109,7 +109,7 @@ theme_control :: proc(hwnd: win.HWND) {
 	theme: string
 	switch class_name(hwnd) {
 	case "Button":        theme = dark ? "DarkMode_Explorer" : ""
-	case "Edit":          theme = dark ? "DarkMode_CFD" : ""
+	case "Edit", "ComboBox": theme = dark ? "DarkMode_CFD" : ""
 	case win.WC_LISTVIEW:
 		theme = dark ? "DarkMode_Explorer" : "Explorer"
 		bg := (dark ? PALETTE_DARK : PALETTE_LIGHT).background
