@@ -218,7 +218,7 @@ canvas_list_pointer :: proc(user: rawptr, kind: Pointer, x, y: f64) {
 	switch kind {
 	case .Down:
 		h.down, h.dragging, h.long = true, false, false
-		h.down_y, h.down_scroll, h.down_at = y, h.scroll, time.tick_now()
+		h.down_y, h.down_scroll, h.down_at = y, h.scroll, clock_tick()
 		h.down_x, h.last_y, h.inner, h.horiz, h.last_x = x, y, false, false, x
 		h.press = o.hit(o.user, x, y + h.scroll)
 		if h.press.kind != 0 && o.long != nil do post_after_as(LIST_LONG_PRESS_MS, canvas_list_long_press, nil, "")
@@ -271,7 +271,7 @@ canvas_list_pointer :: proc(user: rawptr, kind: Pointer, x, y: f64) {
 canvas_list_long_press :: proc(_: rawptr) {
 	for h := g_canvas_lists; h != nil; h = h.next {
 		if h.list.long == nil || !scope_live(h.scope) || !h.down || h.dragging || h.press.kind == 0 || h.long do continue
-		if time.duration_milliseconds(time.tick_since(h.down_at)) < LIST_LONG_PRESS_MS - 20 do continue
+		if time.duration_milliseconds(time.tick_diff(h.down_at, clock_tick())) < LIST_LONG_PRESS_MS - 20 do continue
 		took: bool
 		{
 			callback_in(h.slot, "long")
@@ -361,7 +361,7 @@ refresh_indicator_drag :: proc(r: ^Refresh_Indicator, target, height: f64, can: 
 refresh_indicator_release :: proc(r: ^Refresh_Indicator) -> (pulled, refresh: bool) {
 	if r.state != .Drag do return false, false
 	refresh = r.armed && r.pos >= 1
-	r^ = {state = refresh ? .Snap : .Cancel, pos = r.pos, from = r.pos, start = time.tick_now()}
+	r^ = {state = refresh ? .Snap : .Cancel, pos = r.pos, from = r.pos, start = clock_tick()}
 	return true, refresh
 }
 
@@ -371,7 +371,7 @@ refresh_indicator_release :: proc(r: ^Refresh_Indicator) -> (pulled, refresh: bo
 // while it animates: the caller redraws.
 refresh_indicator_draw :: proc(r: ^Refresh_Indicator, p: ^Painter, width, top: f64, color, background: Color) -> (animating: bool) {
 	pos, scale := r.pos, 1.0
-	t := time.duration_seconds(time.tick_since(r.start))
+	t := time.duration_seconds(time.tick_diff(r.start, clock_tick()))
 	switch r.state {
 	case .None:
 		return false
@@ -383,7 +383,7 @@ refresh_indicator_draw :: proc(r: ^Refresh_Indicator, p: ^Painter, width, top: f
 	case .Snap:
 		k := min(1, t / PULL_SNAP_S)
 		pos = r.from + (1 / PULL_LIMIT - r.from) * k
-		if k >= 1 do r.state, r.start = .Done, time.tick_now()
+		if k >= 1 do r.state, r.start = .Done, clock_tick()
 	case .Done:
 		pos = 1 / PULL_LIMIT
 		scale = 1 - min(1, t / PULL_SCALE_S)

@@ -102,6 +102,36 @@ _bitmap_decode :: proc(b: ^Bitmap, data: []u8) -> bool {
 	return true
 }
 
+// Drawn into a w × h 32bppARGB bitmap, high quality bicubic, which becomes the bitmap; the
+// stream the decode read from goes with the old image.
+@(private)
+_bitmap_scale :: proc(b: ^Bitmap, w, h: int) -> bool {
+	img: GpImage
+	if GdipCreateBitmapFromScan0(i32(w), i32(h), 0, GP_PIXEL_FORMAT_32BPP_ARGB, nil, &img) != 0 do return false
+	g: GpGraphics
+	if GdipGetImageGraphicsContext(img, &g) != 0 {
+		GdipDisposeImage(img)
+		return false
+	}
+	GdipSetPixelOffsetMode(g, GP_PIXEL_OFFSET_HALF)
+	GdipSetInterpolationMode(g, GP_INTERPOLATION_HIGH_QUALITY_BICUBIC)
+	// Flipped tiling at the edges: no faint transparent border from the bicubic filter.
+	attrs: rawptr
+	GdipCreateImageAttributes(&attrs)
+	if attrs != nil do GdipSetImageAttributesWrapMode(attrs, GP_WRAP_TILE_FLIP_XY, 0, false)
+	ok := GdipDrawImageRectRect(g, b.native, 0, 0, f32(w), f32(h), 0, 0, f32(b.width), f32(b.height), GP_UNIT_PIXEL, attrs, nil, nil) == 0
+	if attrs != nil do GdipDisposeImageAttributes(attrs)
+	GdipDeleteGraphics(g)
+	if !ok {
+		GdipDisposeImage(img)
+		return false
+	}
+	GdipDisposeImage(b.native)
+	if b.extra != nil do (^win.IUnknown)(b.extra)->Release()
+	b.native, b.extra = img, nil
+	return true
+}
+
 @(private)
 _bitmap_free :: proc(b: ^Bitmap) {
 	if id, ok := g_bitmap_ids.of[b]; ok {

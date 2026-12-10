@@ -829,3 +829,336 @@ test_tester_retire_next_pump :: proc(t: ^testing.T) {
 	tester_pump(w)
 	testing.expect(t, state(r.label) == nil)
 }
+
+// ---- gestures ----
+
+// A page-sized canvas that logs its presses, pinches and scrolls, with a "Zoom" tooltip area.
+Tt_Gestures :: struct {
+	canvas:  Canvas_Handle,
+	pinch:   bool, // it takes on_scale
+	pointer: [dynamic]Pointer,
+	last:    [2]f64,
+	scales:  [dynamic]Pointer,
+	scale:   [5]f64, // scale, vscale, fx, fy, rotation
+	scroll:  [2]f64,
+}
+
+tt_gestures_page :: proc(g: ^Tt_Gestures) -> Page {
+	return {title = "Gestures", user = g, build = proc(user: rawptr, _: Page_Handle) -> View {
+		g := (^Tt_Gestures)(user)
+		c := Canvas{
+			user = g,
+			on_draw = proc(user: rawptr, p: ^Painter, w, h: f64) {
+				auto_region(p, .Control, 300, 10, 50, 50, tooltip = "Zoom")
+			},
+			on_pointer = proc(user: rawptr, kind: Pointer, x, y: f64) {
+				g := (^Tt_Gestures)(user)
+				append(&g.pointer, kind)
+				g.last = {x, y}
+			},
+			on_scroll = proc(user: rawptr, dx, dy: f64) {
+				g := (^Tt_Gestures)(user)
+				g.scroll += {dx, dy}
+			},
+		}
+		if g.pinch {
+			c.on_scale = proc(user: rawptr, kind: Pointer, scale, vscale, fx, fy, rotation: f64) {
+				g := (^Tt_Gestures)(user)
+				append(&g.scales, kind)
+				g.scale = {scale, vscale, fx, fy, rotation}
+			}
+		}
+		g.canvas = canvas_create(c)
+		return view(g.canvas)
+	}}
+}
+
+tt_gestures_free :: proc(g: ^Tt_Gestures) {
+	delete(g.pointer)
+	delete(g.scales)
+}
+
+tt_near :: proc(a, b: [$N]f64) -> bool {
+	for i in 0 ..< N do if abs(a[i] - b[i]) > 1e-6 do return false
+	return true
+}
+
+// A press, moves over time in 16 ms steps, a release; a cancelled press sends nothing more.
+@(test)
+test_tester_gesture_press_move_up :: proc(t: ^testing.T) {
+	g: Tt_Gestures
+	defer tt_gestures_free(&g)
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, tt_gestures_page(&g))
+	// The canvas is the 400 × 544 page under the bar: its centre is (200, 272).
+	p := tester_press(w, find_widget(g.canvas))
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down}))
+	testing.expect_value(t, g.last, [2]f64{200, 272})
+	tester_move(w, p, 32, 0, ms = 160)
+	testing.expect_value(t, len(g.pointer), 11) // the Down and a Move a step
+	testing.expect_value(t, tester_now(w), 160)
+	testing.expect_value(t, g.last, [2]f64{232, 272})
+	tester_move(w, p, 0, 10) // at once
+	testing.expect_value(t, len(g.pointer), 12)
+	testing.expect_value(t, tester_now(w), 160)
+	tester_up(w, p)
+	testing.expect_value(t, g.pointer[len(g.pointer) - 1], Pointer.Up)
+	testing.expect_value(t, g.last, [2]f64{232, 282})
+
+	clear(&g.pointer)
+	p = tester_press_at(w, 100, 100)
+	tester_cancel(w, p)
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down, .Cancel}))
+
+	// The old drag: a finger's Down, Moves and Up.
+	clear(&g.pointer)
+	testing.expect(t, tester_drag(w, find_widget(g.canvas), 0, -50, ms = 32))
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down, .Move, .Move, .Up}))
+	testing.expect_value(t, g.scroll, [2]f64{0, 0})
+}
+
+// Two fingers pinch: on_scale reports the spread and the turn, and the press they interrupted
+// hears nothing more; a canvas without on_scale ignores the second finger.
+@(test)
+test_tester_pinch :: proc(t: ^testing.T) {
+	g := Tt_Gestures{pinch = true}
+	defer tt_gestures_free(&g)
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, tt_gestures_page(&g))
+
+	testing.expect(t, tester_pinch(w, find_widget(g.canvas), 2, 90))
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down}), "only the first finger's Down")
+	testing.expect_value(t, len(g.scales), 20) // Down, a Move a step, Up
+	testing.expect_value(t, g.scales[0], Pointer.Down)
+	testing.expect_value(t, g.scales[19], Pointer.Up)
+	testing.expect(t, tt_near(g.scale, [5]f64{2, 2, 200, 272, 90}), "scale, vscale, focus, turn")
+	testing.expect_value(t, tester_now(w), 300)
+
+	// By hand: the second finger spreads them on a line (no vertical span: vscale 1).
+	clear(&g.pointer)
+	clear(&g.scales)
+	a := tester_press_at(w, 100, 200)
+	b := tester_press_at(w, 200, 200)
+	testing.expect(t, tt_slice_equal(g.scales[:], []Pointer{.Down}))
+	testing.expect(t, tt_near(g.scale, [5]f64{1, 1, 150, 144, 0}))
+	tester_move(w, b, 100, 0)
+	testing.expect(t, tt_near(g.scale, [5]f64{2, 1, 200, 144, 0}))
+	tester_move(w, b, -200, 100) // below a: a quarter turn clockwise
+	testing.expect(t, tt_near(g.scale, [5]f64{1, 1, 100, 194, 90}))
+	tester_up(w, b)
+	testing.expect(t, tt_slice_equal(g.scales[:], []Pointer{.Down, .Move, .Move, .Up}))
+	tester_move(w, a, 10, 0)
+	tester_up(w, a)
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down}), "the interrupted press sends no Move or Up")
+	p := tester_press_at(w, 100, 200)
+	tester_up(w, p)
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down, .Down, .Up}))
+}
+
+@(test)
+test_tester_second_finger_without_on_scale :: proc(t: ^testing.T) {
+	g: Tt_Gestures
+	defer tt_gestures_free(&g)
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, tt_gestures_page(&g))
+	testing.expect(t, !tester_pinch(w, find_widget(g.canvas), 2))
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down, .Up}), "the first finger only")
+
+	clear(&g.pointer)
+	a := tester_press_at(w, 100, 200)
+	b := tester_press_at(w, 200, 200)
+	tester_move(w, b, 50, 0)
+	tester_up(w, b)
+	tester_move(w, a, 10, 0)
+	tester_up(w, a)
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down, .Move, .Up}))
+}
+
+// A pinch on a canvas smaller than the fingers' spread: the finger that misses it taps nothing.
+@(test)
+test_tester_pinch_small_canvas :: proc(t: ^testing.T) {
+	S :: struct { taps: int, canvas: Canvas_Handle }
+	s: S
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, {title = "Small", user = &s, build = proc(user: rawptr, _: Page_Handle) -> View {
+		s := (^S)(user)
+		under := button_create({title = "Under", user = s, on_click = proc(user: rawptr) { (^S)(user).taps += 1 }})
+		s.canvas = canvas_create({on_draw = proc(user: rawptr, p: ^Painter, w, h: f64) {}, on_pointer = proc(user: rawptr, kind: Pointer, x, y: f64) {}})
+		return view(stack_create({{view = view(under), h = .Fill, v = .Fill}, {view = view(s.canvas), h = .Center, v = .Center, width = 20, height = 20}}))
+	}})
+	testing.expect(t, !tester_pinch(w, find_widget(s.canvas), 2))
+	testing.expect_value(t, s.taps, 0)
+}
+
+// The wheel and the touchpad reach on_scroll with the point; a finger never does.
+@(test)
+test_tester_scroll :: proc(t: ^testing.T) {
+	g: Tt_Gestures
+	defer tt_gestures_free(&g)
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, tt_gestures_page(&g))
+	testing.expect(t, tester_scroll(w, find_widget(g.canvas), 0, 40))
+	testing.expect(t, tester_scroll_at(w, 10, 70, 5, 0, touchpad = true))
+	testing.expect_value(t, g.scroll, [2]f64{5, 40})
+	testing.expect_value(t, state(g.canvas).scroll, Scroll_Source{10, 14, true, true})
+	testing.expect_value(t, len(g.pointer), 0)
+	testing.expect(t, !tester_scroll_at(w, 200, 20, 0, 40), "the bar does not scroll")
+}
+
+// By touch a press held still on a tooltip area shows the bubble (the press ends with Cancel),
+// which goes 1500 ms after the finger lifts.
+@(test)
+test_tester_tooltip_long_press :: proc(t: ^testing.T) {
+	g: Tt_Gestures
+	defer tt_gestures_free(&g)
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, tt_gestures_page(&g))
+	expect_finds_nothing(w, find_text("Zoom"))
+	testing.expect(t, tester_long_press(w, find_tooltip("Zoom")))
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down, .Cancel}))
+	expect_finds(w, find_text("Zoom"))
+	bubble, _ := tester_element(w, find_type("Tooltip"))
+	testing.expect_value(t, bubble.text, "Zoom")
+	testing.expect(t, bubble.rect[1] > 66 + 25, "under the area's centre")
+	tester_pump(w, 1400)
+	expect_finds(w, find_text("Zoom"))
+	tester_pump(w, 100)
+	expect_finds_nothing(w, find_text("Zoom"))
+
+	// A press that moves away first shows nothing.
+	p := tester_press(w, find_tooltip("Zoom"))
+	tester_move(w, p, 0, 30, ms = 100)
+	tester_pump(w, 500)
+	tester_up(w, p)
+	expect_finds_nothing(w, find_text("Zoom"))
+}
+
+@(test)
+test_tester_mouse_has_no_long_press_tooltip :: proc(t: ^testing.T) {
+	g: Tt_Gestures
+	defer tt_gestures_free(&g)
+	w := tester_begin(t, {mouse = true})
+	defer tester_end(w)
+	tester_run(w, tt_gestures_page(&g))
+	tester_long_press(w, find_tooltip("Zoom"))
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down, .Up}))
+	expect_finds_nothing(w, find_text("Zoom"))
+}
+
+// A Canvas_List's long press on the fake clock: not at 400 ms, once at 500; its release taps
+// nothing, while a short press taps its row.
+@(test)
+test_tester_canvas_list_long_press :: proc(t: ^testing.T) {
+	f := List_Fixture{content = 1000, long_ok = true}
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, list_fixture_page(&f))
+	// Rows are 50 high from the page's top (56): row 2 at y 181.
+	g := tester_press_at(w, 100, 181)
+	tester_pump(w, 400)
+	testing.expect_value(t, f.longs, 0)
+	tester_pump(w, 100)
+	testing.expect_value(t, f.longs, 1)
+	tester_up(w, g)
+	testing.expect_value(t, f.taps, 0)
+	testing.expect_value(t, f.drag_ends, 1)
+
+	g = tester_press_at(w, 100, 181)
+	tester_move(w, g, 0, 4) // within the slop
+	tester_up(w, g)
+	testing.expect_value(t, f.taps, 1)
+	testing.expect_value(t, f.tapped, List_Hit{kind = 1, item = 2})
+
+	testing.expect(t, tester_long_press(w, find_kind(.Scrollable), ms = 500))
+	testing.expect_value(t, f.longs, 2)
+	testing.expect_value(t, f.taps, 1)
+}
+
+// A finger drag scrolls a Canvas_List; at its top a pull past the end refreshes once, and the
+// indicator's animation runs on the fake clock until tester_settle.
+@(test)
+test_tester_pull_to_refresh :: proc(t: ^testing.T) {
+	f := List_Fixture{content = 1000}
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, list_fixture_page(&f))
+	list := find_kind(.Scrollable)
+
+	// The end is a quarter of the 544 high list: 136.
+	testing.expect(t, tester_drag(w, list, 0, 100))
+	testing.expect_value(t, f.refreshes, 0)
+	testing.expect(t, tester_settle(w))
+	testing.expect_value(t, state(f.list).pull.state, Refresh_Indicator{}.state)
+
+	testing.expect(t, tester_drag(w, list, 0, 150))
+	testing.expect_value(t, f.refreshes, 1)
+	testing.expect_value(t, f.taps, 0)
+	testing.expect_value(t, canvas_list_scroll(f.list), 0)
+	now := tester_now(w)
+	testing.expect(t, tester_settle(w))
+	testing.expect_value(t, state(f.list).pull.state, Refresh_Indicator{}.state)
+	took := tester_now(w) - now // the 150 ms snap, then the 200 ms shrink, in 16 ms frames
+	testing.expectf(t, took >= 350 && took <= 400, "settled after %d ms", took)
+
+	// A drag up scrolls; a pull from below the top only scrolls back.
+	testing.expect(t, tester_drag(w, list, 0, -200))
+	testing.expect_value(t, canvas_list_scroll(f.list), 200)
+	testing.expect(t, tester_drag(w, list, 0, 300))
+	testing.expect_value(t, canvas_list_scroll(f.list), 0)
+	testing.expect_value(t, f.refreshes, 1)
+
+	// The wheel (or a touchpad) asks the owner, then scrolls.
+	testing.expect(t, tester_scroll(w, list, 0, 30, touchpad = true))
+	testing.expect_value(t, f.wheeled, 1)
+	testing.expect_value(t, canvas_list_scroll(f.list), 30)
+	testing.expect(t, state(f.list).canvas.scroll.touchpad)
+}
+
+// A finger on a native list: a release where it went down selects the row, a drag scrolls without
+// selecting; the wheel scrolls too.
+@(test)
+test_tester_native_list_finger :: proc(t: ^testing.T) {
+	l := Tt_List{selected = -1}
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, tt_list_page(&l))
+	g := tester_press(w, find_text("Item 3"))
+	tester_up(w, g)
+	testing.expect_value(t, l.selected, 3)
+	g = tester_press(w, find_text("Item 5"))
+	tester_move(w, g, 0, -100, ms = 100)
+	tester_up(w, g)
+	testing.expect_value(t, l.selected, 3)
+	testing.expect_value(t, tester_find(w, find_type("ListView"))[0].scroll.before, 100)
+	testing.expect(t, tester_scroll(w, find_type("ListView"), 0, 50))
+	testing.expect_value(t, tester_find(w, find_type("ListView"))[0].scroll.before, 150)
+}
+
+// A finger whose page pops meanwhile reaches nothing; one still down at the end is dropped.
+@(test)
+test_tester_gesture_page_popped :: proc(t: ^testing.T) {
+	g := Tt_Gestures{pinch = true}
+	defer tt_gestures_free(&g)
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, {title = "Root", build = proc(_: rawptr, _: Page_Handle) -> View { return view(label_create({text = "root"})) }})
+	push(tt_gestures_page(&g))
+	tester_pump(w)
+	p := tester_press(w, find_widget(g.canvas))
+	q := tester_press_at(w, 10, 100) // a pinch
+	tester_back(w)
+	expect_finds(w, find_text("root"))
+	tester_move(w, p, 10, 10)
+	tester_move(w, q, 10, 10)
+	tester_up(w, p)
+	tester_up(w, q)
+	testing.expect(t, tt_slice_equal(g.pointer[:], []Pointer{.Down}))
+	testing.expect(t, tt_slice_equal(g.scales[:], []Pointer{.Down}))
+	_ = tester_press_at(w, 10, 100) // still down at tester_end
+}

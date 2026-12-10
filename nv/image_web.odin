@@ -19,6 +19,12 @@ _bitmap_decode :: proc(b: ^Bitmap, data: []u8) -> bool {
 	return true
 }
 
+// The browser holds the pixels: kept as they are.
+@(private)
+_bitmap_scale :: proc(b: ^Bitmap, w, h: int) -> bool {
+	return false
+}
+
 @(private)
 _bitmap_free :: proc(b: ^Bitmap) {
 	js_bitmap_release(i32(uintptr(b.native)))

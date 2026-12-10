@@ -1079,6 +1079,12 @@ bitmap_recycle :: proc "contextless" (env: JNI_Env, self: jobject) {
 	jni_call_void(env, self, &jm_bitmap_recycle)
 }
 
+// static android.graphics.Bitmap.createScaledBitmap(android.graphics.Bitmap, int, int, boolean)
+jm_bitmap_create_scaled_bitmap := Jni_Method{cls = &jc_bitmap, name = "createScaledBitmap", sig = "(Landroid/graphics/Bitmap;IIZ)Landroid/graphics/Bitmap;", static = true}
+bitmap_create_scaled_bitmap :: proc "contextless" (env: JNI_Env, src: jobject, dstWidth: int, dstHeight: int, filter: bool) -> jobject {
+	return jni_call_object(env, nil, &jm_bitmap_create_scaled_bitmap, jv_obj(src), jv_int(dstWidth), jv_int(dstHeight), jv_bool(filter))
+}
+
 // static android.graphics.Bitmap$Config.valueOf(java.lang.String)
 jm_bitmap_config_value_of := Jni_Method{cls = &jc_bitmap_config, name = "valueOf", sig = "(Ljava/lang/String;)Landroid/graphics/Bitmap$Config;", static = true}
 bitmap_config_value_of :: proc (env: JNI_Env, name: string) -> jobject {

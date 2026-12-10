@@ -3,7 +3,7 @@ package nv
 
 // Widget tests, as Flutter's flutter_test: an app's own `@(test)` procs build its pages without a
 // window, find widgets by their text, key, tooltip or type, tap, type and drag through the
-// widgets' own callbacks, and check what shows. The core runs for real (layout, scopes, pages,
+// widgets' own callbacks, press, move and lift fingers (two pinch), and check what shows. The core runs for real (layout, scopes, pages,
 // dialogs, the Scaffold) over a headless backend (tester_backend.odin); what can be found is what
 // automation_snapshot lists, plus the bar, list rows, the FAB and the tabs.
 //
@@ -26,7 +26,7 @@ package nv
 // `*_test.odin` files into plain builds too, but never a subfolder.
 //
 // Time stands still unless the test moves it: tester_pump(w, ms) runs the timers (post_after, the
-// SnackBar's, a drag's steps) and the answers (downloads: Tester_Options.http) due by then. A
+// SnackBar's, a long press) and the answers (downloads: Tester_Options.http) due by then. A
 // canvas draws in frames: tester_run, every action and every pump end with one, and
 // tester_settle pumps until no canvas asks again. Everything else (labels, layout, pages) changes
 // at once, as on every backend.
@@ -42,6 +42,7 @@ package nv
 import "base:runtime"
 import "core:fmt"
 import "core:log"
+import "core:math"
 import "core:slice"
 import "core:strings"
 import "core:sync"
@@ -65,6 +66,8 @@ Tester_Options :: struct {
 	retire_ms:     int,  // .Later: how long after the pop or close; 0 = the next pump
 	// No layout check: a Row / Column that overflows or a label or button cut short passes.
 	allow_overflow: bool,
+	// Presses are a mouse's, as on the desktops: no long-press tooltips. Else a finger's.
+	mouse:          bool,
 }
 
 // When a popped page's or a closed dialog's widgets are gone, which differs by platform. Before,
@@ -89,6 +92,7 @@ tester_begin :: proc(t: ^testing.T, options := Tester_Options{}, loc := #caller_
 	g_auto.on = true
 	size := [2]f64{options.width > 0 ? options.width : 400, options.height > 0 ? options.height : 600}
 	headless_begin(size, options)
+	g_clock = headless_clock
 	g_tester = w
 	sync.atomic_store(&g_tester_thread, sync.current_thread_id())
 	testing.cleanup(t, tester_cleanup, w)
@@ -420,8 +424,10 @@ tester_enter_text :: proc(w: ^Tester, f: Finder, text: string, submit := false, 
 }
 
 // Drags from the centre of the one element `f` finds by (dx, dy) points over `ms`, as a finger
-// would: a list scrolls (the content follows the finger: a negative dy shows what is below), a
-// canvas gets Down, Moves and Up, or scrolls when it has on_scroll. The clock moves `ms` on.
+// would (tester_press, tester_move, tester_up): a native list scrolls (the content follows the
+// finger: a negative dy shows what is below), a canvas gets Down, Moves and Up (a Canvas_List
+// scrolls, or pulls to refresh at its top). The clock moves `ms` on. False when nothing there
+// takes a drag (a canvas without on_pointer: tester_scroll is the wheel).
 tester_drag :: proc(w: ^Tester, f: Finder, dx, dy: f64, ms := 300, loc := #caller_location) -> bool {
 	e, ok := tester_element(w, f, loc)
 	if !ok do return false
@@ -429,18 +435,162 @@ tester_drag :: proc(w: ^Tester, f: Finder, dx, dy: f64, ms := 300, loc := #calle
 }
 
 tester_drag_at :: proc(w: ^Tester, x, y, dx, dy: f64, ms := 300, loc := #caller_location) -> bool {
+	g := tester_press_at(w, x, y, loc)
+	fg := finger_of(g.id)
+	if fg == nil do return false
+	taken := fg.list != nil || (fg.canvas != nil && fg.canvas.canvas.on_pointer != nil)
+	tester_move(w, g, dx, dy, ms, loc)
+	tester_up(w, g, loc)
+	return taken
+}
+
+// The mouse wheel (or, with `touchpad`, two fingers on a touchpad) over the centre of the one
+// element `f` finds: a canvas's on_scroll gets (dx, dy) with the point as its Scroll_Source, a
+// native list moves by dy. Positive dy shows what is below. False when nothing there scrolls.
+tester_scroll :: proc(w: ^Tester, f: Finder, dx, dy: f64, touchpad := false, loc := #caller_location) -> bool {
+	e, ok := tester_element(w, f, loc)
+	if !ok do return false
+	return tester_scroll_at(w, e.rect[0] + e.rect[2] / 2, e.rect[1] + e.rect[3] / 2, dx, dy, touchpad, loc)
+}
+
+tester_scroll_at :: proc(w: ^Tester, x, y, dx, dy: f64, touchpad := false, loc := #caller_location) -> bool {
 	if !tester_live(w, loc) do return false
 	headless_sync()
-	for t := tv_of(headless_hit(x, y, true)); t != nil; t = t.parent {
-		if t.kind != .List do continue
-		t.scroll -= dy
-		headless_sync()
-		tester_pump(w, ms, loc)
-		return true
+	hv := headless_hit(x, y, true)
+	taken := false
+	if aw, ok := auto_widget_above(hv); ok && aw.kind == .Canvas {
+		h := (^Canvas_State)(aw.ptr)
+		if h.canvas.on_scroll != nil {
+			l := finger_local(h, {x, y})
+			canvas_scroll_notify(h, dx, dy, {l.x, l.y, true, touchpad})
+			taken = true
+		}
+	} else {
+		for t := tv_of(hv); t != nil; t = t.parent do if t.kind == .List {
+			t.scroll += dy
+			headless_sync()
+			taken = true
+			break
+		}
 	}
-	if !automation_drag(x, y, dx, dy, ms) do return false
-	tester_pump(w, max(ms, 1), loc) // the steps run on timers
+	tester_frame(w, loc)
+	return taken
+}
+
+// ---- gestures: fingers the test moves itself ----
+
+// A finger (or the mouse) that is down, from tester_press: Flutter's TestGesture. Move it with
+// tester_move, end it with tester_up or tester_cancel. A second finger on a pressed canvas with
+// on_scale pinches (on_scale Down, a Move as either moves, Up when one lifts), and the press it
+// interrupted hears nothing more, Up included; without on_scale it is ignored. At most five.
+Tester_Gesture :: struct {
+	id: int, // 0: none went down
+}
+
+// Puts a finger down at the centre of the one element `f` finds: a canvas gets Down (a touch,
+// unless Tester_Options.mouse: held still on a tooltip area for 500 ms, the bubble shows).
+tester_press :: proc(w: ^Tester, f: Finder, loc := #caller_location) -> Tester_Gesture {
+	e, ok := tester_element(w, f, loc)
+	if !ok do return {}
+	if !e.hit do log.warnf("nv.tester_press: %s is covered at its centre: the press goes to what is on top", finder_string(f), location = loc)
+	return tester_press_at(w, e.rect[0] + e.rect[2] / 2, e.rect[1] + e.rect[3] / 2, loc)
+}
+
+tester_press_at :: proc(w: ^Tester, x, y: f64, loc := #caller_location) -> Tester_Gesture {
+	if !tester_live(w, loc) do return {}
+	headless_sync()
+	id := finger_down(x, y)
+	if id == 0 do testing.expectf(w.t, false, "nv.tester_press: %d fingers are down already", FINGERS, loc = loc)
+	tester_frame(w, loc)
+	return {id}
+}
+
+// Moves the finger by (dx, dy) over `ms` in 16 ms steps, the clock with it (what comes due runs
+// between the steps: a long press); 0 moves it at once. On a native list the content follows it.
+tester_move :: proc(w: ^Tester, g: Tester_Gesture, dx, dy: f64, ms := 0, loc := #caller_location) {
+	f := tester_finger(w, g, "tester_move", loc)
+	if f == nil do return
+	from, t0 := f.pos, g_headless.now
+	steps := max(1, ms / 16)
+	for k in 1 ..= steps {
+		headless_advance(t0 + i64(ms * k / steps))
+		f = finger_of(g.id)
+		if f == nil do break
+		finger_move(f, from + [2]f64{dx, dy} * f64(k) / f64(steps))
+		if finger_pinching(f) do finger_pinch(.Move)
+		tester_frame(w, loc)
+	}
+}
+
+// Lifts the finger: a canvas gets Up (a pinch's finger ends the pinch); elsewhere a finger that
+// stayed within 8 points taps (a button, a list row).
+tester_up :: proc(w: ^Tester, g: Tester_Gesture, loc := #caller_location) {
+	f := tester_finger(w, g, "tester_up", loc)
+	if f == nil do return
+	finger_up(f, false)
+	tester_frame(w, loc)
+}
+
+// The platform takes the finger (a scroll view above, the system): a canvas gets Cancel, a pinch
+// ends with Cancel, nothing taps.
+tester_cancel :: proc(w: ^Tester, g: Tester_Gesture, loc := #caller_location) {
+	f := tester_finger(w, g, "tester_cancel", loc)
+	if f == nil do return
+	finger_up(f, true)
+	tester_frame(w, loc)
+}
+
+// Presses the centre of the one element `f` finds, holds it still for `ms` (the clock moves on)
+// and lifts it: a Canvas_List row's long press, a tooltip's bubble (by touch). False when no
+// finger went down.
+tester_long_press :: proc(w: ^Tester, f: Finder, ms := 600, loc := #caller_location) -> bool {
+	g := tester_press(w, f, loc)
+	if g.id == 0 do return false
+	tester_pump(w, ms, loc)
+	tester_up(w, g, loc)
 	return true
+}
+
+// Two fingers pinch at the centre of the one element `f` finds: they go down on a diagonal 100
+// points apart, spread to `scale` times that and turn `rotation` degrees (clockwise) over `ms`, then
+// lift. The canvas's on_scale gets Down (1, 1), Moves and Up with about `scale` and `rotation`, its
+// on_pointer only the first finger's Down. False when it did not pinch (no on_scale there); a
+// finger that missed the canvas is cancelled, not lifted, so it taps nothing.
+tester_pinch :: proc(w: ^Tester, f: Finder, scale: f64, rotation: f64 = 0, ms := 300, loc := #caller_location) -> bool {
+	e, ok := tester_element(w, f, loc)
+	if !ok do return false
+	c := [2]f64{e.rect[0] + e.rect[2] / 2, e.rect[1] + e.rect[3] / 2}
+	at :: proc(scale, degrees: f64) -> [2]f64 {
+		a := (45 + degrees) * math.PI / 180
+		return 50 * scale * [2]f64{math.cos(a), math.sin(a)}
+	}
+	v0 := at(1, 0)
+	a := tester_press_at(w, c.x - v0.x, c.y - v0.y, loc)
+	b := tester_press_at(w, c.x + v0.x, c.y + v0.y, loc)
+	pinched := finger_of(b.id) != nil && finger_pinching(finger_of(b.id))
+	if pinched {
+		s := max(scale, 0.01)
+		steps := max(1, ms / 16, int(abs(rotation) / 90) + 1) // each step turns less than half a turn
+		t0 := g_headless.now
+		for k in 1 ..= steps {
+			headless_advance(t0 + i64(ms * k / steps))
+			fa, fb := finger_of(a.id), finger_of(b.id)
+			if fa == nil || fb == nil || !finger_pinching(fb) do break
+			v := at(1 + (s - 1) * f64(k) / f64(steps), rotation * f64(k) / f64(steps))
+			finger_move(fa, c - v)
+			finger_move(fb, c + v)
+			finger_pinch(.Move)
+			tester_frame(w, loc)
+		}
+	}
+	// A finger that missed the canvas (a small one) is cancelled: it taps nothing there.
+	for g in ([2]Tester_Gesture{b, a}) {
+		f := finger_of(g.id)
+		if f == nil do continue
+		if f.canvas != nil do tester_up(w, g, loc)
+		else do tester_cancel(w, g, loc)
+	}
+	return pinched
 }
 
 // Drags the one element `scrollable` finds by `dy` until `f` finds something a tap reaches;
@@ -552,6 +702,15 @@ tester_live :: proc(w: ^Tester, loc: runtime.Source_Code_Location) -> bool {
 	return false
 }
 
+// The finger `g` is, failing the test when it is not down.
+@(private)
+tester_finger :: proc(w: ^Tester, g: Tester_Gesture, what: string, loc: runtime.Source_Code_Location) -> ^Finger {
+	if !tester_live(w, loc) do return nil
+	f := finger_of(g.id)
+	if f == nil do testing.expectf(w.t, false, "nv.%s: this gesture is not down (it went up, or never went down)", what, loc = loc)
+	return f
+}
+
 // The next widget test may start. A stand-in backend (the core's mock) comes back; the platform's
 // does not: an app's test that frees a bitmap or a font after the end must not reach a platform
 // that never made it.
@@ -561,6 +720,7 @@ tester_release :: proc() {
 		g_backend, g_auto_backend, g_draw_mock = g_tester_saved.backend, g_tester_saved.auto, g_tester_saved.draw
 	}
 	g_tester = nil
+	g_clock = nil
 	sync.atomic_store(&g_tester_thread, 0)
 	sync.mutex_unlock(&g_tester_lock)
 }

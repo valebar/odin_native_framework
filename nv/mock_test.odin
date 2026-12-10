@@ -94,6 +94,10 @@ mock_backend := Backend{
 	image_set_bitmap    = mock_image_set_bitmap,
 	bitmap_decode       = mock_bitmap_decode,
 	bitmap_free         = mock_bitmap_free,
+	bitmap_scale        = proc(b: ^Bitmap, w, h: int) -> bool {
+		mock_log("bitmap_scale %dx%d to %dx%d", b.width, b.height, w, h)
+		return true
+	},
 	bitmap_rgba         = mock_bitmap_rgba,
 	font_load           = mock_font_load,
 	font_free           = mock_font_free,

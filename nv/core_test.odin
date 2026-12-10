@@ -83,6 +83,25 @@ test_bitmap_reference_counts :: proc(t: ^testing.T) {
 	expect_log(t, "bitmap_decode 40x20", "image_init", "image_set_bitmap false", "bitmap_free 40x20")
 }
 
+// max_px: a larger image is kept scaled down to it, aspect kept; a smaller one as it is.
+@(test)
+test_bitmap_max_px :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	big := bitmap_from_bytes({40, 20}, max_px = 10)
+	testing.expect_value(t, big.width, 10)
+	testing.expect_value(t, big.height, 5)
+	sw, sh := bitmap_size(big)
+	testing.expect(t, sw == 40 && sh == 20, "layout keeps the image's own size")
+	small := bitmap_from_bytes({8, 4}, max_px = 10)
+	testing.expect_value(t, small.width, 8)
+	bitmap_free(big)
+	bitmap_free(small)
+	expect_log(t, "bitmap_decode 40x20", "bitmap_scale 40x20 to 10x5", "bitmap_decode 8x4", "bitmap_free 10x5", "bitmap_free 8x4")
+	w, h, smaller := bitmap_fit(1, 3000, 1000)
+	testing.expect(t, smaller && w == 1 && h == 1000, "a side never rounds to 0")
+}
+
 @(test)
 test_font_reference_counts :: proc(t: ^testing.T) {
 	mock_begin(t)

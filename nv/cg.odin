@@ -196,6 +196,23 @@ _bitmap_free :: proc(b: ^Bitmap) {
 	CGImageRelease(CGImageRef(b.native))
 }
 
+// Drawn into a w × h bitmap context, high quality, which becomes the image.
+@(private)
+_bitmap_scale :: proc(b: ^Bitmap, w, h: int) -> bool {
+	space := CGColorSpaceCreateDeviceRGB()
+	defer CGColorSpaceRelease(space)
+	ctx := CGBitmapContextCreate(nil, uint(w), uint(h), 8, 0, space, CG_IMAGE_ALPHA_PREMULTIPLIED_LAST)
+	if ctx == nil do return false
+	defer CGContextRelease(ctx)
+	CGContextSetInterpolationQuality(ctx, CG_INTERPOLATION_HIGH)
+	CGContextDrawImage(ctx, cg_rect(0, 0, f64(w), f64(h)), CGImageRef(b.native))
+	image := CGBitmapContextCreateImage(ctx)
+	if image == nil do return false
+	CGImageRelease(CGImageRef(b.native))
+	b.native = rawptr(image)
+	return true
+}
+
 // Pixels: a CGImage over a copy of them (DeviceRGB, like the canvas's SetRGB colours; straight
 // alpha), which holds the provider and the data. CGImage is immutable, so a set makes another and
 // releases the old: canvases draw b.native as it is, and an iOS UIImage keeps its own.

@@ -6,8 +6,8 @@ package nv
 // platform, but the core's real layout, so views have frames, rects and hit tests. Views are Tvs
 // in their scope, linked into a tree as the backend hears of children (Row / Column, Container,
 // Layout, overlays, pages, dialog cards, the bar's slots). Time is a fake clock that only
-// tester_pump moves; post_main / post_after, the SnackBar's timer, automation_drag's steps and
-// the answers to downloads wait on it. A canvas draws once per frame (tester_frame) while it is
+// tester_pump moves (the core's clock_tick reads it too); post_main / post_after, the SnackBar's
+// timer and the answers to downloads wait on it. Fingers (tester_press) press, pinch and scroll. A canvas draws once per frame (tester_frame) while it is
 // dirty: on_draw runs with the draw procs going nowhere (g_draw_mock), so draw_text and
 // auto_region still record for automation_snapshot.
 //
@@ -24,10 +24,12 @@ package nv
 import "base:builtin"
 import "base:runtime"
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:sync"
+import "core:time"
 
 TESTER_BAR    :: 56.0 // the bar's height
 TESTER_BUTTON :: 48.0 // a bar button's width and height
@@ -89,6 +91,15 @@ g_headless: struct {
 	clipboard:  string, // nv_heap
 	url:        string, // nv_heap
 	quit:       bool,
+	mouse:      bool, // presses are a mouse's (no long-press tooltips), else a finger's
+	fingers:    [FINGERS]Finger,
+	finger_seq: int,
+	pinch:      Tester_Pinch,
+	bubble:     struct {
+		canvas: ^Canvas_State, // nil: none shown
+		text:   string,        // nv_heap
+		rect:   [4]f64,        // window points (tip_bubble_box)
+	},
 }
 
 HEADLESS_BACKEND :: Backend{
@@ -116,13 +127,14 @@ HEADLESS_BACKEND :: Backend{
 	canvas_focus        = proc(h: ^Canvas_State) { g_headless.focus = h.root },
 	canvas_tooltip      = proc(h: ^Canvas_State, text: string, rect: [4]f64) {},
 	canvas_cursor       = proc(h: ^Canvas_State, c: Cursor, over: bool) {},
-	tip_bubble          = proc(h: ^Canvas_State, text: string, rect: [4]f64) {},
+	tip_bubble          = headless_tip_bubble,
 	view_set_tooltip    = proc(v: View, text: string) {},
 	render_offscreen    = headless_render_offscreen,
 	image_init          = proc(h: ^Image_State) { h.root = View(tv_new(.Image, h)) },
 	image_set_bitmap    = proc(h: ^Image_State) {},
 	bitmap_decode       = headless_bitmap_decode,
 	bitmap_free         = proc(b: ^Bitmap) {},
+	bitmap_scale        = proc(b: ^Bitmap, w, h: int) -> bool {return true},
 	bitmap_rgba         = proc(b: ^Bitmap, pixels: []u8) -> bool {
 		if b.native == nil do b.native = rawptr(b)
 		return true
@@ -181,7 +193,7 @@ headless_draw :: proc(format: string, args: ..any) {}
 
 headless_begin :: proc(size: [2]f64, o: Tester_Options) {
 	g_headless = {size = size, dark = o.system_dark, accent = o.system_accent, http = o.http, http_user = o.http_user,
-		retire = o.retire, retire_ms = max(o.retire_ms, 0), overflow = o.allow_overflow}
+		retire = o.retire, retire_ms = max(o.retire_ms, 0), overflow = o.allow_overflow, mouse = o.mouse}
 	g_headless.assets = strings.clone(o.assets, nv_heap())
 	bar := tv_heap(.Bar, nil)
 	g_headless.bar = bar
@@ -222,7 +234,13 @@ headless_end :: proc() {
 	delete(g_headless.assets, nv_heap())
 	delete(g_headless.clipboard, nv_heap())
 	delete(g_headless.url, nv_heap())
+	delete(g_headless.bubble.text, nv_heap())
 	g_headless = {}
+}
+
+// The core's clock (g_clock) while a tester runs: the fake one, a second in at its start.
+headless_clock :: proc() -> time.Tick {
+	return {_nsec = (g_headless.now + 1000) * 1_000_000}
 }
 
 headless_keep :: proc(s: ^string, text: string) {
@@ -694,6 +712,22 @@ headless_chrome :: proc(out: ^[dynamic]Auto_Element, allocator: runtime.Allocato
 			}
 		}
 	}
+	if b := g.bubble; b.canvas != nil {
+		if _, shown := rect(tv_of(b.canvas.root)); shown {
+			append(out, Auto_Element{kind = .Label, type = clone("Tooltip", allocator), text = clone(b.text, allocator), rect = b.rect, view = b.canvas.root})
+		}
+	}
+}
+
+// The long press's bubble, kept for headless_chrome; the core hides it before its canvas goes.
+headless_tip_bubble :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
+	b := &g_headless.bubble
+	headless_keep(&b.text, h != nil ? text : "")
+	b.canvas = h
+	if h == nil do return
+	r, _ := headless_rect(h.root)
+	centre := [2]f64{r[0] + rect[0] + rect[2] / 2, r[1] + rect[1] + rect[3] / 2}
+	b.rect = tip_bubble_box(centre, tip_bubble_size({f64(len(text)) * 8, TIP_FONT_SIZE}), g_headless.size)
 }
 
 // A click on what the backends make themselves; a canvas with on_key also takes the focus here
@@ -721,6 +755,156 @@ headless_chrome_tap :: proc(v: View) -> bool {
 		return false
 	}
 	return true
+}
+
+// ---- fingers (tester_press and the gestures made of it) ----
+
+FINGERS     :: 5
+FINGER_SLOP :: 8.0 // points a press may move and still tap
+
+// A finger that is down. On a canvas it sends on_pointer (the first one) or pinches (a second one,
+// as Android's ScaleGestureDetector); on a native list it scrolls it; elsewhere a release that
+// stayed within FINGER_SLOP taps (automation_tap).
+Finger :: struct {
+	id:          int, // Tester_Gesture.id; 0: a free slot
+	canvas:      ^Canvas_State, // nil: not on a canvas
+	serial:      int,           // the canvas's (auto_registered)
+	list:        ^Tv,           // a native list it scrolls
+	pos, start:  [2]f64,        // window points
+	moved:       f64,           // the farthest it went from start
+	ignored:     bool,          // a second finger the canvas can't pinch with, or a third
+	interrupted: bool,          // a pinch took the press: on_pointer hears nothing more of it
+}
+
+// The pinch two fingers on one canvas make (one at a time).
+Tester_Pinch :: struct {
+	canvas:       ^Canvas_State,
+	serial:       int,
+	a, b:         int, // the fingers' ids; 0: none
+	span, vspan:  f64, // at the Down
+	angle, turn:  f64, // radians now, degrees since the Down
+}
+
+finger_of :: proc(id: int) -> ^Finger {
+	if id <= 0 do return nil
+	for &f in g_headless.fingers do if f.id == id do return &f
+	return nil
+}
+
+// The finger's canvas, nil when it is not on one or the canvas went with its page.
+finger_canvas :: proc(f: ^Finger) -> ^Canvas_State {
+	if f.canvas == nil || !auto_registered(f.canvas, f.serial) do return nil
+	return f.canvas
+}
+
+finger_local :: proc(h: ^Canvas_State, p: [2]f64) -> [2]f64 {
+	r, _ := headless_rect(h.root)
+	return {p.x - r[0], p.y - r[1]}
+}
+
+// Puts a finger down at a window point; 0 when every finger is down already.
+finger_down :: proc(x, y: f64) -> int {
+	f: ^Finger
+	for &s in g_headless.fingers do if s.id == 0 {
+		f = &s
+		break
+	}
+	if f == nil do return 0
+	g_headless.finger_seq += 1
+	f^ = {id = g_headless.finger_seq, pos = {x, y}, start = {x, y}}
+	hv := headless_hit(x, y, true)
+	aw, ok := auto_widget_above(hv)
+	if !ok || aw.kind != .Canvas {
+		for t := tv_of(hv); t != nil; t = t.parent do if t.kind == .List {
+			f.list = t
+			break
+		}
+		return f.id
+	}
+	h := (^Canvas_State)(aw.ptr)
+	f.canvas, f.serial = h, aw.serial
+	for &o in g_headless.fingers {
+		if o.id == 0 || o.id == f.id || o.ignored || finger_canvas(&o) != h do continue
+		if h.canvas.on_scale == nil || g_headless.pinch.a != 0 {
+			f.ignored = true
+			return f.id
+		}
+		d := f.pos - o.pos
+		g_headless.pinch = {canvas = h, serial = f.serial, a = o.id, b = f.id, span = math.hypot(d.x, d.y), vspan = abs(d.y), angle = math.atan2(d.y, d.x)}
+		o.interrupted, f.interrupted = true, true
+		m := finger_local(h, (o.pos + f.pos) / 2)
+		canvas_scale_notify(h, .Down, 1, 1, m.x, m.y)
+		return f.id
+	}
+	headless_chrome_tap(h.root) // the keyboard focus, for a canvas with on_key
+	l := finger_local(h, f.pos)
+	canvas_pointer_notify(h, .Down, l.x, l.y, touch = !g_headless.mouse)
+	return f.id
+}
+
+// Moves a finger to a window point. A pinch's finger only moves: finger_pinch reports it.
+finger_move :: proc(f: ^Finger, to: [2]f64) {
+	dy := to.y - f.pos.y
+	f.pos = to
+	f.moved = max(f.moved, math.hypot(to.x - f.start.x, to.y - f.start.y))
+	if f.ignored || f.interrupted do return
+	if h := finger_canvas(f); h != nil {
+		l := finger_local(h, to)
+		canvas_pointer_notify(h, .Move, l.x, l.y, touch = !g_headless.mouse)
+	} else if f.list != nil && slice.contains(g_headless.views[:], f.list) {
+		f.list.scroll -= dy // the content follows the finger
+		headless_sync()
+	}
+}
+
+// Whether the finger is one of the running pinch's.
+finger_pinching :: proc(f: ^Finger) -> bool {
+	p := &g_headless.pinch
+	return p.a != 0 && (p.a == f.id || p.b == f.id)
+}
+
+// The pinch's Move (after its fingers moved), Up or Cancel (which end it), as the fingers are now.
+finger_pinch :: proc(kind: Pointer) {
+	p := &g_headless.pinch
+	if p.a == 0 do return
+	a, b := finger_of(p.a), finger_of(p.b)
+	h := p.canvas
+	if a == nil || b == nil || !auto_registered(h, p.serial) {
+		p^ = {}
+		return
+	}
+	d := b.pos - a.pos
+	angle := math.atan2(d.y, d.x)
+	turn := angle - p.angle
+	for turn > math.PI do turn -= 2 * math.PI
+	for turn < -math.PI do turn += 2 * math.PI
+	p.turn += turn * 180 / math.PI
+	p.angle = angle
+	span := math.hypot(d.x, d.y)
+	scale := p.span > 0 ? span / p.span : 1
+	vscale := p.vspan > 0 ? abs(d.y) / p.vspan : 1
+	rotation := p.turn
+	m := finger_local(h, (a.pos + b.pos) / 2)
+	if kind != .Move do p^ = {}
+	canvas_scale_notify(h, kind, scale, vscale, m.x, m.y, rotation = rotation)
+}
+
+// Lifts a finger (or the platform takes it: `cancel`).
+finger_up :: proc(f: ^Finger, cancel: bool) {
+	defer f^ = {}
+	if finger_pinching(f) {
+		finger_pinch(cancel ? .Cancel : .Up)
+		return
+	}
+	if f.ignored || f.interrupted do return
+	if f.canvas != nil {
+		h := finger_canvas(f)
+		if h == nil do return
+		l := finger_local(h, f.pos)
+		canvas_pointer_notify(h, cancel ? .Cancel : .Up, l.x, l.y, touch = !g_headless.mouse)
+	} else if !cancel && f.moved < FINGER_SLOP {
+		automation_tap(f.pos.x, f.pos.y)
+	}
 }
 
 // ---- the layout check ----
@@ -915,6 +1099,7 @@ core_reset :: proc() {
 	g_file_request = nil
 	g_theme, g_dark, g_theme_live = {}, false, false
 	g_keyboard_inset = 0
+	g_clock = nil
 	g_window = {}
 	g_back, g_immersive = {}, false
 	g_auto = {}

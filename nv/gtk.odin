@@ -63,6 +63,7 @@ PANGO_STYLE_ITALIC :: i32(2)
 CAIRO_FONT_SLANT_ITALIC :: i32(1)
 CAIRO_FONT_WEIGHT_BOLD  :: i32(1)
 CAIRO_FILTER_NEAREST    :: i32(3)
+CAIRO_EXTEND_PAD        :: i32(3)
 
 GdkRectangle :: struct {
 	x, y, width, height: i32,
@@ -315,6 +316,7 @@ foreign cairo {
 	cairo_set_source_surface     :: proc(cr: ^cairo_t, surface: ^cairo_surface_t, x, y: f64) ---
 	cairo_get_source             :: proc(cr: ^cairo_t) -> ^cairo_pattern_t ---
 	cairo_pattern_set_filter     :: proc(pattern: ^cairo_pattern_t, filter: i32) ---
+	cairo_pattern_set_extend     :: proc(pattern: ^cairo_pattern_t, extend: i32) ---
 	cairo_image_surface_create   :: proc(format: i32, width, height: i32) -> ^cairo_surface_t ---
 	cairo_image_surface_get_data :: proc(surface: ^cairo_surface_t) -> [^]u8 ---
 	cairo_image_surface_get_stride :: proc(surface: ^cairo_surface_t) -> i32 ---

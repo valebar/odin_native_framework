@@ -38,6 +38,27 @@ _bitmap_free :: proc(b: ^Bitmap) {
 	cairo_surface_destroy((^cairo_surface_t)(b.native))
 }
 
+// Painted into a w × h ARGB32 surface (cairo's default GOOD filter), which becomes the bitmap.
+@(private)
+_bitmap_scale :: proc(b: ^Bitmap, w, h: int) -> bool {
+	src := (^cairo_surface_t)(b.native)
+	surface := cairo_image_surface_create(CAIRO_FORMAT_ARGB32, i32(w), i32(h))
+	if cairo_image_surface_get_data(surface) == nil { // an error surface (out of memory)
+		cairo_surface_destroy(surface)
+		return false
+	}
+	cr := cairo_create(surface)
+	cairo_scale(cr, f64(w) / f64(b.width), f64(h) / f64(b.height))
+	cairo_set_source_surface(cr, src, 0, 0)
+	cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD) // edges stay opaque
+	cairo_paint_with_alpha(cr, 1)
+	cairo_destroy(cr)
+	cairo_surface_flush(surface)
+	cairo_surface_destroy(src)
+	b.native = surface
+	return true
+}
+
 @(private)
 _draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alpha: f32) {
 	if gl_of(p) != nil { gl_draw_image(p, b, x, y, w, h, smooth, alpha); return }

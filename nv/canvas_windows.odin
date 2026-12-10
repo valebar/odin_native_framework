@@ -44,6 +44,8 @@ foreign import gdiplus "system:gdiplus.lib"
 @(private) GP_LINE_CAP_ROUND      :: i32(2)
 @(private) GP_INTERPOLATION_HIGH_QUALITY_BICUBIC :: i32(7)
 @(private) GP_PIXEL_OFFSET_HALF                  :: i32(4)
+@(private) GP_WRAP_TILE_FLIP_XY  :: i32(3)
+@(private) GP_UNIT_PIXEL         :: i32(2)
 @(private) GP_LINE_JOIN_MITER     :: i32(0)
 @(private) GP_LINE_JOIN_ROUND     :: i32(2)
 @(private) GP_COMBINE_INTERSECT   :: i32(1)
@@ -125,6 +127,11 @@ foreign gdiplus {
 	GdipDrawImageRect       :: proc(graphics: GpGraphics, image: GpImage, x, y, w, h: f32) -> i32 ---
 	GdipSetInterpolationMode :: proc(graphics: GpGraphics, mode: i32) -> i32 ---
 	GdipSetPixelOffsetMode  :: proc(graphics: GpGraphics, mode: i32) -> i32 ---
+	GdipGetImageGraphicsContext :: proc(image: GpImage, graphics: ^GpGraphics) -> i32 ---
+	GdipCreateImageAttributes :: proc(attrs: ^rawptr) -> i32 ---
+	GdipSetImageAttributesWrapMode :: proc(attrs: rawptr, wrap: i32, argb: u32, clamp: win.BOOL) -> i32 ---
+	GdipDisposeImageAttributes :: proc(attrs: rawptr) -> i32 ---
+	GdipDrawImageRectRect   :: proc(graphics: GpGraphics, image: GpImage, dx, dy, dw, dh, sx, sy, sw, sh: f32, unit: i32, attrs: rawptr, abort: rawptr, abort_data: rawptr) -> i32 ---
 	GdipSaveImageToStream   :: proc(image: GpImage, stream: ^win.IStream, clsid: ^win.GUID, params: rawptr) -> i32 ---
 }
 

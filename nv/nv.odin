@@ -1329,6 +1329,14 @@ Modifiers :: bit_set[Modifier; u8]
 
 @(private) g_modifiers: Modifiers
 
+// The core's clock for its animations and press timing; the widget tester sets g_clock to its fake one.
+@(private) g_clock: proc() -> time.Tick
+
+@(private)
+clock_tick :: proc() -> time.Tick {
+	return g_clock != nil ? g_clock() : time.tick_now()
+}
+
 // The modifier keys held during the canvas callback that runs (on_pointer, on_scroll, on_scale);
 // empty outside one and where the platform has no keyboard to read them from (iOS).
 modifiers :: proc "contextless" () -> Modifiers {
@@ -1920,13 +1928,15 @@ painter_pop_all :: proc(p: ^Painter) {
 // `bitmap_free` drops the caller's reference, and a widget showing the bitmap holds its own, so
 // the app can free a bitmap right after handing it to a widget.
 Bitmap :: struct {
-	native:  rawptr, // CGImageRef / android.graphics.Bitmap global ref / cairo_surface_t* / GpBitmap*
-	extra:   rawptr, // Windows: the IStream GDI+ decodes from lazily
-	width:   int,    // px
-	height:  int,
-	refs:    int,
-	rgba:    bool,   // made from pixels (bitmap_from_rgba): bitmap_set_rgba can replace them
-	version: u64,    // the pixels' stamp: new for every bitmap and every bitmap_set_rgba, never reused
+	native:        rawptr, // CGImageRef / android.graphics.Bitmap global ref / cairo_surface_t* / GpBitmap*
+	extra:         rawptr, // Windows: the IStream GDI+ decodes from lazily
+	width:         int,    // px: the pixels kept
+	height:        int,
+	source_width:  int,    // the image's own size, for layout, when bitmap_from_bytes' max_px kept fewer pixels (0: width × height)
+	source_height: int,
+	refs:          int,
+	rgba:          bool,   // made from pixels (bitmap_from_rgba): bitmap_set_rgba can replace them
+	version:       u64,    // the pixels' stamp: new for every bitmap and every bitmap_set_rgba, never reused
 }
 
 @(private) g_bitmap_version: u64
@@ -1938,8 +1948,10 @@ bitmap_stamp :: proc(b: ^Bitmap) {
 }
 
 // Decodes PNG or JPEG bytes with the platform's decoder; nil if they are not an image. `data` is
-// not kept.
-bitmap_from_bytes :: proc(data: []u8) -> ^Bitmap {
+// not kept. With `max_px`, an image whose longer side is past it is kept scaled down to it (aspect
+// kept), so it holds max_px² · 4 bytes at most; the full decode is freed at once. On the web the
+// browser holds the pixels and `max_px` is ignored.
+bitmap_from_bytes :: proc(data: []u8, max_px := 0) -> ^Bitmap {
 	if len(data) == 0 do return nil
 	b := new(Bitmap)
 	b.refs = 1
@@ -1947,14 +1959,34 @@ bitmap_from_bytes :: proc(data: []u8) -> ^Bitmap {
 		free(b)
 		return nil
 	}
+	if w, h, scale := bitmap_fit(b.width, b.height, max_px); scale {
+		// A failed scale keeps the full image.
+		if g_backend.bitmap_scale(b, w, h) do b.source_width, b.source_height, b.width, b.height = b.width, b.height, w, h
+	}
 	bitmap_stamp(b)
 	return b
 }
 
+// The image's own size, as layout takes it (bitmap_from_bytes' max_px may have kept fewer pixels).
+bitmap_size :: proc "contextless" (b: ^Bitmap) -> (w, h: int) {
+	if b.source_width > 0 && b.source_height > 0 do return b.source_width, b.source_height
+	return b.width, b.height
+}
+
+// The size an image of `width` × `height` is kept at under `max_px` (0: any), and whether that is
+// smaller.
+bitmap_fit :: proc(width, height, max_px: int) -> (w, h: int, smaller: bool) {
+	side := max(width, height)
+	if max_px <= 0 || side <= max_px do return width, height, false
+	s := f64(max_px) / f64(side)
+	return max(1, int(f64(width) * s + 0.5)), max(1, int(f64(height) * s + 0.5)), true
+}
+
 // Loads an image file. A relative path names one of the app's assets: `app/assets/`, which the
 // build scripts copy next to the executable (desktop), into the app bundle (iOS) or into the APK.
-bitmap_from_file :: proc(path: string) -> ^Bitmap {
-	return bitmap_from_bytes(g_backend.asset_read(path, context.temp_allocator))
+// `max_px` as bitmap_from_bytes takes it.
+bitmap_from_file :: proc(path: string, max_px := 0) -> ^Bitmap {
+	return bitmap_from_bytes(g_backend.asset_read(path, context.temp_allocator), max_px)
 }
 
 // A bitmap of `width` × `height` pixels: RGBA8 with straight alpha, rows top-down, `width * 4`
@@ -1992,9 +2024,10 @@ asset_read :: proc(path: string, allocator := context.allocator) -> ([]u8, bool)
 // Downloads and decodes an image in the background. `on_load` runs later on the UI thread with
 // the bitmap, which the caller then owns, or nil if the download or the decode failed. On the web
 // an <img> loads it, so a server without CORS headers works (http_get's fetch() needs them).
-bitmap_fetch :: proc(url: string, on_load: proc(user: rawptr, b: ^Bitmap), user: rawptr, loc := #caller_location) {
+// `max_px` as bitmap_from_bytes takes it.
+bitmap_fetch :: proc(url: string, on_load: proc(user: rawptr, b: ^Bitmap), user: rawptr, max_px := 0, loc := #caller_location) {
 	f := new(Fetch, nv_heap())
-	f^ = {url = strings.clone(url, nv_heap()), user_agent = strings.clone("nv", nv_heap()), on_load = on_load, user = user, ctx = context, site = app_site(loc)}
+	f^ = {url = strings.clone(url, nv_heap()), user_agent = strings.clone("nv", nv_heap()), on_load = on_load, user = user, max_px = max_px, ctx = context, site = app_site(loc)}
 	g_backend.fetch_start(f)
 }
 
@@ -2312,6 +2345,7 @@ font_retain :: proc(f: ^Font) -> ^Font {
 	on_load:    proc(user: rawptr, b: ^Bitmap),           // bitmap_fetch
 	on_done:    proc(user: rawptr, status: int, data: []u8), // http_get
 	user:       rawptr,
+	max_px:     int, // bitmap_fetch's
 	ctx:        runtime.Context,
 	site:       runtime.Source_Code_Location, // the app's call, for the log
 }
@@ -2347,7 +2381,7 @@ fetch_notify :: proc(f: ^Fetch) {
 		f.on_done(f.user, f.status, f.data)
 		return
 	}
-	b := f.status / 100 == 2 ? bitmap_from_bytes(f.data) : nil
+	b := f.status / 100 == 2 ? bitmap_from_bytes(f.data, f.max_px) : nil
 	if f.on_load != nil {
 		f.on_load(f.user, b)
 	} else {
@@ -2638,7 +2672,7 @@ image_create :: proc(i: Image, loc := #caller_location) -> Image_Handle {
 		t := new(Image_Fetch, nv_heap())
 		t^ = {h, h.seq}
 		h.fetch = t
-		bitmap_fetch(i.url, image_fetched, t, loc)
+		bitmap_fetch(i.url, image_fetched, t, loc = loc)
 	}
 	return handle_of(h)
 }
@@ -2690,7 +2724,8 @@ image_fetched :: proc(user: rawptr, b: ^Bitmap) {
 image_natural_size :: proc "contextless" (h: ^Image_State) -> [2]f64 {
 	s := [2]f64{h.image.width, h.image.height}
 	if h.bitmap == nil do return s
-	bw, bh := f64(h.bitmap.width), f64(h.bitmap.height)
+	sw, sh := bitmap_size(h.bitmap)
+	bw, bh := f64(sw), f64(sh)
 	switch {
 	case s.x <= 0 && s.y <= 0: s = {bw, bh}
 	case s.x <= 0:             s.x = s.y * bw / bh // one side given: keep the aspect ratio
@@ -2702,7 +2737,8 @@ image_natural_size :: proc "contextless" (h: ^Image_State) -> [2]f64 {
 // Where the bitmap goes in a w × h view, for the backends that draw it themselves.
 @(private)
 image_fit_rect :: proc "contextless" (fit: Fit, b: ^Bitmap, w, h: f64) -> [4]f64 {
-	bw, bh := f64(b.width), f64(b.height)
+	sw, sh := bitmap_size(b)
+	bw, bh := f64(sw), f64(sh)
 	if fit == .Fill || bw <= 0 || bh <= 0 do return {0, 0, w, h}
 	s := fit == .Contain ? min(w / bw, h / bh) : max(w / bw, h / bh)
 	return {(w - bw * s) / 2, (h - bh * s) / 2, bw * s, bh * s}
@@ -2742,7 +2778,7 @@ progress_create :: proc(p: Progress, loc := #caller_location) -> Progress_Handle
 	h.progress = p
 	if h.progress.stroke <= 0 do h.progress.stroke = 4
 	if h.progress.size <= 0 do h.progress.size = 36
-	h.start = time.tick_now()
+	h.start = clock_tick()
 	h.canvas = state(canvas_create({on_draw = progress_draw, user = h}, loc))
 	size := h.progress.size
 	h.container = state(container_create({child = h.canvas.root, width = size, height = size}))
@@ -2790,7 +2826,7 @@ progress_draw :: proc(user: rawptr, p: ^Painter, w, h: f64) {
 	if v, ok := pr.value.?; ok {
 		start, sweep = -90, clamp(v, 0, 1) * 360
 	} else {
-		start, sweep = progress_arc(time.duration_milliseconds(time.tick_since(ph.start)))
+		start, sweep = progress_arc(time.duration_milliseconds(time.tick_diff(ph.start, clock_tick())))
 		canvas_redraw(handle_of(ph.canvas)) // the next frame
 	}
 	if sweep > 0 do stroke_arc(p, cx, cy, r, start, sweep, color, pr.stroke)

@@ -46,6 +46,20 @@ _bitmap_decode :: proc(b: ^Bitmap, data: []u8) -> bool {
 	return true
 }
 
+// Bitmap.createScaledBitmap (filtered); the full one was never handed out, so its pixels go at once.
+@(private)
+_bitmap_scale :: proc(b: ^Bitmap, w, h: int) -> bool {
+	env := g_android.env
+	scaled := bitmap_create_scaled_bitmap(env, jobject(b.native), w, h, true)
+	if scaled == nil do return false
+	defer jni_delete_local_ref(env, scaled)
+	old := jobject(b.native)
+	b.native = rawptr(jni_new_global_ref(env, scaled))
+	bitmap_recycle(env, old)
+	jni_delete_global_ref(env, old)
+	return true
+}
+
 // No recycle(): an ImageView may still draw it, and the GC frees it once nothing does.
 @(private)
 _bitmap_free :: proc(b: ^Bitmap) {
