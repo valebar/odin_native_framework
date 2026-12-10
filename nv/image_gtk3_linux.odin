@@ -47,6 +47,10 @@ _image_init :: proc(h: ^Image_State) {
 	h.view = area // owned by the tree; a download that lands after the scope died is dropped (image_dispose)
 }
 
+_image_set_bitmap :: proc(h: ^Image_State) {
+	gtk_widget_queue_draw((^GtkWidget)(h.view))
+}
+
 on_image_draw :: proc "c" (area: ^GtkWidget, cr: ^cairo_t, user: gpointer) -> gboolean {
 	h := (^Image_State)(user)
 	if h.bitmap == nil do return false

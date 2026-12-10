@@ -17,7 +17,7 @@ import win "core:sys/windows"
 
 @(private)
 _list_init :: proc(h: ^List_State) {
-	container := win.CreateWindowExW(0, wstr(CLASS_LIST), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
+	container := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_LIST), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 
 	style := win.WS_CHILD | win.WS_VISIBLE | win.WS_TABSTOP | win.LVS_REPORT | win.LVS_OWNERDATA |

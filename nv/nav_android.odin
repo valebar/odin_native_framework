@@ -256,11 +256,11 @@ jni_on_create_menu :: proc "c" (env: JNI_Env, _: jclass, menu: jobject) {
 		item := jni_call_object(env, menu, &jm_menu_add, jv_int(0), jv_int(i + 1), jv_int(i), jv_obj(title))
 		jni_delete_local_ref(env, title)
 		if item == nil do continue
-		if icon := android_icon_drawable(env, h.action.icon, theme_palette().text); icon != nil {
-			jni_delete_local_ref(env, menu_item_set_icon_drawable(env, item, icon))
-			jni_delete_local_ref(env, icon)
-		} else if id := android_icon_res(env, h.action.icon); id != 0 {
-			jni_delete_local_ref(env, menu_item_set_icon(env, item, id))
+		if icon := android_icon_image(env, h.action.icon, theme_palette().text); icon.drawable != nil {
+			jni_delete_local_ref(env, menu_item_set_icon_drawable(env, item, icon.drawable))
+			jni_delete_local_ref(env, icon.drawable)
+		} else if icon.res != 0 {
+			jni_delete_local_ref(env, menu_item_set_icon(env, item, icon.res))
 		}
 		menu_item_set_show_as_action(env, item, MENU_SHOW_AS_ACTION_IF_ROOM)
 		jni_delete_local_ref(env, item)

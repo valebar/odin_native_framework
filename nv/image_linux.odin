@@ -3,8 +3,8 @@
 package nv
 
 // Linux image backend. GTK decodes (image_gtk4_linux.odin / image_gtk3_linux.odin), and the pixels
-// go once into a cairo image surface, which is all the bitmap keeps: both the canvas and the
-// widget draw with cairo. The widget is a drawing area the core sizes. Downloads use libcurl on the worker thread (fetch_thread.odin) and come back through
+// go once into a cairo image surface, which is all the bitmap keeps: the canvas draws it with
+// cairo, GTK 4's widget is a GtkPicture of a texture made from it, GTK 3's a drawing area. Downloads use libcurl on the worker thread (fetch_thread.odin) and come back through
 // g_idle_add_full at the paint's priority, which is thread-safe.
 
 import "base:runtime"
@@ -79,10 +79,6 @@ _draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alph
 	cairo_restore(cr)
 }
 
-@(private)
-_image_set_bitmap :: proc(h: ^Image_State) {
-	gtk_widget_queue_draw((^GtkWidget)(h.view))
-}
 
 // Runs on the worker thread, with its own context: allocates with nv_heap only. The body of any
 // status (no FAILONERROR) and the status from CURLINFO_RESPONSE_CODE.

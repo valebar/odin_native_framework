@@ -797,6 +797,12 @@ text_view_set_compound_drawables_relative_with_intrinsic_bounds :: proc "context
 	jni_call_void(env, self, &jm_text_view_set_compound_drawables_relative_with_intrinsic_bounds, jv_int(start), jv_int(top), jv_int(end), jv_int(bottom))
 }
 
+// android.widget.TextView.setCompoundDrawablesRelativeWithIntrinsicBounds(android.graphics.drawable.Drawable, android.graphics.drawable.Drawable, android.graphics.drawable.Drawable, android.graphics.drawable.Drawable)
+jm_text_view_set_compound_drawables_start := Jni_Method{cls = &jc_text_view, name = "setCompoundDrawablesRelativeWithIntrinsicBounds", sig = "(Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V"}
+text_view_set_compound_drawables_start :: proc "contextless" (env: JNI_Env, self: jobject, start: jobject, top: jobject, end: jobject, bottom: jobject) {
+	jni_call_void(env, self, &jm_text_view_set_compound_drawables_start, jv_obj(start), jv_obj(top), jv_obj(end), jv_obj(bottom))
+}
+
 // android.widget.TextView.setCompoundDrawablePadding(int)
 jm_text_view_set_compound_drawable_padding := Jni_Method{cls = &jc_text_view, name = "setCompoundDrawablePadding", sig = "(I)V"}
 text_view_set_compound_drawable_padding :: proc "contextless" (env: JNI_Env, self: jobject, pad: int) {
@@ -1123,6 +1129,12 @@ image_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
 jm_image_view_set_image_resource := Jni_Method{cls = &jc_image_view, name = "setImageResource", sig = "(I)V"}
 image_view_set_image_resource :: proc "contextless" (env: JNI_Env, self: jobject, res: int) {
 	jni_call_void(env, self, &jm_image_view_set_image_resource, jv_int(res))
+}
+
+// android.widget.ImageView.setImageDrawable(android.graphics.drawable.Drawable)
+jm_image_view_set_image_drawable := Jni_Method{cls = &jc_image_view, name = "setImageDrawable", sig = "(Landroid/graphics/drawable/Drawable;)V"}
+image_view_set_image_drawable :: proc "contextless" (env: JNI_Env, self: jobject, drawable: jobject) {
+	jni_call_void(env, self, &jm_image_view_set_image_drawable, jv_obj(drawable))
 }
 
 // android.widget.ImageView.setColorFilter(int)

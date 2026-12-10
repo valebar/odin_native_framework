@@ -9,9 +9,10 @@ import win "core:sys/windows"
 
 @(private)
 _flex_create :: proc(f: Flex) -> View {
-	box := win.CreateWindowExW(0, wstr(CLASS_FLEX), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
+	box := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_FLEX), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, nil)
-	for c in f.children do win.SetParent(win.HWND(c.view), box)
+	// SetParent puts a child on top, and the z-order is the Tab order: the last one goes first.
+	#reverse for c in f.children do win.SetParent(win.HWND(c.view), box)
 	return View(box)
 }
 

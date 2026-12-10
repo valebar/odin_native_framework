@@ -32,7 +32,7 @@ _dialog_show :: proc(h: ^Dialog_State) {
 		win.SetLayeredWindowAttributes(scrim, 0, alpha, win.LWA_ALPHA)
 		h.scrim = rawptr(scrim)
 	}
-	card := win.CreateWindowExW(0, wstr(CLASS_DIALOG), nil,
+	card := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_DIALOG), nil,
 		win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN | win.WS_CLIPSIBLINGS, 0, 0, 0, 0, host, nil, g_windows.hinstance, h)
 	win.SetParent(win.HWND(h.body), card)
 	h.card = rawptr(card)
@@ -82,6 +82,8 @@ dialog_apply_modal :: proc() {
 	win.EnableWindow(g_windows.nav_back, enabled)
 	win.EnableWindow(g_windows.nav_menu, enabled)
 	for b in g_windows.nav_actions do win.EnableWindow(b, enabled)
+	if g_windows.nav_leading != nil do win.EnableWindow(g_windows.nav_leading, enabled)
+	if g_windows.nav_trailing != nil do win.EnableWindow(g_windows.nav_trailing, enabled)
 }
 
 // Places the top page's visible dialogs in the host's client rect: the scrim over all of it, the

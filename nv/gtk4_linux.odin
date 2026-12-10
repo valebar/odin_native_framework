@@ -92,6 +92,10 @@ foreign gtk4 {
 	gdk_texture_get_width      :: proc(texture: ^GdkTexture) -> i32 ---
 	gdk_texture_get_height     :: proc(texture: ^GdkTexture) -> i32 ---
 	gdk_texture_download       :: proc(texture: ^GdkTexture, data: [^]u8, stride: uint) ---
+	gdk_memory_texture_new     :: proc(width, height: i32, format: i32, bytes: ^GBytes, stride: uint) -> ^GdkTexture ---
+	gtk_picture_new             :: proc() -> ^GtkWidget ---
+	gtk_picture_set_paintable   :: proc(picture: ^GtkWidget, paintable: rawptr) ---
+	gtk_picture_set_content_fit :: proc(picture: ^GtkWidget, fit: i32) --- // GTK 4.8
 
 	gtk_widget_add_controller            :: proc(widget: ^GtkWidget, controller: ^GtkEventController) ---
 	gtk_gesture_drag_new                 :: proc() -> ^GtkEventController ---

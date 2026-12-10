@@ -2,23 +2,40 @@
 #+private
 package nv
 
-// macOS image backend: an NSView subclass, NVImageView, registered at runtime. NSImageView has no
-// aspect-fill mode, so the view draws the CGImage itself (cg.odin) at image_fit_rect; it is
-// flipped like the canvas; the core places it at its natural size (image_natural_size).
+// macOS image backend: a layer-backed NSView subclass, NVImageView, registered at runtime, whose
+// updateLayer hands the CGImage to its CALayer (NSImageView has no aspect-fill mode; a layer's
+// contentsGravity has all three fits). Core Animation scales and composites it, the view clips a
+// Cover; the core places it at its natural size (image_natural_size). drawRect: draws the same
+// for an offscreen render (cacheDisplayInRect:, automation_png), which skips the layer.
 
 import NS "core:sys/darwin/Foundation"
 import AK "vendor:darwin/AppKit"
+
+foreign import quartzcore "system:QuartzCore.framework"
+
+@(default_calling_convention = "c", private)
+foreign quartzcore {
+	kCAGravityResizeAspect:     ^NS.String
+	kCAGravityResizeAspectFill: ^NS.String
+	kCAGravityResize:           ^NS.String
+	kCAFilterTrilinear:         ^NS.String
+}
 
 @(private) image_class: NS.Class
 
 @(private)
 _image_init :: proc(h: ^Image_State) {
 	cls := objc_class(&image_class, "NVImageView", "NSView", {
+		{"wantsUpdateLayer", auto_cast canvas_yes, "B@:"},
+		{"updateLayer", auto_cast image_update_layer, "v@:"},
 		{"drawRect:", auto_cast image_draw_rect, "v@:{CGRect={CGPoint=dd}{CGSize=dd}}"},
 		{"isFlipped", auto_cast canvas_yes, "B@:"},
 	})
 	obj := objc_alloc_with_handle(cls, h)
 	view := objc_own(send(^AK.View, (^AK.View)(obj), "initWithFrame:", NS.Rect{}))
+	send(nil, view, "setWantsLayer:", NS.BOOL(true))
+	// updateLayer on every setNeedsDisplay:, never drawRect:
+	send(nil, view, "setLayerContentsRedrawPolicy:", NS.Integer(1)) // NSViewLayerContentsRedrawOnSetNeedsDisplay
 
 	h.root = View(view)
 	h.view = view
@@ -28,6 +45,23 @@ _image_init :: proc(h: ^Image_State) {
 _image_set_bitmap :: proc(h: ^Image_State) {
 	view := (^AK.View)(h.view)
 	send(nil, view, "setNeedsDisplay:", NS.BOOL(true))
+}
+
+@(private)
+image_update_layer :: proc "c" (self: NS.id, _: NS.SEL) {
+	h := objc_handle(self, Image_State)
+	layer := send(^NS.Object, (^NS.Object)(self), "layer")
+	if layer == nil do return
+	gravity: ^NS.String
+	switch h.image.fit {
+	case .Contain: gravity = kCAGravityResizeAspect
+	case .Cover:   gravity = kCAGravityResizeAspectFill
+	case .Fill:    gravity = kCAGravityResize
+	}
+	send(nil, layer, "setContentsGravity:", gravity)
+	send(nil, layer, "setMasksToBounds:", NS.BOOL(true))
+	send(nil, layer, "setMinificationFilter:", kCAFilterTrilinear) // mipmaps: a large photo shown small doesn't alias
+	send(nil, layer, "setContents:", h.bitmap != nil ? NS.id(h.bitmap.native) : NS.id(nil))
 }
 
 @(private)

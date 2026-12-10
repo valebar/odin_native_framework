@@ -13,7 +13,7 @@ import win "core:sys/windows"
 
 @(private)
 _input_init :: proc(h: ^Input_State) {
-	container := win.CreateWindowExW(0, wstr(CLASS_INPUT), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
+	container := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_INPUT), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 
 	style := win.WS_CHILD | win.WS_VISIBLE | win.WS_TABSTOP | win.ES_AUTOHSCROLL
@@ -113,6 +113,10 @@ input_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, 
 @(private)
 edit_subclass_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM, id: win.UINT_PTR, ref: win.DWORD_PTR) -> win.LRESULT {
 	switch msg {
+	case win.WM_GETDLGCODE: // Return is on_submit's, not the dialog manager's
+		if m := (^win.MSG)(uintptr(lparam)); m != nil && m.wParam == win.VK_RETURN {
+			return win.DefSubclassProc(hwnd, msg, wparam, lparam) | DLGC_WANTALLKEYS
+		}
 	case win.WM_CHAR:
 		if wparam == win.VK_RETURN {
 			h := (^Input_State)(uintptr(ref))

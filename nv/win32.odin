@@ -61,6 +61,7 @@ foreign user32 {
 	MapWindowPoints :: proc(from, to: win.HWND, points: [^]win.POINT, count: win.UINT) -> i32 ---
 	GetAncestor :: proc(hwnd: win.HWND, flags: win.UINT) -> win.HWND ---
 	WindowFromPoint :: proc(pt: win.POINT) -> win.HWND ---
+	GetNextDlgTabItem :: proc(hDlg, hCtl: win.HWND, bPrevious: win.BOOL) -> win.HWND ---
 }
 
 MWMO_INPUTAVAILABLE :: 0x0004
@@ -292,3 +293,7 @@ in_light_dialog :: proc "contextless" (hwnd: win.HWND) -> bool {
 	}
 	return false
 }
+
+// WM_CHANGEUISTATE: show the keyboard cues (focus), as the dialog manager does on Tab.
+@(private) UIS_CLEAR      :: 2
+@(private) UISF_HIDEFOCUS :: 1

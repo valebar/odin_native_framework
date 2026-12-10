@@ -49,7 +49,7 @@ import win "core:sys/windows"
 
 @(private)
 nav_create_host :: proc(wnd: win.HWND) {
-	host := win.CreateWindowExW(0, wstr(CLASS_NAV), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
+	host := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_NAV), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, wnd, nil, g_windows.hinstance, nil)
 	g_windows.root = host
 
@@ -204,7 +204,7 @@ nav_draw_button :: proc(dis: ^DRAWITEMSTRUCT) {
 // under the dialog windows over it.
 @(private)
 _nav_push :: proc(e: ^Page_State) {
-	host := win.CreateWindowExW(0, wstr(CLASS_PAGE), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN | win.WS_CLIPSIBLINGS,
+	host := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_PAGE), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN | win.WS_CLIPSIBLINGS,
 		0, 0, 0, 0, g_windows.root, nil, g_windows.hinstance, nil)
 	win.SetWindowLongPtrW(host, win.GWLP_USERDATA, win.LONG_PTR(uintptr(e)))
 	e.native = rawptr(host)
@@ -282,12 +282,15 @@ nav_set_leading :: proc(e: ^Page_State) {
 	if v == g_windows.nav_leading do return
 	if old := g_windows.nav_leading; old != nil {
 		win.ShowWindow(old, win.SW_HIDE)
+		win.EnableWindow(old, true) // its page root carries a modal dialog's disable
 		win.SetParent(old, g_windows.nav_leading_home)
 	}
 	g_windows.nav_leading, g_windows.nav_leading_home = v, win.HWND(e.root)
 	if v == nil do return
 	win.SetWindowLongPtrW(v, win.GWL_STYLE, win.GetWindowLongPtrW(v, win.GWL_STYLE) | win.LONG_PTR(win.WS_CLIPSIBLINGS))
 	win.SetParent(v, g_windows.root)
+	win.SetWindowPos(v, g_windows.nav_menu, 0, 0, 0, 0, win.SWP_NOMOVE | win.SWP_NOSIZE | win.SWP_NOACTIVATE) // Tab order: after back / menu
+	win.EnableWindow(v, win.BOOL(dialog_top_modal() == nil))
 	win.ShowWindow(v, e.bar_hidden ? win.SW_HIDE : win.SW_SHOW)
 }
 
@@ -298,12 +301,15 @@ nav_set_trailing :: proc(e: ^Page_State) {
 	if v == g_windows.nav_trailing do return
 	if old := g_windows.nav_trailing; old != nil {
 		win.ShowWindow(old, win.SW_HIDE)
+		win.EnableWindow(old, true) // its page root carries a modal dialog's disable
 		win.SetParent(old, g_windows.nav_trailing_home)
 	}
 	g_windows.nav_trailing, g_windows.nav_trailing_home = v, win.HWND(e.root)
 	if v == nil do return
 	win.SetWindowLongPtrW(v, win.GWL_STYLE, win.GetWindowLongPtrW(v, win.GWL_STYLE) | win.LONG_PTR(win.WS_CLIPSIBLINGS))
 	win.SetParent(v, g_windows.root)
+	win.SetWindowPos(v, g_windows.nav_title, 0, 0, 0, 0, win.SWP_NOMOVE | win.SWP_NOSIZE | win.SWP_NOACTIVATE) // Tab order: after the title, before the actions
+	win.EnableWindow(v, win.BOOL(dialog_top_modal() == nil))
 	win.ShowWindow(v, e.bar_hidden ? win.SW_HIDE : win.SW_SHOW)
 }
 
@@ -350,6 +356,9 @@ nav_rebuild_actions :: proc(e: ^Page_State) {
 		append(&g_windows.nav_actions, b)
 	}
 	win.ShowWindow(g_windows.nav_title, nav_bar_shown() ? win.SW_SHOW : win.SW_HIDE) // the bar may appear or vanish with the root's actions
+	// The page under the bar's controls (new windows start at the bottom; SetParent raised the
+	// page's root): Tab visits the bar first. The pages below are hidden; dialogs raise themselves.
+	if e.native != nil do win.SetWindowPos(win.HWND(e.native), win.HWND_BOTTOM, 0, 0, 0, 0, win.SWP_NOMOVE | win.SWP_NOSIZE | win.SWP_NOACTIVATE)
 }
 
 // Whether the focus is on a bar control: back, menu, an action, or inside the leading / trailing view.

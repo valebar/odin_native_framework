@@ -70,6 +70,8 @@ test_svg_path_commands :: proc(t: ^testing.T) {
 @(test)
 test_svg_material_icons :: proc(t: ^testing.T) {
 	for d, icon in material_icon_paths {
+		// Android's FAB and tabs draw from these, so an icon without one would show nothing there
+		testing.expectf(t, (d == "") == (icon == .None), "%v: path %q", icon, d)
 		if d == "" do continue
 		l: Svg_Log
 		log := svg_log(&l, d)

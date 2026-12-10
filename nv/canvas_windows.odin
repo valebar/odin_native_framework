@@ -877,6 +877,11 @@ canvas_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		if h.canvas.on_key != nil do return DLGC_WANTALLKEYS | DLGC_WANTARROWS | DLGC_WANTTAB
 	case win.WM_KEYDOWN, win.WM_KEYUP:
 		if key, ok := canvas_vk(wparam); ok && canvas_key_notify(h, key, msg == win.WM_KEYDOWN, canvas_mods()) do return 0
+		if msg == win.WM_KEYDOWN && wparam == win.VK_TAB { // declined: Tab goes on, as the dialog manager's would
+			back := win.GetKeyState(win.VK_SHIFT) < 0
+			if next := GetNextDlgTabItem(g_windows.parking, hwnd, win.BOOL(back)); next != nil && next != hwnd do win.SetFocus(next)
+			return 0
+		}
 	case win.WM_KILLFOCUS:
 		canvas_key_blur(h)
 	case win.WM_SETCURSOR:

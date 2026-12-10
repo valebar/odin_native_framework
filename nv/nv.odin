@@ -2652,7 +2652,7 @@ Image_Handle :: Handle(Image_State)
 	image:  Image,   // image.bitmap and image.url are not used past image_create (see bitmap)
 	ctx:    runtime.Context,
 	root:   View,    // view embedded by the app
-	view:   rawptr,  // NVImageView* / ImageView / GtkDrawingArea* / NVImage HWND; the handle holds a reference
+	view:   rawptr,  // NVImageView* / ImageView / GtkPicture* (GTK 3: GtkDrawingArea*) / NVImage HWND; the handle holds a reference
 	bitmap: ^Bitmap, // the one shown; owned reference
 	seq:    int,     // bumped by every image_set_bitmap, so a fetch that lost the race is dropped
 	fetch:  ^Image_Fetch, // the download of `url` in flight; the handle's death detaches it

@@ -123,7 +123,7 @@ Scaffold_Handle :: Handle(Scaffold_State)
 	scope:   ^Scope,
 	ctx:     runtime.Context,
 	root:    View,
-	control: rawptr, // NSButton* / UIButton* / ImageButton or Button / GtkButton* / NVFab HWND
+	control: rawptr, // NSButton* / UIButton* / ImageButton or Button / GtkButton* / the push button in the NVFab
 	target:  rawptr, // target / listener, where the platform needs one
 }
 

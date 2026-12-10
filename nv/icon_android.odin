@@ -21,7 +21,12 @@ package nv
 // `icon` at 24 dp in `color`, a local ref; nil when it has no path (android_icon_res has the rest).
 @(private)
 android_icon_drawable :: proc(env: JNI_Env, icon: Icon, color: Color) -> jobject {
-	d := android_icon_paths[icon]
+	return android_path_drawable(env, android_icon_paths[icon], color)
+}
+
+// SVG path data `d` on a 24-unit grid at 24 dp in `color`, a local ref; nil for "".
+@(private)
+android_path_drawable :: proc(env: JNI_Env, d: string, color: Color) -> jobject {
 	if d == "" do return nil
 	path := path_new(env)
 	defer jni_delete_local_ref(env, path)
@@ -50,4 +55,29 @@ android_icon_drawable :: proc(env: JNI_Env, icon: Icon, color: Color) -> jobject
 Android_Svg :: struct {
 	env:  JNI_Env,
 	path: jobject,
+}
+
+// An icon as a drawable (drawn from its path) or else a resource id: the zero value has neither.
+@(private)
+Android_Icon :: struct {
+	drawable: jobject, // a local ref the caller frees
+	res:      int,
+}
+
+// The FAB's and the tabs' icon, as the bar's actions get it (a drawn one, else android.R's), else
+// drawn from material_icon_paths, which has every icon: only .None has neither.
+@(private)
+android_icon_image :: proc(env: JNI_Env, icon: Icon, color: Color) -> Android_Icon {
+	if d := android_icon_drawable(env, icon, color); d != nil do return {drawable = d}
+	if res := android_icon_res(env, icon); res != 0 do return {res = res}
+	return {drawable = android_path_drawable(env, material_icon_paths[icon], color)}
+}
+
+@(private)
+android_image_view_set_icon :: proc(env: JNI_Env, v: jobject, icon: Android_Icon) {
+	if icon.drawable != nil {
+		image_view_set_image_drawable(env, v, icon.drawable)
+	} else {
+		image_view_set_image_resource(env, v, icon.res)
+	}
 }

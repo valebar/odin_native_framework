@@ -10,7 +10,7 @@ import win "core:sys/windows"
 
 @(private)
 _button_init :: proc(h: ^Button_State) {
-	container := win.CreateWindowExW(0, wstr(CLASS_BUTTON), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
+	container := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_BUTTON), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 
 	button := win.CreateWindowExW(0, wstr("Button"), wstr(h.button.title),

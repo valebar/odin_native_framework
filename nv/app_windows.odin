@@ -61,15 +61,25 @@ _run :: proc() {
 			}
 			for win.PeekMessageW(&msg, nil, 0, 0, win.PM_REMOVE) {
 				if msg.message == win.WM_QUIT do return
-				win.TranslateMessage(&msg)
-				win.DispatchMessageW(&msg)
+				dispatch_message(&msg)
 			}
 			continue
 		}
 		if win.GetMessageW(&msg, nil, 0, 0) <= 0 do return
-		win.TranslateMessage(&msg)
-		win.DispatchMessageW(&msg)
+		dispatch_message(&msg)
 	}
+}
+
+// The dialog manager first: Tab / Shift+Tab move the focus through the WS_TABSTOP controls (into
+// the WS_EX_CONTROLPARENT holders), arrows through a group, and Enter clicks the focused button
+// (window_proc). A control that wants a key says so in WM_GETDLGCODE (an input's Return, a canvas
+// with on_key). Characters skip it: it would read an '&' in a title as a mnemonic and click on a key.
+@(private)
+dispatch_message :: proc(msg: ^win.MSG) {
+	is_char := msg.message == win.WM_CHAR || msg.message == win.WM_SYSCHAR
+	if !is_char && win.IsDialogMessageW(g_windows.parking, msg) do return
+	win.TranslateMessage(msg)
+	win.DispatchMessageW(msg)
 }
 
 @(private)
@@ -135,6 +145,12 @@ window_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 	case win.WM_DESTROY:
 		win.PostQuitMessage(0)
 		return 0
+	case win.WM_COMMAND:
+		// The dialog manager's Enter on a push button arrives here, not at the button's parent
+		// (BN_CLICKED with the button): hand it on, as the button's own click would go.
+		b := win.HWND(uintptr(lparam))
+		if hwnd != g_windows.parking || b == nil || win.HIWORD(u32(wparam)) != win.BN_CLICKED || !win.IsChild(hwnd, b) do break
+		if p := win.GetParent(b); p != hwnd do return win.SendMessageW(p, msg, wparam, lparam)
 	case win.WM_COPYDATA: // a path send_open_file handed over (open_files_windows.odin)
 		if open_files_copydata(hwnd, (^win.COPYDATASTRUCT)(uintptr(lparam))) do return 1
 	}

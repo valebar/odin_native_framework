@@ -69,16 +69,18 @@ _fab_init :: proc(h: ^Fab_Handle) {
 	env := g_android.env
 	activity := g_android.activity
 	accent := android_argb(theme_palette().accent)
-	icon := android_icon_res(env, h.fab.icon)
-	if icon == 0 && h.fab.title == "" do icon = android_icon_res(env, .Add) // no image for it here
+	white := Color{1, 1, 1, 1}
+	icon := android_icon_image(env, h.fab.icon, white)
+	if icon == {} && h.fab.title == "" do icon = android_icon_image(env, .Add, white) // no image for it here
+	defer if icon.drawable != nil do jni_delete_local_ref(env, icon.drawable)
 	bg := gradient_drawable_new(env)
 	gradient_drawable_set_color(env, bg, accent)
 	b: jobject
-	if h.fab.title == "" && icon != 0 {
+	if h.fab.title == "" && icon != {} {
 		b = image_button_new(env, activity)
 		gradient_drawable_set_shape(env, bg, ANDROID_SHAPE_OVAL)
-		image_view_set_image_resource(env, b, icon)
-		image_view_set_color_filter(env, b, android_argb({1, 1, 1, 1}))
+		android_image_view_set_icon(env, b, icon)
+		image_view_set_color_filter(env, b, android_argb(white))
 		pad := android_dp(16) // a 24dp icon in the 56dp circle
 		view_set_padding(env, b, pad, pad, pad, pad)
 		view_set_minimum_width(env, b, android_dp(56))
@@ -86,11 +88,13 @@ _fab_init :: proc(h: ^Fab_Handle) {
 		b = button_new(env, activity)
 		gradient_drawable_set_corner_radius(env, bg, f32(android_dp(28)))
 		text_view_set_text(env, b, h.fab.title)
-		text_view_set_text_color(env, b, android_argb({1, 1, 1, 1}))
-		if icon != 0 {
-			text_view_set_compound_drawables_relative_with_intrinsic_bounds(env, b, icon, 0, 0, 0)
-			text_view_set_compound_drawable_padding(env, b, android_dp(8))
+		text_view_set_text_color(env, b, android_argb(white))
+		if icon.drawable != nil {
+			text_view_set_compound_drawables_start(env, b, icon.drawable, nil, nil, nil)
+		} else if icon.res != 0 {
+			text_view_set_compound_drawables_relative_with_intrinsic_bounds(env, b, icon.res, 0, 0, 0)
 		}
+		if icon != {} do text_view_set_compound_drawable_padding(env, b, android_dp(8))
 		view_set_padding(env, b, android_dp(20), 0, android_dp(20), 0)
 	}
 	view_set_minimum_height(env, b, android_dp(56))
@@ -124,9 +128,10 @@ _tabbar_init :: proc(h: ^Tabbar_Handle) {
 		linear_layout_set_gravity(env, item, ANDROID_GRAVITY_CENTER)
 		pad := android_dp(6)
 		view_set_padding(env, item, 0, pad, 0, pad)
-		if icon := android_icon_res(env, t.icon); icon != 0 {
+		if icon := android_icon_image(env, t.icon, theme_palette().secondary_text); icon != {} {
 			img := image_view_new(env, activity)
-			image_view_set_image_resource(env, img, icon)
+			android_image_view_set_icon(env, img, icon)
+			if icon.drawable != nil do jni_delete_local_ref(env, icon.drawable)
 			lp := linear_lp_new(env, android_dp(24), android_dp(24), 0)
 			view_group_add_view(env, item, img, lp)
 			jni_delete_local_ref(env, lp)

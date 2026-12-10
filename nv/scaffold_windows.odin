@@ -6,9 +6,12 @@ package nv
 // of their own: an "NVOverlay" holds its base and its other children, which the core places, above
 // the base in add order (every child has WS_CLIPSIBLINGS, so the z-order is also the paint order);
 // the scrim is the dialog's layered "NVScrim" with the overlay in GWLP_USERDATA, which reports a click; the FAB ("NVFab") and the tab
-// bar ("NVTabbar") are painted with GDI+ (shapes) and GDI (the MDL2 glyphs and the text). The
+// bar ("NVTabbar") hold custom-drawn push buttons (focus, keys, an accessible name and role),
+// painted with GDI+ (shapes) and GDI (the MDL2 glyphs and the text). The
 // timer is SetTimer on the main window, whose WM_TIMER (app_windows.odin) fires it.
 
+import "core:fmt"
+import "core:strings"
 import "core:time"
 import win "core:sys/windows"
 
@@ -39,7 +42,7 @@ window_add_style :: proc "contextless" (hwnd: win.HWND, style: win.DWORD) {
 
 @(private)
 _overlay_init :: proc(h: ^Overlay_Handle) {
-	wnd := win.CreateWindowExW(0, wstr(CLASS_OVERLAY), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
+	wnd := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_OVERLAY), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 	base := win.HWND(h.base)
 	window_add_style(base, win.WS_CLIPSIBLINGS)
@@ -95,10 +98,60 @@ overlay_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM
 
 @(private)
 _fab_init :: proc(h: ^Fab_Handle) {
-	wnd := win.CreateWindowExW(0, wstr(CLASS_FAB), nil, win.WS_CHILD | win.WS_VISIBLE,
+	wnd := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_FAB), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 	h.root = View(wnd)
-	h.control = rawptr(wnd)
+	h.control = rawptr(key_button(wnd, h.fab.title != "" ? h.fab.title : icon_name(h.fab.icon), 0))
+}
+
+// A push button in `parent`, which paints it (NM_CUSTOMDRAW, key_button_paint) and gets its
+// BN_CLICKED; focusable, `title` its accessible name. Not BS_OWNERDRAW, which has no hover state.
+// Enter clicks it through the dialog manager.
+@(private)
+key_button :: proc(parent: win.HWND, title: string, id: int) -> win.HWND {
+	b := win.CreateWindowExW(0, wstr("Button"), wstr(title), win.WS_CHILD | win.WS_VISIBLE | win.WS_TABSTOP | win.BS_PUSHBUTTON,
+		0, 0, 0, 0, parent, win.HMENU(uintptr(id)), g_windows.hinstance, nil)
+	win.SetWindowSubclass(b, key_button_subclass, 0, 0)
+	return b
+}
+
+// The focus a click took from another control, given back after the click (as the FAB and tabs
+// elsewhere, a click doesn't move the focus). A button cancels its press when it loses the focus.
+@(private) g_key_button_prev: win.HWND
+
+// Left / Right move the focus to the previous / next sibling (the tab bar's cells) and show the
+// keyboard cues, as the dialog manager's arrows would.
+@(private)
+key_button_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM, id: win.UINT_PTR, _: win.DWORD_PTR) -> win.LRESULT {
+	switch msg {
+	case win.WM_NCDESTROY:
+		RemoveWindowSubclass(hwnd, key_button_subclass, id)
+	case win.WM_LBUTTONDOWN:
+		if f := win.GetFocus(); f != hwnd do g_key_button_prev = f
+	case win.WM_LBUTTONUP:
+		r := win.DefSubclassProc(hwnd, msg, wparam, lparam) // BN_CLICKED
+		prev := g_key_button_prev
+		g_key_button_prev = nil
+		if prev != nil && win.GetFocus() == hwnd && win.IsWindow(prev) && win.IsWindowEnabled(prev) && win.IsWindowVisible(prev) do win.SetFocus(prev)
+		return r
+	case win.WM_GETDLGCODE:
+		return win.DefSubclassProc(hwnd, msg, wparam, lparam) | DLGC_WANTARROWS
+	case win.WM_KEYDOWN:
+		if wparam != win.VK_LEFT && wparam != win.VK_RIGHT do break
+		if next := win.GetWindow(hwnd, wparam == win.VK_LEFT ? win.GW_HWNDPREV : win.GW_HWNDNEXT); next != nil {
+			win.SendMessageW(g_windows.parking, win.WM_CHANGEUISTATE, win.WPARAM(UIS_CLEAR | UISF_HIDEFOCUS << 16), 0)
+			win.SetFocus(next)
+		}
+		return 0
+	}
+	return win.DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+// An icon's name for a button without a title ("Person_Add" → "Person Add").
+@(private)
+icon_name :: proc(icon: Icon) -> string {
+	n, _ := strings.replace_all(fmt.tprint(icon), "_", " ", context.temp_allocator)
+	return n
 }
 
 @(private)
@@ -125,36 +178,62 @@ fab_measure :: proc(hwnd: win.HWND) -> [2]i32 {
 	return {max(w, size), size}
 }
 
+// What a key_button's parent paints: its whole client rect (from 0, 0), and the state layer's
+// opacity (Material's hover, keyboard focus and pressed).
 @(private)
-fab_paint :: proc(hwnd: win.HWND, h: ^Fab_Handle) {
-	ps: win.PAINTSTRUCT
-	dc := win.BeginPaint(hwnd, &ps)
-	defer win.EndPaint(hwnd, &ps)
-	rc: win.RECT
-	win.GetClientRect(hwnd, &rc)
-	if rc.right <= 0 || rc.bottom <= 0 do return
+Key_Button_Paint :: struct {
+	button: win.HWND,
+	dc:     win.HDC,
+	rc:     win.RECT,
+	id:     int,
+	ink:    f32,
+}
 
-	mem := win.CreateCompatibleDC(dc)
+// A parent's WM_NOTIFY: true with the paint for a key_button's NM_CUSTOMDRAW prepaint, which the
+// parent answers with CDRF_SKIPDEFAULT once it painted (other stages: DefWindowProc).
+@(private)
+key_button_paint :: proc "contextless" (lparam: win.LPARAM) -> (Key_Button_Paint, bool) {
+	cd := (^win.NMCUSTOMDRAW)(uintptr(lparam))
+	if cd.hdr.code != NM_CUSTOMDRAW || cd.dwDrawStage != win.CDDS_PREPAINT do return {}, false
+	ink: f32
+	switch {
+	case cd.uItemState & win.CDIS_SELECTED != 0:                                          ink = 0.16
+	case cd.uItemState & win.CDIS_FOCUS != 0 && cd.uItemState & win.CDIS_SHOWKEYBOARDCUES != 0: ink = 0.12
+	case cd.uItemState & win.CDIS_HOT != 0:                                               ink = 0.08
+	}
+	return {cd.hdr.hwndFrom, cd.hdc, cd.rc, int(cd.hdr.idFrom), ink}, true
+}
+
+// The shape in the accent with its state layer, then the glyph and the title in white.
+@(private)
+fab_draw :: proc(h: ^Fab_Handle, kp: Key_Button_Paint) {
+	rc := kp.rc
+	if rc.right <= 0 || rc.bottom <= 0 do return
+	mem := win.CreateCompatibleDC(kp.dc)
 	defer win.DeleteDC(mem)
 	bmp := dib_section(rc.right, rc.bottom)
 	defer win.DeleteObject(win.HGDIOBJ(bmp))
 	old := win.SelectObject(mem, win.HGDIOBJ(bmp))
 	defer win.SelectObject(mem, old)
-	win.FillRect(mem, &rc, background_brush_of(win.GetParent(hwnd))) // the corners: what the overlay erases with
+	win.FillRect(mem, &rc, background_brush_of(win.GetParent(win.GetParent(kp.button)))) // the corners: what the overlay erases with
 
 	g: GpGraphics
 	GdipCreateFromHDC(mem, &g)
 	GdipSetSmoothingMode(g, GP_SMOOTHING_ANTIALIAS)
-	brush := with_brush(theme_palette().accent)
 	w, hh := f32(rc.right), f32(rc.bottom)
-	if h.fab.title == "" {
-		GdipFillEllipse(g, brush, 0, 0, w - 1, hh - 1)
-	} else {
-		path := rounded_rect_path(0, 0, w - 1, hh - 1, hh / 2)
-		GdipFillPath(g, brush, path)
-		GdipDeletePath(path)
+	path: GpPath
+	if h.fab.title != "" do path = rounded_rect_path(0, 0, w - 1, hh - 1, hh / 2)
+	inks := [2]Color{theme_palette().accent, {1, 1, 1, kp.ink}}
+	for c in inks do if c.a > 0 {
+		brush := with_brush(c)
+		if path == nil {
+			GdipFillEllipse(g, brush, 0, 0, w - 1, hh - 1)
+		} else {
+			GdipFillPath(g, brush, path)
+		}
+		GdipDeleteBrush(brush)
 	}
-	GdipDeleteBrush(brush)
+	if path != nil do GdipDeletePath(path)
 	GdipDeleteGraphics(g)
 
 	win.SetBkMode(mem, .TRANSPARENT)
@@ -174,7 +253,7 @@ fab_paint :: proc(hwnd: win.HWND, h: ^Fab_Handle) {
 	} else if glyph == "" {
 		text_out(mem, g_windows.title, "+", (rc.right - text_size(mem, g_windows.title, "+").cx) / 2, (rc.bottom - font_height(g_windows.title)) / 2)
 	}
-	win.BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, win.SRCCOPY)
+	win.BitBlt(kp.dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, win.SRCCOPY)
 }
 
 @(private)
@@ -192,14 +271,11 @@ fab_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lp
 		win.SetWindowLongPtrW(hwnd, win.GWLP_USERDATA, win.LONG_PTR(uintptr(cs.lpCreateParams)))
 	}
 	h := fab_handle_of(hwnd)
-	if h == nil do return win.DefWindowProcW(hwnd, msg, wparam, lparam)
+	if h == nil || h.control == nil do return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 	context = h.ctx
 
 	switch msg {
-	case win.WM_PAINT:
-		fab_paint(hwnd, h)
-		return 0
-	case win.WM_ERASEBKGND: // WM_PAINT covers every pixel
+	case win.WM_ERASEBKGND: // the button covers every pixel
 		return 1
 	case win.WM_SIZE:
 		// Cut to the painted shape (a circle, or a pill for the extended FAB), so a click in the
@@ -207,33 +283,36 @@ fab_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lp
 		w, hgt := i32(win.LOWORD(lparam)), i32(win.HIWORD(lparam))
 		r := min(w, hgt)
 		win.SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, w + 1, hgt + 1, r, r), true)
+		win.MoveWindow(win.HWND(h.control), 0, 0, w, hgt, true)
 		return 0
-	case win.WM_LBUTTONDOWN:
-		win.SetCapture(hwnd)
-		return 0
-	case win.WM_LBUTTONUP:
-		if win.GetCapture() != hwnd do return 0
-		win.ReleaseCapture()
-		rc: win.RECT
-		win.GetClientRect(hwnd, &rc)
-		x, y := win.GET_X_LPARAM(lparam), win.GET_Y_LPARAM(lparam)
-		if x >= 0 && y >= 0 && x < rc.right && y < rc.bottom do fab_notify(h)
-		return 0
+	case win.WM_NOTIFY:
+		if kp, ok := key_button_paint(lparam); ok {
+			fab_draw(h, kp)
+			return win.CDRF_SKIPDEFAULT
+		}
+	case win.WM_COMMAND:
+		if win.HWND(uintptr(lparam)) == win.HWND(h.control) && win.HIWORD(u32(wparam)) == win.BN_CLICKED {
+			fab_notify(h)
+			return 0
+		}
 	}
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
+// The tab bar: one key_button per tab (its control id the index) in an "NVTabbar", which
+// lays them out side by side and paints them.
 @(private)
 _tabbar_init :: proc(h: ^Tabbar_Handle) {
-	wnd := win.CreateWindowExW(0, wstr(CLASS_TABBAR), nil, win.WS_CHILD | win.WS_VISIBLE,
+	wnd := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_TABBAR), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
+	for t, i in h.tabs do key_button(wnd, t.title, i)
 	h.root = View(wnd)
 	h.control = rawptr(wnd)
 }
 
 @(private)
 _tabbar_select :: proc(h: ^Tabbar_Handle) {
-	win.InvalidateRect(win.HWND(h.control), nil, false)
+	win.RedrawWindow(win.HWND(h.control), nil, nil, .RDW_INVALIDATE | .RDW_ALLCHILDREN)
 }
 
 @(private)
@@ -250,16 +329,14 @@ tabbar_measure :: proc "contextless" (_: win.HWND) -> [2]i32 {
 	return {0, hgt}
 }
 
+// A cell: the bar's surface with its top separator, the state layer, then the glyph and the title,
+// in the accent when selected.
 @(private)
-tabbar_paint :: proc(hwnd: win.HWND, h: ^Tabbar_Handle) {
-	ps: win.PAINTSTRUCT
-	dc := win.BeginPaint(hwnd, &ps)
-	defer win.EndPaint(hwnd, &ps)
-	rc: win.RECT
-	win.GetClientRect(hwnd, &rc)
-	if rc.right <= 0 || rc.bottom <= 0 do return
-
-	mem := win.CreateCompatibleDC(dc)
+tabbar_draw :: proc(h: ^Tabbar_Handle, kp: Key_Button_Paint) {
+	i := kp.id
+	rc := kp.rc
+	if i >= len(h.tabs) || rc.right <= 0 || rc.bottom <= 0 do return
+	mem := win.CreateCompatibleDC(kp.dc)
 	defer win.DeleteDC(mem)
 	bmp := dib_section(rc.right, rc.bottom)
 	defer win.DeleteObject(win.HGDIOBJ(bmp))
@@ -267,28 +344,35 @@ tabbar_paint :: proc(hwnd: win.HWND, h: ^Tabbar_Handle) {
 	defer win.SelectObject(mem, old)
 	pal := theme_palette()
 	win.FillRect(mem, &rc, g_theme_windows.surface)
+	if kp.ink > 0 {
+		c := pal.text
+		c.a = kp.ink
+		g: GpGraphics
+		GdipCreateFromHDC(mem, &g)
+		brush := with_brush(c)
+		GdipFillRectangle(g, brush, 0, 0, f32(rc.right), f32(rc.bottom))
+		GdipDeleteBrush(brush)
+		GdipDeleteGraphics(g)
+	}
 	line := win.CreateSolidBrush(colorref(pal.separator))
 	top := win.RECT{0, 0, rc.right, 1}
 	win.FillRect(mem, &top, line)
 	win.DeleteObject(win.HGDIOBJ(line))
 
+	t := h.tabs[i]
 	win.SetBkMode(mem, .TRANSPARENT)
-	n := i32(len(h.tabs))
-	for t, i in h.tabs {
-		x0, x1 := rc.right * i32(i) / n, rc.right * i32(i + 1) / n
-		win.SetTextColor(mem, colorref(i == h.selected ? pal.accent : pal.secondary_text))
-		y := px(6)
-		if g_windows.icon_font != nil {
-			if glyph := mdl2_glyphs[t.icon]; glyph != "" {
-				gw := text_size(mem, g_windows.icon_font, glyph).cx
-				text_out(mem, g_windows.icon_font, glyph, x0 + (x1 - x0 - gw) / 2, y)
-			}
-			y += font_height(g_windows.icon_font) + px(2)
+	win.SetTextColor(mem, colorref(i == h.selected ? pal.accent : pal.secondary_text))
+	y := px(6)
+	if g_windows.icon_font != nil {
+		if glyph := mdl2_glyphs[t.icon]; glyph != "" {
+			gw := text_size(mem, g_windows.icon_font, glyph).cx
+			text_out(mem, g_windows.icon_font, glyph, (rc.right - gw) / 2, y)
 		}
-		tw := text_size(mem, g_windows.font, t.title).cx
-		text_out(mem, g_windows.font, t.title, x0 + (x1 - x0 - tw) / 2, y)
+		y += font_height(g_windows.icon_font) + px(2)
 	}
-	win.BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, win.SRCCOPY)
+	tw := text_size(mem, g_windows.font, t.title).cx
+	text_out(mem, g_windows.font, t.title, (rc.right - tw) / 2, y)
+	win.BitBlt(kp.dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, win.SRCCOPY)
 }
 
 @(private)
@@ -302,38 +386,29 @@ tabbar_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 	context = h.ctx
 
 	switch msg {
-	case win.WM_PAINT:
-		tabbar_paint(hwnd, h)
-		return 0
-	case win.WM_ERASEBKGND:
+	case win.WM_ERASEBKGND: // the cells cover every pixel
 		return 1
-	case win.WM_LBUTTONDOWN: // a tab is selected by a press and a release on the same cell
-		g_tabbar_pressed = tabbar_cell(hwnd, h, lparam)
-		if g_tabbar_pressed >= 0 do win.SetCapture(hwnd)
+	case win.WM_SIZE:
+		w, hgt := i32(win.LOWORD(lparam)), i32(win.HIWORD(lparam))
+		n := i32(len(h.tabs))
+		for i in 0 ..< n {
+			x0, x1 := w * i / n, w * (i + 1) / n
+			win.MoveWindow(win.GetDlgItem(hwnd, i), x0, 0, x1 - x0, hgt, true)
+		}
 		return 0
-	case win.WM_LBUTTONUP:
-		if win.GetCapture() != hwnd do return 0
-		win.ReleaseCapture()
-		cell := tabbar_cell(hwnd, h, lparam)
-		if cell < 0 || cell != g_tabbar_pressed do return 0
-		tabbar_notify(h, cell) // sets h.selected
-		win.InvalidateRect(hwnd, nil, false) // the window outlives a pop from on_tab until WM_NV_DESTROY
+	case win.WM_NOTIFY:
+		if kp, ok := key_button_paint(lparam); ok {
+			tabbar_draw(h, kp)
+			return win.CDRF_SKIPDEFAULT
+		}
+	case win.WM_COMMAND:
+		if win.HIWORD(u32(wparam)) != win.BN_CLICKED do break
+		tabbar_notify(h, int(win.LOWORD(u32(wparam)))) // sets h.selected; ignores the one shown
+		// the window outlives a pop from on_tab until WM_NV_DESTROY
+		win.RedrawWindow(hwnd, nil, nil, .RDW_INVALIDATE | .RDW_ALLCHILDREN)
 		return 0
 	}
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
-}
-
-// The cell pressed in the tab bar that holds the capture.
-@(private) g_tabbar_pressed := -1
-
-// The tab under the pointer, or -1 outside the bar.
-@(private)
-tabbar_cell :: proc "contextless" (hwnd: win.HWND, h: ^Tabbar_Handle, lparam: win.LPARAM) -> int {
-	rc: win.RECT
-	win.GetClientRect(hwnd, &rc)
-	x, y := win.GET_X_LPARAM(lparam), win.GET_Y_LPARAM(lparam)
-	if rc.right <= 0 || x < 0 || y < 0 || x >= rc.right || y >= rc.bottom || len(h.tabs) == 0 do return -1
-	return int(x * i32(len(h.tabs)) / rc.right)
 }
 
 @(private) WM_NV_POSTED :: win.WM_APP + 3 // lparam: the ^Timer (post_main)
