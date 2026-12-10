@@ -39,6 +39,53 @@ answer. Step 5 moves the app only as far as the decision allows.
   can't honour `List.title_style` / `subtitle_style`: it sizes its lines from the control's font,
   so a 22 pt title drew at the default size and the subtitle line vanished.
 
+**Status of steps 2 to 5 (overnight run, 2026-12-10).** Local commits only, nothing pushed:
+- **2 done** on `widget-styles` (`5eb0fa7` core, `0a18ca0` backends): `Label.align` / `wrap`
+  (`_label_measure_wrapped`, `node_height_for`), `Button.kind` / `color` / `icon`,
+  `button_set_enabled`, `Dialog_Button.kind` / `color`. The Controls page was clicked through on
+  the Android emulator, Windows 11 and the web (headless Chrome). macOS was checked only offscreen
+  (the screen was locked), iOS on the simulator without taps, and GTK 4 / 3 in the VM without
+  clicks. All of them in light and dark.
+- **3 done** on `new-widgets` (`a472bd6` core, `85179fd` backends, `32f2224` review fixes): Toggle,
+  Select, Slider, Segmented and `menu_show` in `nv/controls.odin`, `Input.lines`, and
+  `Progress.linear`.
+  - Stock controls page clicked through on Android, Windows, GTK 4 / 3 and the web. iOS was driven
+    by native events (no simctl taps). macOS was checked offscreen, plus a pop with the menu open.
+  - *Deviations from the plan.* All seven are on one branch, not one each. Linear progress is
+    drawn on the progress canvas (one look, no backend), not native. macOS multi-line is a wrapping
+    NSTextField, not an NSTextView, so it doesn't scroll past its lines. The automation types are
+    `.Control` elements (Switch, Checkbox, DropdownButton, Slider, SegmentedButton), not new
+    `Auto_Kind` values. The tester has `tester_slide` / `tester_select` / `tester_menu_*` rather
+    than `tester_drag` on a slider.
+  - *Gaps.* No menu icons on iOS (action sheet), Android (PopupMenu) or Windows (no owner draw);
+    no red text in the Windows menu. iOS: a programmatic `menu_show` while another sheet is
+    dismissing may never present (review, unverified). The page doesn't scroll up for the keyboard
+    on iOS.
+- **4a done, 4b: don't build now.** The spike is on `list-cells` (`093ca2d`); findings, numbers
+  and the 4c test list are in `docs/list_cells_spike.md` on that branch.
+  - GTK 4 work per frame: Canvas_List 0.54 ms, native cells 13.5 ms (2.6 ms with 64 kept rows).
+  - Row heights miss the consumer app's wrapped rows: there is no line height in `Text_Style`.
+  - Sticky headers only on macOS and GTK ≥ 4.12. Win32 needs a core scroller.
+  - Worth landing on its own: GTK Containers that draw nothing skip their display-wide CSS
+    provider, which cut a row build from 2.2 ms to 0.27 ms.
+- **5 in progress** in the consumer app.
+  - `native-widgets-step2` (`586535c`, `08b2480`, `2414285`): dialog chrome, the text and icon
+    canvases, and the login buttons.
+  - `native-widgets-step3` (`460454a` … `585e89b`): toggles, Selects, the ⋮ and dropdown menus, the
+    transfer strip and export progress, and the CA certificate input.
+  - Canvases went 57 → 27. `appbuild check` / `test` pass, along with `cycle:simulator:3`; the
+    app has to build with `NV_ROOT` at `new-widgets` for step 3.
+  - Left for step 4: the checkboxes, switches and selects inside canvas lists.
+  - nv gaps it hit:
+    - `Dialog_Button`s are always equal width (Material ends them)
+    - nothing measures text or a view outside a draw
+    - no minimum button / container size
+    - no letter spacing or line height in `Text_Style`
+    - no plain icon widget, and the icon always sits before the title
+    - missing icons (copy, upload, swap, lock reset, save)
+    - no checked `Menu_Item`
+    - no colour on Toggle / Select
+
 **Found along the way:**
 - **No Tab order on Windows.** nv ran no dialog manager (`IsDialogMessage`), so Tab moved the
   focus nowhere on Windows, for any control. Fixed by **1f**.
