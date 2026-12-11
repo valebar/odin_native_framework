@@ -175,6 +175,27 @@ and a GTK 3 screenshot in the VM against the previous build.
 Step 0's numbers for the final build, in this file. If the budget is exceeded, find the cause
 before anything else lands.
 
+**Results (2026-12-11, the board, kiosk stopped and started again).** Main is `gaps-main` (consumer
+`master`, nv `main`); final is `gaps-final` (consumer `42f55e8`, nv `a360aec`), the AM62 release build.
+Raw output in `consumer_app/build/vmsync/am62bench/step7.txt`.
+
+| | Main | Final |
+|---|---|---|
+| LIVE View1, UI thread (4 × 30 s) | 58.2, 59.0, 60.7, 60.6 % | 61.0, 61.1, 58.2, 58.0 % |
+| LIVE, whole app | 66.7–70.6 % | 67.2–70.8 % |
+| LIVE, Weston | 6.8–8.1 % | 6.4–7.9 % |
+| CONFIG idle, UI thread / RSS | 2.4 % / 194.1 MB | 2.4 % / 194.3 MB |
+| 6 connect cycles on CONFIG, UI thread | 7.53, 7.63, 7.60 s | 6.83, 6.79, 6.70, 6.81 s |
+| RSS after start (cycle 0) | 147.9–151.1 MB, mean 149.3 | 149.9–152.1 MB, mean 150.7 |
+| malloc in use after start / cycle 6 | 75.49 / 83.68 MB | 75.42 / 83.79 MB |
+| pool in use after cycle 6 | 29.69 MB, flat | 29.73 MB, flat |
+
+Within the budget. LIVE's UI thread is the same: the runs alternate, and Weston is back to the
+pre-merge range. Connect cycles cost about 10 % less UI-thread CPU (step 1's CSS rules and the
+CONFIG bar). RSS after start is 1.4 MB higher on average, but malloc in use is lower, so that
+difference is glibc's free memory, not something held. Nothing grows across cycles. One main run
+stalled at cycle 0 (the connect timed out) and is left out.
+
 ## 8. Deferred: letter spacing and line height in `Text_Style`
 
 Material 2's type scale uses both. Six backends each, and the Canvas_List rows (which stay drawn)
