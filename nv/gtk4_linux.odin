@@ -28,6 +28,7 @@ foreign gtk4 {
 
 	gtk_widget_set_overflow      :: proc(widget: ^GtkWidget, overflow: GtkOverflow) ---
 	gtk_widget_add_css_class     :: proc(widget: ^GtkWidget, css_class: cstring) ---
+	gtk_widget_remove_css_class  :: proc(widget: ^GtkWidget, css_class: cstring) ---
 	gtk_root_get_focus           :: proc(root: ^GtkWidget) -> ^GtkWidget ---
 	gtk_root_set_focus           :: proc(root, focus: ^GtkWidget) ---
 	gtk_widget_get_first_child   :: proc(widget: ^GtkWidget) -> ^GtkWidget ---
@@ -294,6 +295,7 @@ gx_header_bar_remove :: proc "contextless" (bar, child: ^GtkWidget) { gtk_header
 // ---- style ----
 
 gx_add_css_class :: proc "contextless" (w: ^GtkWidget, class: cstring) { gtk_widget_add_css_class(w, class) }
+gx_remove_css_class :: proc "contextless" (w: ^GtkWidget, class: cstring) { gtk_widget_remove_css_class(w, class) }
 gx_css_load :: proc "contextless" (p: ^GtkCssProvider, css: cstring) { gtk_css_provider_load_from_data(p, css, -1) }
 gx_css_provider_add :: proc "contextless" (p: ^GtkCssProvider) {
 	gtk_style_context_add_provider_for_display(gdk_display_get_default(), p, GTK_STYLE_PROVIDER_PRIORITY_APPLICATION)

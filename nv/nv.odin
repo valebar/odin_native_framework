@@ -939,7 +939,7 @@ Container_Handle :: Handle(Container_State)
 	container: Container,
 	ctx:       runtime.Context,
 	root:      View,   // embedded by the app: the margin box natively, the border box under the core's layout
-	box:       rawptr, // backend: GradientDrawable global ref / ^Linux_Container / HBRUSH; nil on Apple and the web
+	box:       rawptr, // backend: GradientDrawable global ref / the CSS class + 1 (Linux) / HBRUSH; nil on Apple and the web
 }
 
 // What _container_update re-applies from h.container: the background color, the width / height.

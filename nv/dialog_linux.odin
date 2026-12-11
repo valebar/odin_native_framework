@@ -12,10 +12,9 @@ package nv
 // callback, since the close often runs inside one of the card's own buttons' "clicked" emission;
 // the body's scope is retired by the idle after them, once the card and the body are finalized.
 // A light dialog adds "nv-light" (white, dark text and controls, whatever the theme); a radius or a
-// scrim colour of its own is a rule in a provider of its own (dialog_load_css).
+// scrim colour of its own is a shared rule in the theme's provider (dialog_load_css).
 
 import "core:fmt"
-import "core:strings"
 
 @(private)
 _dialog_show :: proc(h: ^Dialog_State) {
@@ -83,27 +82,32 @@ dialog_body_place :: proc(v: View, r: Rect) -> bool {
 	return false
 }
 
-@(private) g_dialog_seq: int
+// A dialog's own radius and scrim colour, as a class "nv-d<N>" per distinct pair in the theme's
+// provider (like Containers': a provider per dialog restyled the window at every show and close).
+@(private = "file") Dialog_Css :: struct {
+	radius: int,   // px, 0 for the theme's
+	scrim:  Color, // zero for the default
+}
+@(private = "file") g_dialog_rules: map[Dialog_Css]int
 
-// A dialog with its own radius or scrim colour: a class "nv-d<N>" on the card and the scrim and a
-// provider holding its rules, removed when the dialog's scope dies (after both widgets went).
 @(private)
 dialog_load_css :: proc(h: ^Dialog_State, card, scrim: ^GtkWidget) {
-	if h.dialog.radius <= 0 && (scrim == nil || h.dialog.scrim.a == 0) do return
-	g_dialog_seq += 1
-	lc := new(Linux_Container, scope_allocator(h.scope))
-	lc^ = {gtk_css_provider_new(), g_dialog_seq}
-	scope_on_dispose_in(h.scope, container_dispose, lc)
-	class := fmt.tprintf("nv-d%d", lc.seq)
-	gx_add_css_class(card, strings.clone_to_cstring(class, context.temp_allocator))
-	b := strings.builder_make(context.temp_allocator)
-	if h.dialog.radius > 0 do fmt.sbprintf(&b, ".nv-dialog.%s {{ border-radius: %dpx; }}\n", class, int(dialog_radius(h, 12) + 0.5))
-	if scrim != nil && h.dialog.scrim.a > 0 {
-		gx_add_css_class(scrim, strings.clone_to_cstring(class, context.temp_allocator))
-		fmt.sbprintf(&b, ".nv-scrim.%s {{ background-color: %s; }}\n", class, css_color(dialog_scrim(h)))
+	key: Dialog_Css
+	if h.dialog.radius > 0 do key.radius = int(dialog_radius(h, 12) + 0.5)
+	if scrim != nil && h.dialog.scrim.a > 0 do key.scrim = dialog_scrim(h)
+	if key == {} do return
+	index, found := g_dialog_rules[key]
+	if !found {
+		index = len(g_dialog_rules)
+		g_dialog_rules[key] = index
+		b := &g_theme_linux.rules
+		if key.radius > 0 do fmt.sbprintf(b, ".nv-dialog.nv-d%d {{ border-radius: %dpx; }}\n", index, key.radius)
+		if key.scrim.a > 0 do fmt.sbprintf(b, ".nv-scrim.nv-d%d {{ background-color: %s; }}\n", index, css_color(key.scrim))
+		theme_css_reload()
 	}
-	gx_css_load(lc.provider, strings.to_cstring(&b))
-	gx_css_provider_add(lc.provider)
+	class := fmt.ctprintf("nv-d%d", index)
+	if key.radius > 0 do gx_add_css_class(card, class)
+	if key.scrim.a > 0 do gx_add_css_class(scrim, class)
 }
 
 @(private)

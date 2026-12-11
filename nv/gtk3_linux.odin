@@ -119,6 +119,7 @@ foreign gtk3 {
 	gtk_widget_style_get             :: proc(widget: ^GtkWidget, first_property_name: cstring, #c_vararg args: ..any) ---
 
 	gtk_style_context_add_class                 :: proc(ctx: rawptr, class_name: cstring) ---
+	gtk_style_context_remove_class              :: proc(ctx: rawptr, class_name: cstring) ---
 	gtk_style_context_add_provider_for_screen   :: proc(screen: rawptr, provider: gpointer, priority: guint) ---
 	gtk_style_context_remove_provider_for_screen :: proc(screen: rawptr, provider: gpointer) ---
 	gtk_css_provider_load_from_data :: proc(provider: ^GtkCssProvider, data: cstring, length: int, error: ^^GError) -> gboolean ---
@@ -409,6 +410,9 @@ gx_header_bar_remove :: proc "contextless" (bar, child: ^GtkWidget) { gtk_contai
 
 gx_add_css_class :: proc "contextless" (w: ^GtkWidget, class: cstring) {
 	gtk_style_context_add_class(gtk_widget_get_style_context(w), class)
+}
+gx_remove_css_class :: proc "contextless" (w: ^GtkWidget, class: cstring) {
+	gtk_style_context_remove_class(gtk_widget_get_style_context(w), class)
 }
 gx_css_load :: proc "contextless" (p: ^GtkCssProvider, css: cstring) {
 	err: ^GError
