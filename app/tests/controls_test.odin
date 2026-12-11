@@ -28,7 +28,7 @@ test_controls_styles :: proc(t: ^testing.T) {
 	testing.expect(t, !e.disabled)
 
 	// Icon buttons (and the bar's Back): found by key and tooltip, one disabled, one a title glyph.
-	nv.expect_finds(w, nv.find_type("IconButton"), 5)
+	nv.expect_finds(w, nv.find_type("IconButton"), 10)
 	testing.expect(t, nv.tester_tap(w, nv.find_key("star")))
 	testing.expect(t, nv.tester_tap(w, nv.find_tooltip("Star")))
 	disabled := 0

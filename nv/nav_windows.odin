@@ -45,6 +45,11 @@ import win "core:sys/windows"
 	.Verified  = "\uE930",
 	.Download  = "\uE896",
 	.Help      = "\uE897",
+	.Copy = "\uE8C8",
+	.Upload = "\uE898",
+	.Save = "\uE74E",
+	.Swap = "\uE8AB",
+	.Lock_Reset = "\uE72E", // Lock: no reset glyph
 }
 
 @(private)

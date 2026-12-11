@@ -35,6 +35,11 @@ import "core:strconv"
 	.Verified  = MATERIAL_VERIFIED_PATH,
 	.Download  = MATERIAL_DOWNLOAD_PATH,
 	.Help      = MATERIAL_HELP_PATH,
+	.Copy = MATERIAL_COPY_PATH,
+	.Upload = MATERIAL_UPLOAD_PATH,
+	.Save = MATERIAL_SAVE_PATH,
+	.Swap = MATERIAL_SWAP_PATH,
+	.Lock_Reset = MATERIAL_LOCK_RESET_PATH,
 }
 
 // Material's arrow_back: the bar's back button (nv.js's ICONS[len(Icon)]).

@@ -99,6 +99,11 @@ _run :: proc() {
 	{"nv-verified-symbolic", MATERIAL_VERIFIED_PATH},
 	{"nv-download-symbolic", MATERIAL_DOWNLOAD_PATH},
 	{"nv-help-symbolic", MATERIAL_HELP_PATH},
+	{"nv-copy-symbolic", MATERIAL_COPY_PATH},
+	{"nv-upload-symbolic", MATERIAL_UPLOAD_PATH},
+	{"nv-save-symbolic", MATERIAL_SAVE_PATH},
+	{"nv-swap-symbolic", MATERIAL_SWAP_PATH},
+	{"nv-lock-reset-symbolic", MATERIAL_LOCK_RESET_PATH},
 }
 
 @(private)

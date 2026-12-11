@@ -81,3 +81,21 @@ test_svg_material_icons :: proc(t: ^testing.T) {
 		testing.expectf(t, !math.is_nan(l.x) && !math.is_nan(l.y), "%v: NaN", icon)
 	}
 }
+
+// nv.js's ICONS are material_icon_paths in Icon order, then the back arrow.
+@(test)
+test_web_icons_match :: proc(t: ^testing.T) {
+	js := string(#load("web/nv.js"))
+	start := strings.index(js, "const ICONS = [")
+	if !testing.expect(t, start >= 0) do return
+	rest := js[start:]
+	rest = rest[:strings.index(rest, "];")]
+	paths := make([dynamic]string, context.temp_allocator)
+	for line in strings.split_lines_iterator(&rest) {
+		l := strings.trim_space(line)
+		if strings.has_prefix(l, "\"") do append(&paths, strings.trim_suffix(strings.trim_prefix(l, "\""), "\","))
+	}
+	if !testing.expect_value(t, len(paths), len(Icon) + 1) do return
+	for d, icon in material_icon_paths do testing.expectf(t, paths[int(icon)] == d, "%v: nv.js has %q", icon, paths[int(icon)])
+	testing.expect_value(t, paths[len(Icon)], MATERIAL_BACK_PATH)
+}

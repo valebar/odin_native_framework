@@ -67,6 +67,9 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		{icon_box(off), 0},
 		{icon_box(nv.button_create({kind = .Icon, title = "?", style = {size = 22, weight = .Bold}, on_click = clicked, user = &icon_names[1]})), 0},
 	}, spacing = 4)
+	more := make([dynamic]nv.Flex_Child, context.temp_allocator)
+	for icon in ([]nv.Icon{.Copy, .Upload, .Save, .Swap, .Lock_Reset}) do append(&more, nv.Flex_Child{icon_box(nv.button_create({kind = .Icon, icon = icon})), 0})
+	icons2 := nv.row_create(more[:], spacing = 4)
 
 	ask := nv.button_create({title = "Delete…", kind = .Text, color = {0.8, 0.1, 0.1, 1}, icon = .Delete, on_click = proc(_: rawptr) { controls_ask_delete() }})
 
@@ -80,6 +83,7 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 			{nv.view(kinds2), 0},
 			{nv.view(enable_row), 0},
 			{nv.view(icons), 0},
+			{nv.view(icons2), 0},
 			{nv.view(ask), 0},
 			{nv.view(nv.button_create({title = "Stock controls…", on_click = proc(_: rawptr) { push_stock_demo() }})), 0},
 			{nv.view(nv.container_create({})), 1},

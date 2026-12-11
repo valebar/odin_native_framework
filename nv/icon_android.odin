@@ -16,6 +16,11 @@ package nv
 	.Verified = MATERIAL_VERIFIED_PATH,
 	.Download = MATERIAL_DOWNLOAD_PATH,
 	.Help   = MATERIAL_HELP_PATH,
+	.Copy = MATERIAL_COPY_PATH,
+	.Upload = MATERIAL_UPLOAD_PATH,
+	.Save = MATERIAL_SAVE_PATH,
+	.Swap = MATERIAL_SWAP_PATH,
+	.Lock_Reset = MATERIAL_LOCK_RESET_PATH,
 }
 
 // `icon` at 24 dp in `color`, a local ref; nil when it has no path (android_icon_res has the rest).

@@ -35,6 +35,11 @@ import "core:strings"
 	.Verified  = "nv-verified-symbolic", // bundled
 	.Download  = "nv-download-symbolic", // bundled
 	.Help      = "nv-help-symbolic", // bundled
+	.Copy = "nv-copy-symbolic", // bundled
+	.Upload = "nv-upload-symbolic", // bundled
+	.Save = "nv-save-symbolic", // bundled
+	.Swap = "nv-swap-symbolic", // bundled
+	.Lock_Reset = "nv-lock-reset-symbolic", // bundled
 }
 
 @(private)

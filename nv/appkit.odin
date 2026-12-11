@@ -126,6 +126,11 @@ objc_clear_data_source_on_dispose :: proc(obj: rawptr) {
 	.Verified  = "checkmark.seal",
 	.Download  = "square.and.arrow.down",
 	.Help      = "questionmark.circle",
+	.Copy = "doc.on.doc",
+	.Upload = "arrow.up.doc",
+	.Save = "tray.and.arrow.down",
+	.Swap = "arrow.left.arrow.right",
+	.Lock_Reset = "lock.rotation",
 }
 
 // nvAction: for the bar's action buttons on both platforms. `sender` is the NSButton /

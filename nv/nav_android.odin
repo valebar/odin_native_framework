@@ -34,6 +34,11 @@ package nv
 	.Verified  = "", // drawn (icon_android.odin)
 	.Download  = "", // drawn (icon_android.odin)
 	.Help      = "", // drawn (icon_android.odin)
+	.Copy = "", // drawn
+	.Upload = "", // drawn
+	.Save = "", // drawn
+	.Swap = "", // drawn
+	.Lock_Reset = "", // drawn
 }
 
 @(private) MENU_SHOW_AS_ACTION_IF_ROOM :: 1
