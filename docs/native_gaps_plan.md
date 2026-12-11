@@ -1,0 +1,116 @@
+# Native widgets, part 2: nv gaps and the next consumer app moves
+
+Follows `docs/native_widgets_plan.md` (steps 1 to 5, merged 2026-12-11). The consumer app went from 57
+canvases to 27. Of those, the charts, map, colour picker and the Canvas_Lists stay (step 4b said no
+to native cells). What is left is small controls and bars, and the gaps in nv they hit.
+
+**Branches.** nv: `native-gaps` (worktree `~/testing/odin/odin_native-gaps`). The consumer app:
+`native-widgets-step4` (worktree `~/projects/consumer_app-native4`), built with
+`NV_ROOT` at the nv worktree.
+
+**Rules for every step:**
+- Its own commit(s) with its tests; a core change gets a failing test first.
+- nv: `nvbuild ci` passes. The consumer app: `appbuild check` and `test` pass, plus `cycle:simulator:3`.
+- A public API change is mirrored in the consumer app in the same round; `docs/notes/api.md` and
+  `widgets.md` updated.
+- Backend work gets a click-through; the report names the platforms not clicked.
+- **Memory and performance:**
+  - No per-widget GTK CSS provider, and no whole-theme CSS reload in steady state (only when a new
+    distinct style first appears).
+  - No continuous canvas redraw for a spinner: a busy state is an nv Progress, which animates
+    natively.
+  - No allocation per frame in a draw path; tests run with `ODIN_TEST_FAIL_ON_BAD_MEMORY`.
+  - The AM62 numbers (step 0) are taken again after step 1 and at the end. Budget against the
+    pre-merge build: UI-thread CPU on LIVE within +5 %, RSS after start within +2 MB.
+
+## 0. Baselines
+
+On the AM62 (GTK 3, release, fullscreen), the pre-merge build (`gtk3.pre-merge/`) against the
+merged one (`gtk3/`):
+- CPU on LIVE View1 for 30 s, twice: the app, its UI thread, Weston, the system. Against the
+  the board when it is reachable, else the simulator (noted: its own thread is ~90 % of a core).
+- RSS after start, on CONFIG, and after `cycle:simulator:3`.
+- CONFIG's first build: the time from the tab switch to its first layout, from the smoke log.
+
+Numbers go into this file. Scripts in `consumer_app/build/vmsync/` (the board loses `/tmp` on
+reboot).
+
+## 1. GTK Container styles as shared rules (nv, performance)
+
+- *Problem.* `container_linux.odin` gives every Container a `GtkCssProvider` for the whole display
+  (`nv-c<N>`); each add or remove restyles the window. The list-cells spike measured a row build of
+  2.2 ms with it, 0.27 ms without.
+- *Change.*
+  - A Container that draws nothing (no colour, border or radius) gets no class and no provider.
+  - A decorated one gets a class per distinct decoration in the theme's one provider, like the
+    buttons' `nv-b<N>` and the text styles' `nv-s<N>`. A reload only when a decoration is new.
+  - `container_set_color` moves the widget to its new decoration's class.
+  - The decoration key and the rule text live in a shared file without GTK (`css_rules.odin`), so
+    they are tested on every host.
+- *Tests.* The rule text for colour / border / radius combinations; one rule for equal decorations;
+  none for an undecorated Container.
+- *Measure.* the consumer app's CONFIG first build in the VM on GTK 4 and 3, before and after; then the
+  AM62.
+
+## 2. Icon buttons and a button colour setter (nv)
+
+- *Change.*
+  - `Button_Kind.Icon`: Material's IconButton. No frame, no padding or minimum size, the content
+    centred: `icon`, or the title in the style's font (an icon font glyph). A round ink on press
+    and hover; greyed when disabled.
+  - `button_set_color(h, color)`: a `.Color` part in `Button_Parts` (the lock icon's colour on LIVE
+    follows the lock).
+- *Backends.* NSButton borderless / UIButton plain / a Button with a borderless ripple and no
+  minimum size / a flat circular GtkButton / the painted Win32 button without its frame / a
+  `<button class=nv-icon>`.
+- *Tests.* `button_set_color` updates its part (mock log); the tester taps an icon button by key and
+  tooltip; the automation tree reports it as a button.
+- *Click-through.* An icon-button row on the example's Controls page: tap, disabled, colour flip,
+  light and dark.
+
+## 3. Text size outside a draw (nv)
+
+- *Change.* `text_size(text, style) -> (width, height)`: what `measure_text` gives inside a draw,
+  callable anywhere on the main thread. CoreText, Android's Paint (JNI), Pango on the default font
+  map, GDI+ on a screen DC, the web's canvas `measureText`. No cache in nv; the app keeps what it
+  needs.
+- *Tests.* The mock's metrics, equal to `measure_text`'s.
+- *the consumer app.* `marker_label_width` uses it; the estimate and its correction after the first draw
+  go.
+
+## 4. Checked menu items (nv)
+
+- *Change.* `Menu_Item.checked`: NSMenuItem state, UIAction `.on`, a checkable Android item, a
+  check in the GTK popover row, `MF_CHECKED`, a ✓ on the web. `.Done` as the icon stays as it is.
+- *Tests.* The flag reaches the backend (mock log) and `tester_menu_*` reports it.
+
+## 5. Icons (nv)
+
+- *Change.* `Icon` gains Copy, Upload, Save, Swap, Lock_Reset: Material paths in `svg_path.odin`
+  and `nv.js`, SF Symbol names, GTK icon names with the path fallback.
+- *Tests.* `test_svg_material_icons` already requires a path for every `Icon`.
+
+## 6. The consumer app moves (`native-widgets-step4`, one commit each)
+
+- **6a.** `connect_page`'s four icon canvases (search, clear, manual close / connect) to Icon
+  buttons.
+- **6b.** `live_dialogs`' chevron to an Icon button.
+- **6c.** The LIVE bar (lock, save, previous, next) to a Row of Icon buttons, with an nv Progress in
+  the save's place while saving. Ends the per-frame redraw while saving.
+- **6d.** CONFIG's quick save to an Icon button and a Progress; the Topology / Overview pill stays
+  drawn (its half-rounded segments have no native equivalent). Ends that redraw too.
+- **6e.** The marker bar measures with `text_size`.
+- **6f.** COPY TO CLIPBOARD gets `Icon.Copy`; menus whose Flutter items show a check use `checked`.
+
+Each: its widget tests updated in the same commit, `appbuild check` / `test`, `cycle:simulator:3`,
+and a GTK 3 screenshot in the VM against the previous build.
+
+## 7. Measure again
+
+Step 0's numbers for the final build, in this file. If the budget is exceeded, find the cause
+before anything else lands.
+
+## 8. Deferred: letter spacing and line height in `Text_Style`
+
+Material 2's type scale uses both. Six backends each, and the Canvas_List rows (which stay drawn)
+need line height most. Decided after step 7.
