@@ -410,6 +410,7 @@ foreign pango {
 @(default_calling_convention="c")
 foreign pangocairo {
 	pango_cairo_font_map_get_default :: proc() -> ^PangoFontMap ---
+	pango_cairo_context_get_resolution :: proc(ctx: rawptr) -> f64 --- // dpi, < 0 unset
 }
 
 @(default_calling_convention="c")

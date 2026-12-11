@@ -217,6 +217,13 @@ spaced_label_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.W
 			spaced_draw(sl, w, ends, x, f64(i) * sl.box + sl.top, &rc)
 		}
 		return 0
+	case win.WM_SETTEXT: // a Static paints new text at once, outside WM_PAINT: hide that paint
+		if !win.IsWindowVisible(hwnd) do break
+		win.SendMessageW(hwnd, win.WM_SETREDRAW, 0, 0)
+		r := win.DefSubclassProc(hwnd, msg, wparam, lparam)
+		win.SendMessageW(hwnd, win.WM_SETREDRAW, 1, 0)
+		win.InvalidateRect(hwnd, nil, true)
+		return r
 	case win.WM_SIZE: // a Static repaints only what a resize exposed
 		win.InvalidateRect(hwnd, nil, true)
 	case win.WM_NCDESTROY:

@@ -54,9 +54,13 @@ label_spacing_attrs :: proc(label: ^GtkWidget, s: Text_Style, wrap: bool) {
 	if s.line_height > 0 && line_height_new != nil {
 		size := s.size
 		if size <= 0 {
-			desc := pango_context_get_font_description(gtk_widget_get_pango_context(label))
+			ctx := gtk_widget_get_pango_context(label)
+			desc := pango_context_get_font_description(ctx)
 			size = f64(pango_font_description_get_size(desc)) / PANGO_SCALE
-			if !bool(pango_font_description_get_size_is_absolute(desc)) do size *= 96.0 / 72 // points
+			if !bool(pango_font_description_get_size_is_absolute(desc)) { // points, at the text scale's dpi
+				dpi := pango_cairo_context_get_resolution(ctx)
+				size *= (dpi > 0 ? dpi : 96) / 72
+			}
 		}
 		pango_attr_list_insert(attrs, line_height_new(i32(math.round(s.line_height * size * PANGO_SCALE))))
 	}
