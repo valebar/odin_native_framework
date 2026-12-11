@@ -276,3 +276,15 @@ ellipsizing label avoids; GDI's character extra is whole px and DrawText ignores
 panel's and SETUPS' letter spacing; the audit log page's line heights; the settings rows' line
 height from `measure_text`. Widget tests updated, `appbuild check` / `test`, `cycle:simulator:3`,
 a GTK 3 screenshot against the previous build.
+
+**Done** (the consumer app `text-spacing`). The recovery key's label spaces by 2 (`spaced_key` gone); the
+audit about page's body, secondary, name and example styles carry 1.5 / 1.45 / 1.55 / 1.45
+(`Theme_Audit_Pages.heights`) and its line boxes come from them; its code runs take the base's
+box, so they share its baseline (they sat about 2.5 high before; both faces' baselines are at
+0.79 of a box), the background the box's lower 80%; its section labels space by 1.2; the settings
+subtitles' line is `measure_text`'s (Open Sans 14: 19.1 for the guessed 20). The storing panel
+and the SETUPS title are not ported yet, so they have nothing to space. `appbuild check` and
+`test` (2486) pass; `cycle:simulator:3` holds its pool at 29.65 MB; the recovery dialog, the
+about page and settings compared before and after on macOS (E2E mode, so the stores stay in
+memory) and the about page and settings on GTK 3 (VM, host captures). `NV_COMMIT` stays until
+nv's branch is merged.
