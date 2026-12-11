@@ -129,7 +129,8 @@ on_activate :: proc "c" (app: ^GtkApplication, _: gpointer) {
 	gx_on_press(wnd, rawptr(on_window_pressed), nil, capture = true)
 
 	header := gx_header_bar_new() // shows the window title
-	// A canvas in the bar expands; in the content (fullscreen, kiosk) that would take half the window.
+	// A canvas in the bar expands: the header would take half the window in the content (fullscreen,
+	// kiosk), the leading / trailing box the title's room.
 	gtk_widget_set_vexpand(header, false)
 	back := gx_button_new_from_icon_name("go-previous-symbolic")
 	gtk_widget_set_visible(back, false)
@@ -142,10 +143,12 @@ on_activate :: proc "c" (app: ^GtkApplication, _: gpointer) {
 	g_linux.menu = menu
 	leading := gx_box_new(.Horizontal, 0)
 	gtk_widget_set_valign(leading, .Center)
+	gtk_widget_set_hexpand(leading, false)
 	gtk_header_bar_pack_start(header, leading)
 	g_linux.leading = leading
 	trailing := gx_box_new(.Horizontal, 0)
 	gtk_widget_set_valign(trailing, .Center)
+	gtk_widget_set_hexpand(trailing, false)
 	g_object_ref_sink(trailing) // nav_rebuild_actions takes it out and packs it again after the actions
 	gtk_header_bar_pack_end(header, trailing)
 	g_linux.trailing = trailing
