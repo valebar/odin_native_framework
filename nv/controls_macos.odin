@@ -222,6 +222,7 @@ _menu_show :: proc(h: ^Menu_State) {
 		send(nil, item, "setTarget:", m.target)
 		send(nil, item, "setTag:", NS.Integer(i))
 		send(nil, item, "setEnabled:", NS.BOOL(!it.disabled))
+		if it.checked do send(nil, item, "setState:", NS.Integer(1)) // NSControlStateValueOn
 		if img := menu_symbol(it.icon, size); img != nil do send(nil, item, "setImage:", img)
 		if it.destructive {
 			red := send(^NS.Object, objc_class_object("NSColor"), "systemRedColor")

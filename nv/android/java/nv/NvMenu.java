@@ -23,6 +23,7 @@ public final class NvMenu implements PopupMenu.OnMenuItemClickListener, PopupMen
     private final long handle;
     private final ArrayList<CharSequence> titles = new ArrayList<>();
     private final ArrayList<Boolean> enabled = new ArrayList<>();
+    private final ArrayList<Boolean> checked = new ArrayList<>();
     private ViewGroup decor;
     private View anchor;
     private PopupMenu popup;
@@ -35,7 +36,7 @@ public final class NvMenu implements PopupMenu.OnMenuItemClickListener, PopupMen
     }
 
     // A disabled item's title is faded too: the popup's theme may not grey it.
-    void add(String title, boolean destructive, boolean disabled) {
+    void add(String title, boolean destructive, boolean disabled, boolean check) {
         CharSequence t = title;
         int color = destructive ? DESTRUCTIVE : 0;
         if (disabled) color = ((color != 0 ? color : textColor()) & 0xFFFFFF) | 0x61000000;
@@ -46,6 +47,7 @@ public final class NvMenu implements PopupMenu.OnMenuItemClickListener, PopupMen
         }
         titles.add(t);
         enabled.add(!disabled);
+        checked.add(check);
     }
 
     private int textColor() {
@@ -77,7 +79,10 @@ public final class NvMenu implements PopupMenu.OnMenuItemClickListener, PopupMen
         if (done) return;
         popup = new PopupMenu(activity, anchor);
         Menu m = popup.getMenu();
-        for (int i = 0; i < titles.size(); i++) m.add(0, i, i, titles.get(i)).setEnabled(enabled.get(i));
+        for (int i = 0; i < titles.size(); i++) {
+            MenuItem it = m.add(0, i, i, titles.get(i)).setEnabled(enabled.get(i));
+            if (checked.get(i)) it.setCheckable(true).setChecked(true);
+        }
         popup.setOnMenuItemClickListener(this);
         popup.setOnDismissListener(this);
         popup.show();

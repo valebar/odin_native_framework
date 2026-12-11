@@ -125,7 +125,7 @@ web_segment_clicked :: proc(h: ^Segmented_State, index: int) {
 // element first; after js_menu_close it answers nothing.
 _menu_show :: proc(h: ^Menu_State) {
 	m := js_menu_create(h)
-	for it in h.menu.items do js_menu_item(m, it.title, i32(it.icon), b32(it.destructive), b32(it.disabled))
+	for it in h.menu.items do js_menu_item(m, it.title, i32(it.icon), b32(it.destructive), b32(it.disabled), b32(it.checked))
 	h.native = rawptr(uintptr(m))
 	r := h.rect
 	js_menu_open(m, web_id(h.anchor), r.x, r.y, r.w, r.h)

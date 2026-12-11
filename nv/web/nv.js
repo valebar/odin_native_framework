@@ -585,17 +585,24 @@ function menuCreate(h) {
 	return m.id;
 }
 
-function menuItem(id, p, n, icon, destructive, disabled) {
+function menuItem(id, p, n, icon, destructive, disabled, checked) {
 	const m = els[id].nvMenu;
 	const b = document.createElement("button");
 	b.type = "button";
 	b.className = destructive ? "nv-menu-item nv-danger" : "nv-menu-item";
-	b.setAttribute("role", "menuitem");
+	b.setAttribute("role", checked ? "menuitemcheckbox" : "menuitem");
+	if (checked) b.setAttribute("aria-checked", "true");
 	b.disabled = !!disabled;
 	if (icon > 0) b.append(iconSvg(icon));
 	const t = document.createElement("span");
 	t.textContent = S(p, n);
 	b.append(t);
+	if (checked) {
+		const c = document.createElement("span");
+		c.className = "nv-menu-check";
+		c.textContent = "✓";
+		b.append(c);
+	}
 	m.card.append(b);
 }
 

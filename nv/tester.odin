@@ -453,6 +453,12 @@ tester_menu_items :: proc(w: ^Tester) -> []string {
 	return out
 }
 
+// Whether the shown menu's item titled `title` is checked; false without a menu or such an item.
+tester_menu_checked :: proc(w: ^Tester, title: string) -> bool {
+	if m := g_menu; m != nil do for it in m.menu.items do if it.title == title do return it.checked
+	return false
+}
+
 // Picks the shown menu's item titled `title` (on_select). Fails the test without a menu, without
 // such an item or for a disabled one.
 tester_menu_choose :: proc(w: ^Tester, title: string, loc := #caller_location) -> bool {

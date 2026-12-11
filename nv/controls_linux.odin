@@ -343,6 +343,11 @@ _menu_show :: proc(h: ^Menu_State) {
 		gtk_label_set_xalign(l, 0)
 		gtk_widget_set_hexpand(l, true)
 		gx_box_append(row, l)
+		if it.checked {
+			img := gx_image_new_from_icon_name("object-select-symbolic")
+			gx_image_set_pixel_size(img, 16)
+			gx_box_append(row, img)
+		}
 		gx_button_set_child(b, row)
 		gtk_widget_set_sensitive(b, !it.disabled)
 		g_object_set_data(b, "nv-index", rawptr(uintptr(i)))

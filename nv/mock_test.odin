@@ -497,6 +497,7 @@ mock_menu_show :: proc(h: ^Menu_State) {
 		strings.write_string(&b, it.title)
 		if it.destructive do strings.write_string(&b, "!")
 		if it.disabled do strings.write_string(&b, "-")
+		if it.checked do strings.write_string(&b, "*")
 	}
 	mock_log("menu_show %s %s %v %v %v %v", mock_view_name(h.anchor), strings.to_string(b), h.rect.x, h.rect.y, h.rect.w, h.rect.h)
 }

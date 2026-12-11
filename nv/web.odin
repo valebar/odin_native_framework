@@ -59,7 +59,7 @@ foreign nv_js {
 
 	// The popup menu
 	js_menu_create    :: proc(h: ^Menu_State) -> Web_Id ---
-	js_menu_item      :: proc(menu: Web_Id, title: string, icon: i32, destructive, disabled: b32) ---
+	js_menu_item      :: proc(menu: Web_Id, title: string, icon: i32, destructive, disabled, checked: b32) ---
 	js_menu_open      :: proc(menu, anchor: Web_Id, x, y, w, h: f64) --- // at `anchor`'s (x, y, w, h)
 	js_menu_close     :: proc(menu: Web_Id) --- // takes it down and releases it; no answer follows
 

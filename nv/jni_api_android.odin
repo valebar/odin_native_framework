@@ -1592,12 +1592,12 @@ nv_menu_new :: proc "contextless" (env: JNI_Env, a: jobject, handle: i64) -> job
 	return jni_new_object(env, &jm_nv_menu_new, jv_obj(a), jv_long(handle))
 }
 
-// nv.NvMenu.add(java.lang.String, boolean, boolean)
-jm_nv_menu_add := Jni_Method{cls = &jc_nv_menu, name = "add", sig = "(Ljava/lang/String;ZZ)V"}
-nv_menu_add :: proc (env: JNI_Env, self: jobject, title: string, destructive: bool, disabled: bool) {
+// nv.NvMenu.add(java.lang.String, boolean, boolean, boolean)
+jm_nv_menu_add := Jni_Method{cls = &jc_nv_menu, name = "add", sig = "(Ljava/lang/String;ZZZ)V"}
+nv_menu_add :: proc (env: JNI_Env, self: jobject, title: string, destructive: bool, disabled: bool, check: bool) {
 	title_ := jni_string(env, strings.clone_to_cstring(title, context.temp_allocator))
 	defer jni_delete_local_ref(env, title_)
-	jni_call_void(env, self, &jm_nv_menu_add, jv_obj(title_), jv_bool(destructive), jv_bool(disabled))
+	jni_call_void(env, self, &jm_nv_menu_add, jv_obj(title_), jv_bool(destructive), jv_bool(disabled), jv_bool(check))
 }
 
 // nv.NvMenu.show(android.view.View, int, int, int, int)

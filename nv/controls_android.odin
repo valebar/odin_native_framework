@@ -244,7 +244,7 @@ jni_segmented_on_change :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, ind
 _menu_show :: proc(h: ^Menu_State) {
 	env := g_android.env
 	m := nv_menu_new(env, g_android.activity, i64(uintptr(h)))
-	for it in h.menu.items do nv_menu_add(env, m, it.title, it.destructive, it.disabled)
+	for it in h.menu.items do nv_menu_add(env, m, it.title, it.destructive, it.disabled, it.checked)
 	x0, y0, x1, y1 := android_px_rect(h.rect)
 	nv_menu_show(env, m, jobject(h.anchor), x0, y0, x1 - x0, y1 - y0) // shown once posted
 	h.native = rawptr(jni_new_global_ref(env, m))

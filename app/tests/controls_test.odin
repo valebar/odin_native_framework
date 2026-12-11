@@ -70,7 +70,8 @@ test_stock_controls :: proc(t: ^testing.T) {
 
 	nv.tester_tap(w, nv.find_text("More…"))
 	items := nv.tester_menu_items(w)
-	testing.expect_value(t, len(items), 4)
+	testing.expect_value(t, len(items), 5)
+	testing.expect(t, nv.tester_menu_checked(w, "Pinned") && !nv.tester_menu_checked(w, "Share"))
 	testing.expect(t, nv.tester_menu_choose(w, "Share"))
 	testing.expect(t, nv.tester_menu_items(w) == nil)
 }

@@ -423,6 +423,7 @@ Menu_Item :: struct {
 	icon:        Icon,   // where the platform shows menu icons; Windows shows .Done as its check mark
 	destructive: bool,   // red where the platform has a destructive style
 	disabled:    bool,
+	checked:     bool,   // a check mark: NSMenuItem's on state, a checkable Android item, MF_CHECKED, a ✓ elsewhere
 }
 
 // A popup menu: NSMenu, UIAlertController's action sheet (iOS can't open a UIMenu from code),

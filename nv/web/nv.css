@@ -180,6 +180,7 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 .nv-menu-icons .nv-menu-item:not(:has(> svg)) { padding-left: 48px; }
 .nv-menu-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .nv-menu-item > svg { color: var(--nv-text2); }
+.nv-menu-item > .nv-menu-check { margin-left: auto; padding-left: 16px; }
 .nv-menu-item:hover, .nv-menu-item:focus-visible { background: color-mix(in srgb, var(--nv-text) 8%, transparent); outline: none; }
 .nv-menu-item:focus { outline: none; }
 .nv-menu-item:disabled { opacity: 0.38; cursor: default; background: transparent; }

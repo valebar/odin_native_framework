@@ -207,12 +207,12 @@ test_menu :: proc(t: ^testing.T) {
 	mock_page_size(400, 600)
 	mock_log_clear()
 
-	items := []Menu_Item{{title = "Edit"}, {title = "Off", disabled = true}, {title = "Delete", destructive = true}}
+	items := []Menu_Item{{title = "Edit", checked = true}, {title = "Off", disabled = true}, {title = "Delete", destructive = true}}
 	callback_enter()
 	m := menu_show({items = items, on_select = got_index, user = &g}, anchor)
 	callback_exit()
 	items[0].title = "changed"
-	expect_log(t, "menu_show label Root Edit,Off-,Delete! 0 0 400 600")
+	expect_log(t, "menu_show label Root Edit*,Off-,Delete! 0 0 400 600")
 	testing.expect_value(t, state(m).menu.items[0].title, "Edit")
 
 	mock_menu_answer(2)
@@ -230,7 +230,7 @@ test_menu :: proc(t: ^testing.T) {
 	first := menu_show({items = items, on_select = got_index, user = &g}, anchor)
 	menu_show({items = items, on_select = got_index, user = &g}, anchor, {1, 2, 3, 4})
 	callback_exit()
-	expect_log(t, "menu_show label Root changed,Off-,Delete! 0 0 400 600", "menu_close", "menu_show label Root changed,Off-,Delete! 1 2 3 4")
+	expect_log(t, "menu_show label Root changed*,Off-,Delete! 0 0 400 600", "menu_close", "menu_show label Root changed*,Off-,Delete! 1 2 3 4")
 	testing.expect(t, state(first) == nil)
 	mock_menu_answer(-1)
 	expect_calls(t, &g)
@@ -316,9 +316,10 @@ test_tester_controls :: proc(t: ^testing.T) {
 	expect_calls(t, &g, "index 1")
 	testing.expect_value(t, tester_text(w, find_type("SegmentedButton")), "B")
 
-	menu_show({items = {{title = "One"}, {title = "Two"}}, on_select = got_index, user = &g}, more)
+	menu_show({items = {{title = "One"}, {title = "Two", checked = true}}, on_select = got_index, user = &g}, more)
 	items := tester_menu_items(w)
 	testing.expect(t, len(items) == 2 && items[1] == "Two")
+	testing.expect(t, !tester_menu_checked(w, "One") && tester_menu_checked(w, "Two"))
 	testing.expect(t, tester_menu_choose(w, "Two"))
 	expect_calls(t, &g, "index 1")
 	testing.expect(t, tester_menu_items(w) == nil)

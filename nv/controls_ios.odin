@@ -300,7 +300,8 @@ _menu_show :: proc(h: ^Menu_State) {
 	send(nil, alert, "retain")
 	for it in h.menu.items {
 		style := it.destructive ? UI_ALERT_ACTION_STYLE_DESTRUCTIVE : UI_ALERT_ACTION_STYLE_DEFAULT
-		a := send(^NS.Object, objc_class_object("UIAlertAction"), "actionWithTitle:style:handler:", ns_string(it.title), style, menu_block)
+		title := it.checked ? strings.concatenate({"✓ ", it.title}, context.temp_allocator) : it.title // an action sheet has no check mark
+		a := send(^NS.Object, objc_class_object("UIAlertAction"), "actionWithTitle:style:handler:", ns_string(title), style, menu_block)
 		if it.disabled do send(nil, a, "setEnabled:", NS.BOOL(false))
 		send(nil, alert, "addAction:", a)
 	}

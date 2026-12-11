@@ -111,6 +111,7 @@ stock_menu :: proc(d: ^Stock_Demo) {
 		items = {
 			{title = "Rename", icon = .Edit},
 			{title = "Share", icon = .Share},
+			{title = "Pinned", checked = true},
 			{title = "Archived", disabled = true},
 			{title = "Delete", icon = .Delete, destructive = true},
 		},

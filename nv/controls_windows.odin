@@ -584,7 +584,7 @@ _menu_show :: proc(h: ^Menu_State) {
 	for it, i in h.menu.items {
 		title, _ := strings.replace_all(it.title, "&", "&&", context.temp_allocator) // no mnemonics
 		// Done is how apps mark the current option: the menu's own check mark (no other icons, no red).
-		flags: win.UINT = win.MF_STRING | (it.disabled ? win.MF_GRAYED : 0) | (it.icon == .Done ? win.MF_CHECKED : 0)
+		flags: win.UINT = win.MF_STRING | (it.disabled ? win.MF_GRAYED : 0) | (it.checked || it.icon == .Done ? win.MF_CHECKED : 0)
 		win.AppendMenuW(m.menu, flags, win.UINT_PTR(i + 1), wstr(title))
 	}
 	h.native = m

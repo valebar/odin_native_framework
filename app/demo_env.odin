@@ -13,7 +13,7 @@ _ :: nv
 
 // Debug builds: NV_DEMO=controls | controls-dialog | stock | stock-menu | stock-form | stock-form-menu | scaffold in the environment opens that page
 // at start, for click-throughs without input (iOS: SIMCTL_CHILD_NV_DEMO). With automation (macOS
-// and Windows), NV_TAP=<key> taps the element with that key at 1.2 s and NV_SHOT=<path> writes the
+// and Windows), NV_TAP=<key or text> taps that element at 1.2 s and NV_SHOT=<path> writes the
 // window as a PNG at 1.8 s, where screen capture is not allowed.
 demo_from_env :: proc() {
 	when ODIN_DEBUG {
@@ -24,7 +24,7 @@ demo_from_env :: proc() {
 			nv.automation_enable()
 			nv.post_after(1200, proc(user: rawptr) {
 				key := (^string)(user)^
-				for e in nv.automation_snapshot(context.temp_allocator) do if e.key == key {
+				for e in nv.automation_snapshot(context.temp_allocator) do if e.key == key || e.text == key {
 					nv.automation_tap(e.rect.x + e.rect[2] / 2, e.rect.y + e.rect[3] / 2)
 					return
 				}
