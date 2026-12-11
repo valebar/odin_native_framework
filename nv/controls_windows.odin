@@ -153,7 +153,7 @@ toggle_measure :: proc(h: ^Toggle_State) -> [2]i32 {
 	dc := win.GetDC(b)
 	defer win.ReleaseDC(b, dc)
 	mark := toggle_mark(h, b, dc)
-	text := h.toggle.label != "" ? text_size(dc, font, h.toggle.label).cx + px(2) : 0 // + the focus rect
+	text := h.toggle.label != "" ? gdi_text_size(dc, font, h.toggle.label).cx + px(2) : 0 // + the focus rect
 	gap := text > 0 ? px(TOGGLE_GAP) : 0
 	return {mark.x + gap + text + px(1), max(mark.y, font_height(font)) + px(8)}
 }
@@ -207,7 +207,7 @@ toggle_draw :: proc(h: ^Toggle_State, kp: Key_Button_Paint, state: win.UINT) {
 		win.SetTextColor(m.dc, colorref(color))
 		win.DrawTextW(m.dc, wstr(h.toggle.label), -1, &text, DT_LABEL)
 		win.SelectObject(m.dc, old)
-		w := min(text_size(m.dc, font, h.toggle.label).cx, text.right - text.left)
+		w := min(gdi_text_size(m.dc, font, h.toggle.label).cx, text.right - text.left)
 		fh := font_height(font)
 		focus = {text.left - px(1), (rc.bottom - fh) / 2 - px(1), text.left + w + px(1), (rc.bottom + fh) / 2 + px(1)}
 	}
@@ -316,7 +316,7 @@ select_measure :: proc(h: ^Select_State) -> [2]i32 {
 	dc := win.GetDC(cb)
 	defer win.ReleaseDC(cb, dc)
 	w: i32
-	for o in h.select.options do w = max(w, text_size(dc, font, o).cx)
+	for o in h.select.options do w = max(w, gdi_text_size(dc, font, o).cx)
 	rc: win.RECT
 	win.GetWindowRect(cb, &rc)
 	arrow := win.GetSystemMetricsForDpi(win.SM_CXVSCROLL, g_windows.dpi)
@@ -482,7 +482,7 @@ segmented_measure :: proc(h: ^Segmented_State) -> [2]i32 {
 	dc := win.GetDC(box)
 	defer win.ReleaseDC(box, dc)
 	w: i32
-	for o in h.segmented.options do w = max(w, text_size(dc, g_windows.font, o).cx)
+	for o in h.segmented.options do w = max(w, gdi_text_size(dc, g_windows.font, o).cx)
 	n := i32(len(h.segmented.options))
 	return {n * (w + 2 * px(SEGMENT_PAD)), max(px(32), g_windows.font_h + px(12))}
 }

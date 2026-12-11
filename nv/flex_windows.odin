@@ -59,7 +59,7 @@ measure :: proc(hwnd: win.HWND) -> [2]i32 {
 			win.DrawTextW(dc, wstr(text), -1, &rc, DT_LINES_CALC)
 			return {rc.right, rc.bottom}
 		}
-		sz := text_size(dc, font, text)
+		sz := gdi_text_size(dc, font, text)
 		return {sz.cx, sz.cy}
 	}
 	return {}

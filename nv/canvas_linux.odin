@@ -236,7 +236,30 @@ _draw_text_rotated :: proc(p: ^Painter, text: string, x, y, angle: f64, style: T
 @(private)
 _measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width, height: f64) {
 	if gl_of(p) != nil do return gl_measure_text(p, text, style)
-	cr := (^cairo_t)(p.native)
+	return cairo_measure((^cairo_t)(p.native), text, style)
+}
+
+// The cairo measure on a scratch 1×1 context kept for the app's life. GTK 3 draws a canvas at the
+// window's scale, which the hinted metrics follow (GTK 4's cairo nodes hint at 1).
+@(private)
+_text_size :: proc(text: string, style: Text_Style) -> (width, height: f64) {
+	@(static) cr: ^cairo_t
+	@(static) scale: i32
+	s := i32(1)
+	when NV_GTK == 3 do if g_linux.window != nil do s = max(gtk_widget_get_scale_factor(g_linux.window), 1)
+	if cr == nil || s != scale {
+		if cr != nil do cairo_destroy(cr)
+		surface := cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1)
+		cairo_surface_set_device_scale(surface, f64(s), f64(s))
+		cr = cairo_create(surface)
+		cairo_surface_destroy(surface) // the context holds it
+		scale = s
+	}
+	return cairo_measure(cr, text, style)
+}
+
+@(private)
+cairo_measure :: proc(cr: ^cairo_t, text: string, style: Text_Style) -> (width, height: f64) {
 	ext := canvas_font(cr, style)
 	te: cairo_text_extents_t
 	cairo_text_extents(cr, strings.clone_to_cstring(text, context.temp_allocator), &te)

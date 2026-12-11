@@ -372,6 +372,7 @@ foreign cairo {
 	cairo_surface_mark_dirty     :: proc(surface: ^cairo_surface_t) ---
 	cairo_surface_flush          :: proc(surface: ^cairo_surface_t) ---
 	cairo_surface_destroy        :: proc(surface: ^cairo_surface_t) ---
+	cairo_surface_set_device_scale :: proc(surface: ^cairo_surface_t, x_scale, y_scale: f64) ---
 	cairo_create                 :: proc(target: ^cairo_surface_t) -> ^cairo_t ---
 	cairo_destroy                :: proc(cr: ^cairo_t) ---
 }

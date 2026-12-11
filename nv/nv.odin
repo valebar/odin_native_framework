@@ -1706,6 +1706,15 @@ measure_text :: proc(p: ^Painter, text: string, style: Text_Style = {}) -> (widt
 	return _measure_text(p, text, s)
 }
 
+// What measure_text gives inside a draw, anywhere on the main thread: a box's size before its
+// canvas draws. Not cached; the app keeps what it needs. GTK: a cairo canvas's metrics (a `gpu`
+// one's nanovg font may differ by a fraction).
+text_size :: proc(text: string, style: Text_Style = {}) -> (width, height: f64) {
+	s := text_style_merge(style, g_theme.body)
+	if s.size <= 0 do s.size = 15
+	return g_backend.text_size(text, s)
+}
+
 // Where the scroll on_scroll is reporting comes from (valid during on_scroll).
 canvas_scroll_source :: proc(handle: Canvas_Handle, loc := #caller_location) -> Scroll_Source {
 	h, ok := handle_get(handle, "canvas_scroll_source", loc)

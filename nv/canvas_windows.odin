@@ -617,6 +617,12 @@ _transform_pop :: proc(p: ^Painter) {
 // The advance (trailing spaces included) and the line box's height, as _draw_text lays it out.
 @(private)
 _measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width, height: f64) {
+	return _text_size(text, style)
+}
+
+@(private)
+_text_size :: proc(text: string, style: Text_Style) -> (width, height: f64) {
+	if !d2d_start() do return 0, 0 // before a canvas: the formats live with the factories
 	t := text_format(style)
 	if t == nil do return 0, 0
 	height = f64(t.ascent + t.descent)

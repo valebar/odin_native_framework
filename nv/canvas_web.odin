@@ -75,6 +75,11 @@ _draw_text_rotated :: proc(p: ^Painter, text: string, x, y, angle: f64, style: T
 // measureText's advance; the line box is the font's ascent and descent (fontBoundingBox).
 @(private)
 _measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width, height: f64) {
+	return _text_size(text, style)
+}
+
+@(private)
+_text_size :: proc(text: string, style: Text_Style) -> (width, height: f64) {
 	weight, italic, font := web_text_font(style)
 	width = js_measure_text(text, style.size, weight, italic, font)
 	return width, js_text_height(style.size, weight, italic, font)

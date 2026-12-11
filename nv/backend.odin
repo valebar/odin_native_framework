@@ -70,7 +70,8 @@ package nv
 	bitmap_rgba:         proc(b: ^Bitmap, pixels: []u8) -> bool, // width * height * 4 RGBA bytes (straight alpha), copied: b.native when nil, else its pixels in place
 	font_load:           proc(f: ^Font, data: []u8) -> bool,
 	font_free:           proc(f: ^Font),
-	asset_read:          proc(path: string, allocator := context.allocator) -> []u8,
+	text_size:           proc(text: string, style: Text_Style) -> (width, height: f64), // _measure_text's answer without a canvas; style merged, size > 0
+	asset_read:         proc(path: string, allocator := context.allocator) -> []u8,
 	fetch_start:         proc(f: ^Fetch), // sets f.status and f.data, then fetch_notify on the UI thread
 	open_url:            proc(url: string) -> bool,
 	open_settings:       proc(actions: []string) -> bool, // none: the app's own page (see open_app_settings)
@@ -158,6 +159,7 @@ package nv
 	bitmap_rgba         = _bitmap_rgba,
 	font_load           = _font_load,
 	font_free           = _font_free,
+	text_size           = _text_size,
 	asset_read          = _asset_read,
 	fetch_start         = _fetch_start,
 	open_url            = _open_url,

@@ -615,6 +615,30 @@ _measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width, h
 	return e.w, e.h
 }
 
+// The same without a canvas or its caches: a CTLine's width (sizeWithAttributes: for several
+// lines) and the font's line height.
+@(private)
+_text_size :: proc(text: string, style: Text_Style) -> (width, height: f64) {
+	key := NS.AT("NSFont")
+	font := apple_font(style, style.size, false)
+	attrs := NS.Dictionary.dictionaryWithObjects((^NS.id)(&font), (^^NS.Copying)(&key), 1)
+	height = f64(send(NS.Size, ns_string("A"), "sizeWithAttributes:", attrs).height)
+	ns := ns_string(text)
+	if text == "" || ns == nil do return 0, height
+	if strings.contains_rune(text, '\n') {
+		size := send(NS.Size, ns, "sizeWithAttributes:", attrs)
+		return f64(size.width), f64(size.height)
+	}
+	str := send(^NS.Object, objc_class_object("NSAttributedString"), "alloc")
+	str = send(^NS.Object, str, "initWithString:attributes:", ns, attrs)
+	line := CTLineCreateWithAttributedString(str)
+	send(nil, str, "release")
+	if line == nil do return 0, height
+	width = f64(CTLineGetTypographicBounds(line, nil, nil, nil))
+	CFRelease(rawptr(line))
+	return
+}
+
 // sizeWithAttributes:'s height for the style's font (the same for any one-line text), per canvas.
 @(private)
 apple_line_height :: proc(p: ^Painter, style: Text_Style) -> f64 {

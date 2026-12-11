@@ -239,19 +239,25 @@ function listRender(l) {
 
 const SCROLL_LINE = 40; // nv.SCROLL_LINE: points per wheel notch
 
-// Sets the text font on the canvas being drawn; its line box ({ascent, height}), measured once per
+// Sets the text font on canvas state s's context; its line box ({ascent, height}), measured once per
 // font (the cache is cleared when a loaded face arrives).
-function textFont(ctx, size, weight, italic, font) {
+function textFont(s, size, weight, italic, font) {
 	const family = font ? `"nv-font-${font}", ${SYSTEM_FONT}` : SYSTEM_FONT;
 	const f = `${italic ? "italic " : ""}${weight} ${size}px ${family}`;
-	if (cur.font !== f) { cur.font = f; ctx.font = f; }
-	let box = cur.ascent.get(f);
+	if (s.font !== f) { s.font = f; s.ctx.font = f; }
+	let box = s.ascent.get(f);
 	if (box === undefined) {
-		const m = ctx.measureText("Hg");
+		const m = s.ctx.measureText("Hg");
 		box = {ascent: m.fontBoundingBoxAscent, height: m.fontBoundingBoxAscent + m.fontBoundingBoxDescent};
-		cur.ascent.set(f, box);
+		s.ascent.set(f, box);
 	}
 	return box;
+}
+
+// text_size's state outside a draw: a context of its own.
+let sizer = null;
+function measurer() {
+	return cur ?? (sizer ??= {ctx: document.createElement("canvas").getContext("2d"), font: "", ascent: new Map()});
 }
 
 const canvases = new Set();
@@ -880,13 +886,13 @@ const imports = {
 	// (x, y) is the top-left of the line box: the baseline is the font's ascent below it.
 	js_draw_text: (p, n, x, y, size, weight, italic, font, c) => {
 		const ctx = fillStyle(c);
-		const ascent = textFont(ctx, size, weight, italic, font).ascent;
+		const ascent = textFont(cur, size, weight, italic, font).ascent;
 		ctx.textBaseline = "alphabetic";
 		ctx.fillText(S(p, n), x, y + ascent);
 	},
 	js_draw_text_rotated: (p, n, x, y, angle, size, weight, italic, font, c) => {
 		const ctx = fillStyle(c);
-		const ascent = textFont(ctx, size, weight, italic, font).ascent;
+		const ascent = textFont(cur, size, weight, italic, font).ascent;
 		ctx.save(); // the transform only; fill and font stay what the cache says
 		ctx.translate(x, y);
 		ctx.rotate(angle);
@@ -895,10 +901,11 @@ const imports = {
 		ctx.restore();
 	},
 	js_measure_text: (p, n, size, weight, italic, font) => {
-		textFont(cur.ctx, size, weight, italic, font);
-		return cur.ctx.measureText(S(p, n)).width;
+		const s = measurer();
+		textFont(s, size, weight, italic, font);
+		return s.ctx.measureText(S(p, n)).width;
 	},
-	js_text_height: (size, weight, italic, font) => textFont(cur.ctx, size, weight, italic, font).height,
+	js_text_height: (size, weight, italic, font) => textFont(measurer(), size, weight, italic, font).height,
 	js_alpha_push: (a) => {
 		cur.ctx.save(); // popped like a clip
 		cur.ctx.globalAlpha *= a;
@@ -968,7 +975,7 @@ const imports = {
 		}
 		fonts.push(face);
 		document.fonts.add(face);
-		face.load().then(() => { for (const s of canvases) s.ascent.clear(); redrawAll(); ex.nv_web_fonts(); }, () => {});
+		face.load().then(() => { for (const s of canvases) s.ascent.clear(); sizer?.ascent.clear(); redrawAll(); ex.nv_web_fonts(); }, () => {});
 		return id;
 	},
 	js_font_release: (id) => {

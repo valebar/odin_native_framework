@@ -186,3 +186,28 @@ test_tester_button_enabled_and_wrap :: proc(t: ^testing.T) {
 	testing.expect_value(t, l.rect[3], 40) // 100 characters at 400 points: 2 lines
 	tester_end(w)
 }
+
+// text_size gives what measure_text gives inside a draw, the theme's body size by default.
+@(test)
+test_text_size :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	theme_set({body = {size = 13}})
+	Drawn :: struct { canvas: Canvas_Handle, size: [2]f64 }
+	d: Drawn
+	run({title = "T", user = &d, build = proc(user: rawptr, _: Page_Handle) -> View {
+		d := (^Drawn)(user)
+		d.canvas = canvas_create({user = d, on_draw = proc(user: rawptr, p: ^Painter, _, _: f64) {
+			d := (^Drawn)(user)
+			d.size.x, d.size.y = measure_text(p, "Hello", {size = 20})
+		}})
+		return view(d.canvas)
+	}})
+	h, _ := handle_get(d.canvas, "test", #location())
+	canvas_draw_notify(h, nil, 100, 100)
+	w, ht := text_size("Hello", {size = 20})
+	testing.expect_value(t, [2]f64{w, ht}, d.size)
+	testing.expect_value(t, d.size, [2]f64{40, 20})
+	_, ht = text_size("Hi")
+	testing.expect_value(t, ht, 13)
+}

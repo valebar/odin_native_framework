@@ -151,6 +151,26 @@ _measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width, h
 	return f64(paint_measure_text(g_android.env, pt, text)), f64(c.descent - c.ascent)
 }
 
+// The same on one Paint kept for the process, set up like a canvas's fill Paint.
+@(private)
+_text_size :: proc(text: string, style: Text_Style) -> (width, height: f64) {
+	@(static) s: struct { paint, typeface: jobject, size, ascent, descent: f32 }
+	env := g_android.env
+	if s.paint == nil {
+		pt := paint_new(env, ANDROID_ANTI_ALIAS_FLAG)
+		s.paint = jni_new_global_ref(env, pt)
+		jni_delete_local_ref(env, pt)
+	}
+	tf := android_style_typeface(env, style, false)
+	if size := f32(style.size); style.font != nil || tf != s.typeface || size != s.size { // a loaded font's ref may be a freed one's
+		paint_set_text_size(env, s.paint, size)
+		if old := paint_set_typeface(env, s.paint, tf); old != nil do jni_delete_local_ref(env, old)
+		s.typeface, s.size = tf, size
+		s.ascent, s.descent = paint_ascent(env, s.paint), paint_descent(env, s.paint)
+	}
+	return f64(paint_measure_text(env, s.paint, text)), f64(s.descent - s.ascent)
+}
+
 // The fill Paint in the style's color, size and typeface.
 @(private)
 text_paint :: proc(p: ^Painter, style: Text_Style) -> jobject {

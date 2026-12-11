@@ -198,7 +198,7 @@ style_font :: proc(s: Text_Style, base: win.HFONT) -> win.HFONT {
 font_remember_height :: proc(f: win.HFONT) {
 	dc := win.GetDC(nil)
 	defer win.ReleaseDC(nil, dc)
-	g_theme_windows.heights[f] = text_size(dc, f, "Ag").cy
+	g_theme_windows.heights[f] = gdi_text_size(dc, f, "Ag").cy
 }
 
 // Line height in px of a font: remembered for the ones from create_fonts and style_font, else

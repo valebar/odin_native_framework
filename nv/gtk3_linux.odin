@@ -105,6 +105,7 @@ foreign gtk3 {
 	gtk_widget_get_visible           :: proc(widget: ^GtkWidget) -> gboolean ---
 	gtk_widget_get_style_context     :: proc(widget: ^GtkWidget) -> rawptr ---
 	gtk_widget_get_allocated_width   :: proc(widget: ^GtkWidget) -> i32 ---
+	gtk_widget_get_scale_factor      :: proc(widget: ^GtkWidget) -> i32 ---
 	gtk_widget_get_allocated_height  :: proc(widget: ^GtkWidget) -> i32 ---
 	gtk_widget_get_preferred_width   :: proc(widget: ^GtkWidget, minimum, natural: ^i32) ---
 	gtk_widget_get_preferred_height  :: proc(widget: ^GtkWidget, minimum, natural: ^i32) ---

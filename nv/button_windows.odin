@@ -98,8 +98,8 @@ button_icon_px :: proc(h: ^Button_State) -> i32 {
 // The glyph's and the title's widths in px, and the gap between them.
 @(private = "file")
 button_content :: proc(h: ^Button_State, dc: win.HDC, font: win.HFONT) -> (glyph, title, gap: i32) {
-	if g := button_glyph(h); g != "" do glyph = text_size(dc, button_icon_font(font, button_icon_px(h)), g).cx
-	if h.button.title != "" do title = text_size(dc, font, h.button.title).cx
+	if g := button_glyph(h); g != "" do glyph = gdi_text_size(dc, button_icon_font(font, button_icon_px(h)), g).cx
+	if h.button.title != "" do title = gdi_text_size(dc, font, h.button.title).cx
 	if glyph > 0 && title > 0 do gap = px(BUTTON_GAP)
 	return
 }

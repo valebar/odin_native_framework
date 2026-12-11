@@ -119,7 +119,7 @@ nav_button_width :: proc(b: win.HWND, side: i32) -> i32 {
 	if nav_button_icon(b) != "" do return side
 	dc := win.GetDC(b)
 	defer win.ReleaseDC(b, dc)
-	return max(text_size(dc, g_windows.font, nav_text(b)).cx + px(24), side)
+	return max(gdi_text_size(dc, g_windows.font, nav_text(b)).cx + px(24), side)
 }
 
 @(private)
@@ -430,7 +430,7 @@ nav_layout :: proc(host: win.HWND) {
 		}
 		// Centred over the whole bar, pushed aside only as far as the sides need.
 		dc := win.GetDC(g_windows.nav_title)
-		tw := text_size(dc, title_font, nav_text(g_windows.nav_title)).cx
+		tw := gdi_text_size(dc, title_font, nav_text(g_windows.nav_title)).cx
 		win.ReleaseDC(g_windows.nav_title, dc)
 		start := clamp((rc.right - tw) / 2, x, max(right - tw, x))
 		win.MoveWindow(g_windows.nav_title, start, 0, max(min(tw + px(2), right - start), 0), bar, true)

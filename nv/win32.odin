@@ -231,9 +231,9 @@ create_fonts :: proc() {
 
 	dc := win.GetDC(nil)
 	defer win.ReleaseDC(nil, dc)
-	g_windows.font_h = text_size(dc, g_windows.font, "Ag").cy
-	g_windows.bold_h = text_size(dc, g_windows.bold, "Ag").cy
-	g_windows.title_h = text_size(dc, g_windows.title, "Ag").cy
+	g_windows.font_h = gdi_text_size(dc, g_windows.font, "Ag").cy
+	g_windows.bold_h = gdi_text_size(dc, g_windows.bold, "Ag").cy
+	g_windows.title_h = gdi_text_size(dc, g_windows.title, "Ag").cy
 	g_theme_windows.heights[g_windows.font] = g_windows.font_h
 	g_theme_windows.heights[g_windows.bold] = g_windows.bold_h
 	g_theme_windows.heights[g_windows.title] = g_windows.title_h
@@ -259,7 +259,7 @@ create_fonts :: proc() {
 }
 
 @(private)
-text_size :: proc(dc: win.HDC, font: win.HFONT, text: string) -> win.SIZE {
+gdi_text_size :: proc(dc: win.HDC, font: win.HFONT, text: string) -> win.SIZE {
 	w := wstr(text)
 	old := win.SelectObject(dc, win.HGDIOBJ(font))
 	defer win.SelectObject(dc, old)

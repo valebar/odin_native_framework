@@ -173,8 +173,8 @@ fab_measure :: proc(hwnd: win.HWND) -> [2]i32 {
 	if h == nil || h.fab.title == "" do return {size, size}
 	dc := win.GetDC(hwnd)
 	defer win.ReleaseDC(hwnd, dc)
-	w := text_size(dc, g_windows.font, h.fab.title).cx + 2 * px(20)
-	if glyph := fab_glyph(h); glyph != "" do w += text_size(dc, g_windows.icon_font, glyph).cx + px(8)
+	w := gdi_text_size(dc, g_windows.font, h.fab.title).cx + 2 * px(20)
+	if glyph := fab_glyph(h); glyph != "" do w += gdi_text_size(dc, g_windows.icon_font, glyph).cx + px(8)
 	return {max(w, size), size}
 }
 
@@ -240,8 +240,8 @@ fab_draw :: proc(h: ^Fab_Handle, kp: Key_Button_Paint) {
 	win.SetTextColor(mem, win.RGB(255, 255, 255))
 	glyph := fab_glyph(h)
 	gw, lw: i32
-	if glyph != "" do gw = text_size(mem, g_windows.icon_font, glyph).cx
-	if h.fab.title != "" do lw = text_size(mem, g_windows.font, h.fab.title).cx
+	if glyph != "" do gw = gdi_text_size(mem, g_windows.icon_font, glyph).cx
+	if h.fab.title != "" do lw = gdi_text_size(mem, g_windows.font, h.fab.title).cx
 	gap := glyph != "" && h.fab.title != "" ? px(8) : 0
 	x := (rc.right - gw - gap - lw) / 2
 	if glyph != "" {
@@ -251,7 +251,7 @@ fab_draw :: proc(h: ^Fab_Handle, kp: Key_Button_Paint) {
 	if h.fab.title != "" {
 		text_out(mem, g_windows.font, h.fab.title, x, (rc.bottom - font_height(g_windows.font)) / 2)
 	} else if glyph == "" {
-		text_out(mem, g_windows.title, "+", (rc.right - text_size(mem, g_windows.title, "+").cx) / 2, (rc.bottom - font_height(g_windows.title)) / 2)
+		text_out(mem, g_windows.title, "+", (rc.right - gdi_text_size(mem, g_windows.title, "+").cx) / 2, (rc.bottom - font_height(g_windows.title)) / 2)
 	}
 	win.BitBlt(kp.dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, win.SRCCOPY)
 }
@@ -365,12 +365,12 @@ tabbar_draw :: proc(h: ^Tabbar_Handle, kp: Key_Button_Paint) {
 	y := px(6)
 	if g_windows.icon_font != nil {
 		if glyph := mdl2_glyphs[t.icon]; glyph != "" {
-			gw := text_size(mem, g_windows.icon_font, glyph).cx
+			gw := gdi_text_size(mem, g_windows.icon_font, glyph).cx
 			text_out(mem, g_windows.icon_font, glyph, (rc.right - gw) / 2, y)
 		}
 		y += font_height(g_windows.icon_font) + px(2)
 	}
-	tw := text_size(mem, g_windows.font, t.title).cx
+	tw := gdi_text_size(mem, g_windows.font, t.title).cx
 	text_out(mem, g_windows.font, t.title, (rc.right - tw) / 2, y)
 	win.BitBlt(kp.dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, win.SRCCOPY)
 }

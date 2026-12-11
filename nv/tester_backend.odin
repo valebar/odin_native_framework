@@ -153,6 +153,7 @@ HEADLESS_BACKEND :: Backend{
 	},
 	font_load           = proc(f: ^Font, data: []u8) -> bool { return true },
 	font_free           = proc(f: ^Font) {},
+	text_size           = proc(text: string, style: Text_Style) -> (f64, f64) { return f64(len(text)) * 8, style.size }, // measure_text's headless metrics
 	asset_read          = headless_asset_read,
 	fetch_start         = proc(f: ^Fetch) { headless_queue({fetch = f}, 0) },
 	open_url            = proc(url: string) -> bool { headless_keep(&g_headless.url, url); return true },
