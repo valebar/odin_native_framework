@@ -52,6 +52,7 @@ mock: struct {
 	publishes:         [dynamic]^Publish_Request, // in file_publish order, nil once finished
 	publish_copy:      bool,            // file_publish copies like the desktops (file_publish_copy) instead
 	nav_pop_ok:        bool,            // false: the platform refuses (UIKit mid-transition)
+	nav_pop_reenters:  bool,            // _nav_pop reports a transition done from inside (UIKit ending a swipe)
 	decode_ok:         bool,
 	font_ok:           bool,
 	asset:             []u8,            // what _asset_read returns, whatever the path
@@ -332,6 +333,7 @@ mock_nav_push :: proc(e: ^Page_State) {
 mock_nav_pop :: proc(top, below: ^Page_State) -> bool {
 	mock_require(below == g_nav[len(g_nav) - 1] && !slice.contains(g_nav[:], top), "_nav_pop: `top` already left g_nav")
 	mock_log("nav_pop %s -> %s", top.page.title, below.page.title)
+	if mock.nav_pop_reenters do nav_transition_done()
 	return mock.nav_pop_ok
 }
 

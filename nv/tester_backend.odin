@@ -1139,7 +1139,7 @@ headless_frame :: proc() {
 core_reset :: proc() {
 	g_nav, g_nav_pending, g_dialogs, g_dialogs_pending = {}, {}, {}, {}
 	g_nav_building, g_callback_depth, g_cb_depth = 0, 0, 0
-	g_nav_pop_waiting = nil
+	g_nav_pop_waiting, g_nav_pop_root, g_nav_popping, g_nav_done_inside = nil, false, false, false
 	g_lifecycle, g_quit, g_modifiers = {}, {}, {}
 	g_main_ctx = {}
 	g_scope_override, g_scopes_retired = nil, {}

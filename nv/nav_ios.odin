@@ -189,19 +189,26 @@ _nav_push :: proc(e: ^Page_State) {
 }
 
 // UIKit refuses a pop while another transition is still animating and returns nil, or queues it
-// behind that transition; page_did_move covers the queued case.
+// behind that transition; page_did_move covers the queued case. Mid-swipe it ends the swipe inside
+// the call, the controller's didMove included, so _nav_release retires that page at once.
 @(private)
 _nav_pop :: proc(top, below: ^Page_State) -> bool {
-	return ui_navigation_controller_pop(g_app.nav, true) != nil
+	g_app.popping = top
+	ok := ui_navigation_controller_pop(g_app.nav, true) != nil
+	g_app.popping = nil
+	if !ok do g_app.popped_gone = nil
+	return ok
 }
 
 // A page popped by pop() is still on screen through the pop animation (drawRect:, table cells and
 // touches can still reach its handles), and a transition queued behind the pop lays it out once
 // more, so its scope waits for the controller's didMoveToParentViewController:nil. A back button
-// or swipe gets here from inside that call, with the tree already gone.
+// or swipe gets here from inside that call, and a pop that ended a swipe after it (popped_gone),
+// with the tree already gone.
 @(private)
 _nav_release :: proc(e: ^Page_State) {
-	if e == g_app.removing {
+	if e == g_app.removing || e == g_app.popped_gone {
+		g_app.popped_gone = nil
 		scope_retire(e.scope)
 		return
 	}
@@ -219,6 +226,10 @@ _nav_release :: proc(e: ^Page_State) {
 page_did_move :: proc "c" (self: NS.id, _: NS.SEL, parent: NS.id) {
 	if parent != nil || send(^NS.Object, (^NS.Object)(self), "parentViewController") != nil do return
 	context = g_app.ctx
+	if g_app.popping != nil && g_app.popping.native == rawptr(self) { // inside _nav_pop
+		g_app.popped_gone = g_app.popping
+		return
+	}
 	callback_enter()
 	defer callback_exit()
 	for r, i in g_app.retiring do if r.vc == self { // pop(): the bookkeeping ran, only the scope waited
@@ -236,7 +247,7 @@ page_did_move :: proc "c" (self: NS.id, _: NS.SEL, parent: NS.id) {
 }
 
 // UINavigationControllerDelegate: a push or pop finished (animated or not), so a pop UIKit
-// refused meanwhile goes now (nav_transition_done).
+// refused meanwhile goes now (nav_transition_done; ios_bar_sync for a cancelled one).
 @(private)
 nav_did_show :: proc "c" (self: NS.id, _: NS.SEL, nav: NS.id, vc: NS.id, animated: NS.BOOL) {
 	context = g_app.ctx
@@ -256,10 +267,15 @@ nav_will_show :: proc "c" (self: NS.id, _: NS.SEL, nav: NS.id, vc: NS.id, animat
 	}
 }
 
+// The transition's completion. A cancelled swipe may send no didShow (iOS 27.1 sends one), so a pop
+// refused meanwhile, and a pop_to_root waiting on it, also go from here once UIKit left the transition.
 @(private)
-ios_bar_sync :: proc "c" (_: rawptr, _: NS.id) {
+ios_bar_sync :: proc "c" (_: rawptr, tc: NS.id) {
 	context = g_app.ctx
 	ios_bar_apply(send(NS.id, g_app.nav, "topViewController"), false)
+	if tc != nil && bool(send(NS.BOOL, (^NS.Object)(tc), "isCancelled")) {
+		post_main(proc(_: rawptr) {nav_transition_done()}, nil)
+	}
 }
 
 @(private)

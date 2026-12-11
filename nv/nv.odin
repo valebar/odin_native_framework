@@ -269,6 +269,7 @@ run :: proc(p: Page, loc := #caller_location) {
 // `on_pop` returned.
 push :: proc(p: Page, loc := #caller_location) -> Page_Handle {
 	assert(len(g_nav) > 0, "nv.push before nv.run", loc = loc)
+	g_nav_pop_root = false // a page pushed after pop_to_root stays
 	h := nav_page_new(p, loc)
 	tip_hide_all()
 	if g_nav_building > 0 {
@@ -289,28 +290,68 @@ push :: proc(p: Page, loc := #caller_location) -> Page_Handle {
 pop :: proc() {
 	if len(g_nav) <= 1 || g_nav_building > 0 do return
 	top := builtin.pop(&g_nav)
-	if !g_backend.nav_pop(top, g_nav[len(g_nav) - 1]) {
+	g_nav_popping = true
+	ok := g_backend.nav_pop(top, g_nav[len(g_nav) - 1])
+	g_nav_popping = false
+	done_inside := g_nav_done_inside
+	g_nav_done_inside = false
+	if !ok {
 		append(&g_nav, top) // the platform is mid-transition; the page stays for now
 		g_nav_pop_waiting = top
 		return
 	}
 	nav_finish_pop(top)
+	if done_inside do nav_transition_done()
+}
+
+// Pops every page above the root, top first, each as `pop` does (Navigator.popUntil(isFirst)).
+// Does nothing inside a `build`. A pop the platform refuses mid-transition (UIKit) and the ones
+// under it go once it finished; a `push` meanwhile ends it, so the pushed page stays.
+pop_to_root :: proc() {
+	if g_nav_building > 0 do return
+	g_nav_pop_root = true
+	nav_pop_root_step()
 }
 
 // The top page a refused pop is for (nil for none); nav_finish_pop clears it when the page goes
 // otherwise, so a freed handle is never compared.
 @(private) g_nav_pop_waiting: ^Page_State
 
+// A pop_to_root not finished yet (a pop was refused).
+@(private) g_nav_pop_root: bool
+
+// Inside the backend's nav_pop, which can report a transition done (UIKit ends a swipe there): that
+// report waits until the pop finished, so its page goes before another does.
+@(private) g_nav_popping, g_nav_done_inside: bool
+
+// pop_to_root's pops until the root, or one is refused, or an on_pop pushed. Ends on a pop that
+// changed nothing, not on g_nav_pop_waiting, which a swipe cancelled without a didShow leaves set.
+@(private)
+nav_pop_root_step :: proc() {
+	for g_nav_pop_root && len(g_nav) > 1 {
+		n := len(g_nav)
+		pop()
+		if len(g_nav) >= n do break
+	}
+	if len(g_nav) <= 1 do g_nav_pop_root = false
+}
+
 // Called by the backends when a push or pop transition finished: a pop the platform refused
-// meanwhile runs now.
+// meanwhile runs now, then the rest of a pop_to_root.
 @(private)
 nav_transition_done :: proc() {
+	if g_nav_popping {
+		g_nav_done_inside = true
+		return
+	}
 	e := g_nav_pop_waiting
 	g_nav_pop_waiting = nil
-	if e == nil || len(g_nav) <= 1 || g_nav[len(g_nav) - 1] != e do return
+	waited := e != nil && len(g_nav) > 1 && g_nav[len(g_nav) - 1] == e
+	if !waited && !g_nav_pop_root do return
 	callback_enter()
 	defer callback_exit()
-	pop()
+	if waited do pop()
+	if g_nav_pop_root do nav_pop_root_step()
 }
 
 // Runs `fn(user)` on the main thread from the event loop, soon, in post order; callable from any

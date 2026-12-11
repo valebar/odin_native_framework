@@ -514,6 +514,117 @@ test_refused_pop_dropped_when_page_went :: proc(t: ^testing.T) {
 	testing.expect(t, len(g_nav) == 2 && g_nav[1].page.title == "C")
 }
 
+// pop_to_root pops every pushed page, top first, each as pop does.
+@(test)
+test_pop_to_root :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root, b, c := Mock_Page{name = "Root"}, Mock_Page{name = "B"}, Mock_Page{name = "C"}
+	mock_launch(&root)
+	callback_enter()
+	push(mock_page(&b))
+	push(mock_page(&c))
+	callback_exit()
+	mock_log_clear()
+	callback_enter()
+	pop_to_root()
+	callback_exit()
+	expect_log(t, "nav_pop C -> B", "nav_release C", "on_pop C", "nav_pop B -> Root", "nav_release B", "on_pop B", "release label C", "release label B")
+	testing.expect_value(t, len(g_nav), 1)
+	callback_enter()
+	pop_to_root() // on the root: nothing
+	callback_exit()
+	expect_log(t)
+}
+
+// UIKit ends a swipe from inside popViewController (its didShow comes then): pop_to_root goes on
+// after that pop, not inside it.
+@(test)
+test_pop_to_root_transition_done_inside_pop :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root, b, c := Mock_Page{name = "Root"}, Mock_Page{name = "B"}, Mock_Page{name = "C"}
+	mock_launch(&root)
+	callback_enter()
+	push(mock_page(&b))
+	push(mock_page(&c))
+	callback_exit()
+	mock_log_clear()
+	mock.nav_pop_reenters = true
+	callback_enter()
+	pop_to_root()
+	callback_exit()
+	mock.nav_pop_reenters = false
+	expect_log(t, "nav_pop C -> B", "nav_release C", "on_pop C", "nav_pop B -> Root", "nav_release B", "on_pop B", "release label C", "release label B")
+	testing.expect_value(t, len(g_nav), 1)
+}
+
+// A pop UIKit refuses mid-transition: it and the pages under it go once the transition finished.
+@(test)
+test_pop_to_root_waits_for_the_transition :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root, b, c := Mock_Page{name = "Root"}, Mock_Page{name = "B"}, Mock_Page{name = "C"}
+	mock_launch(&root)
+	callback_enter()
+	push(mock_page(&b))
+	push(mock_page(&c))
+	mock.nav_pop_ok = false // C still slides in
+	pop_to_root()
+	callback_exit()
+	testing.expect_value(t, len(g_nav), 3)
+	mock_log_clear()
+
+	mock.nav_pop_ok = true
+	nav_transition_done()
+	expect_log(t, "nav_pop C -> B", "nav_release C", "on_pop C", "nav_pop B -> Root", "nav_release B", "on_pop B", "release label C", "release label B")
+	testing.expect_value(t, len(g_nav), 1)
+	nav_transition_done() // nothing waits now
+	expect_log(t)
+}
+
+// A refused pop whose transition never reported (a cancelled swipe) does not stop a later pop_to_root.
+@(test)
+test_pop_to_root_after_unreported_refusal :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root, b, c := Mock_Page{name = "Root"}, Mock_Page{name = "B"}, Mock_Page{name = "C"}
+	mock_launch(&root)
+	callback_enter()
+	push(mock_page(&b))
+	push(mock_page(&c))
+	mock.nav_pop_ok = false
+	pop() // C waits, no nav_transition_done follows
+	mock.nav_pop_ok = true
+	callback_exit()
+	mock_log_clear()
+	callback_enter()
+	pop_to_root()
+	callback_exit()
+	expect_log(t, "nav_pop C -> B", "nav_release C", "on_pop C", "nav_pop B -> Root", "nav_release B", "on_pop B", "release label C", "release label B")
+	testing.expect_value(t, len(g_nav), 1)
+}
+
+// A push while a pop_to_root waits ends it: the pushed page stays.
+@(test)
+test_pop_to_root_ended_by_push :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root, b, c := Mock_Page{name = "Root"}, Mock_Page{name = "B"}, Mock_Page{name = "C"}
+	mock_launch(&root)
+	callback_enter()
+	push(mock_page(&b))
+	mock.nav_pop_ok = false
+	pop_to_root()
+	mock.nav_pop_ok = true
+	push(mock_page(&c))
+	callback_exit()
+	mock_log_clear()
+	nav_transition_done()
+	expect_log(t)
+	testing.expect(t, len(g_nav) == 3 && g_nav[2].page.title == "C")
+}
+
 // Bar leading: set during build it waits for the push; later it reaches the backend for any shown
 // page; nil keeps the view alive with its page.
 Mock_Leading_Page :: struct {

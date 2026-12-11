@@ -21,6 +21,8 @@ import OBJC "core:sys/darwin/ObjectiveC"
 	nav_target:   NS.id,                     // NVNavTarget: receives the bar button items' actions and the keyboard's frame
 	removing:     ^Page_State,              // the page whose controller is inside didMoveToParentViewController:nil
 	retiring:     [dynamic]Retiring,         // pages pop() removed, until their controllers leave (nav_ios.odin)
+	popping:      ^Page_State,              // the page inside _nav_pop's popViewController
+	popped_gone:  ^Page_State,              // its controller left inside that call (UIKit ended a swipe)
 	back_action:  ^NS.Object,                // the pushed pages' backAction (UIAction): nav_back_notify
 	bar_sync:     ^NS.Block,                 // a transition's completion: the bar as the top page wants it
 }
