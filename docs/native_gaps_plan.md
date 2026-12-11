@@ -286,5 +286,8 @@ subtitles' line is `measure_text`'s (Open Sans 14: 19.1 for the guessed 20). The
 and the SETUPS title are not ported yet, so they have nothing to space. `appbuild check` and
 `test` (2486) pass; `cycle:simulator:3` holds its pool at 29.65 MB; the recovery dialog, the
 about page and settings compared before and after on macOS (E2E mode, so the stores stay in
-memory) and the about page and settings on GTK 3 (VM, host captures). `NV_COMMIT` stays until
+memory) and on Windows (VM, the same E2E run), and the about page and settings on GTK 3 (VM,
+host captures). On Windows `appbuild test` fails 5 `sftp_repository_test` widget tests ("still
+drawing after 10000 ms") with master's files too, and the recovery key's Container fill
+(`shadow_26`, translucent) paints opaque black behind the label there, before and after. `NV_COMMIT` stays until
 nv's branch is merged.
