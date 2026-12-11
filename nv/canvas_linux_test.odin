@@ -43,3 +43,29 @@ test_cairo_trace_runs :: proc(t: ^testing.T) {
 		testing.expectf(t, runs[(y * W + x) * 4 + 3] > 0, "joint %d at %v drawn", s, tr.pts[s])
 	}
 }
+
+// cairo's spaced text: the measure adds the spacing per character, the line height sets the box,
+// and the drawn glyphs move by the spacing before them.
+@(test)
+test_cairo_spaced_text :: proc(t: ^testing.T) {
+	plain := Text_Style{size = 20, color = {1, 1, 1, 1}}
+	spaced := plain
+	spaced.letter_spacing = 10
+	spaced.line_height = 2
+	pw, ph := _text_size("lll", plain)
+	sw, sh := _text_size("lll", spaced)
+	testing.expect_value(t, sw, pw + 30)
+	testing.expect_value(t, sh, 40)
+	testing.expect(t, ph > 0 && ph != sh)
+	W, H :: 120, 60
+	right :: proc(style: Text_Style) -> int {
+		out := make([]u8, W * H * 4, context.temp_allocator)
+		s := style
+		_render_offscreen(W, H, proc(user: rawptr, p: ^Painter) { _draw_text(p, "lll", 0, 0, (^Text_Style)(user)^) }, &s, out)
+		last := -1
+		for i := 3; i < len(out); i += 4 do if out[i] > 0 do last = max(last, (i / 4) % W)
+		return last
+	}
+	a, b := right(plain), right(spaced)
+	testing.expectf(t, a > 0 && abs(b - a - 20) <= 1, "the last glyph moved by two spacings: %d → %d", a, b)
+}

@@ -165,19 +165,23 @@ gdiplus_init :: proc() {
 	drawing:    bool, // between BeginDraw and EndDraw: a paint inside a paint waits for the next
 }
 
-// A text format per font, size, weight and slant, with the face's ascent and descent: a line box is
-// ascent + descent high and its baseline the ascent below its top, as GDI's.
+// A text format per font, size, weight, slant and line height, with the face's ascent and descent:
+// a line box is ascent + descent high and its baseline the ascent below its top, as GDI's; with a
+// line height, that high and the baseline scaled with it (text_line_box).
 @(private) Text_Key :: struct {
 	font:   ^Font,
 	size:   f32,
 	weight: u32,
 	italic: bool,
+	line:   f32, // line_height
 }
 
 @(private) Text_Format :: struct {
-	format:  ^IDWriteTextFormat,
-	ascent:  f32,
-	descent: f32,
+	format:   ^IDWriteTextFormat,
+	ascent:   f32,
+	descent:  f32,
+	baseline: f32, // of the line box
+	height:   f32,
 }
 
 // The factories (DirectWrite may already exist for a font loaded before the first canvas).
@@ -218,7 +222,7 @@ dwrite_start :: proc() -> bool {
 // theme's family among the system's.
 @(private)
 text_format :: proc(style: Text_Style) -> ^Text_Format {
-	key := Text_Key{font = style.font, size = f32(style.size), italic = style.italic}
+	key := Text_Key{font = style.font, size = f32(style.size), italic = style.italic, line = f32(style.line_height)}
 	switch text_weight(style.weight, false) {
 	case .Default:  key.weight = style.font != nil ? u32(style.font.weight) : 400
 	case .Regular:  key.weight = 400
@@ -262,7 +266,9 @@ text_format :: proc(style: Text_Style) -> ^Text_Format {
 		}
 	}
 	if collection == nil do com_release(coll)
-	t.format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, t.ascent + t.descent, t.ascent)
+	baseline, height := text_line_box(f64(t.ascent), f64(t.descent), style)
+	t.baseline, t.height = f32(baseline), f32(height)
+	t.format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, t.height, t.baseline)
 	g_d2d.formats[key] = t
 	return &g_d2d.formats[key]
 }
@@ -561,8 +567,31 @@ _draw_text :: proc(p: ^Painter, text: string, x, y: f64, style: Text_Style) {
 	t := text_format(style)
 	if t == nil do return
 	w := win.utf8_to_utf16(text, context.temp_allocator)
-	r := D2D1_RECT_F{f32(x), f32(y), f32(x) + 1e6, f32(y) + t.ascent + t.descent}
+	if style.letter_spacing != 0 {
+		if layout := spaced_layout(w, t, style.letter_spacing); layout != nil {
+			target_of(p)->DrawTextLayout({f32(x), f32(y)}, layout, brush_for(p, style.color), D2D1_DRAW_TEXT_OPTIONS_NONE)
+			com_release(layout)
+			return
+		}
+	}
+	r := D2D1_RECT_F{f32(x), f32(y), f32(x) + 1e6, f32(y) + t.height}
 	target_of(p)->DrawText(raw_data(w), u32(len(w)), t.format, &r, brush_for(p, style.color), D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL)
+}
+
+// A one-line layout of `w` with `spacing` after every character (DrawText has no spacing; the
+// layout is what it makes inside). nil before Windows 8.
+@(private)
+spaced_layout :: proc(w: []u16, t: ^Text_Format, spacing: f64) -> ^IDWriteTextLayout {
+	layout: ^IDWriteTextLayout
+	if g_d2d.dwrite->CreateTextLayout(raw_data(w), u32(len(w)), t.format, 1e6, 1e6, &layout) < 0 do return nil
+	l1: ^IDWriteTextLayout1
+	if (^win.IUnknown)(layout)->QueryInterface(&IID_IDWriteTextLayout1, (^rawptr)(&l1)) < 0 {
+		com_release(layout)
+		return nil
+	}
+	l1->SetCharacterSpacing(0, f32(spacing), 0, {0, u32(len(w))})
+	com_release(l1)
+	return layout
 }
 
 // The same under a rotation about (x, y), clockwise for a positive angle, inside any transform.
@@ -625,11 +654,12 @@ _text_size :: proc(text: string, style: Text_Style) -> (width, height: f64) {
 	if !d2d_start() do return 0, 0 // before a canvas: the formats live with the factories
 	t := text_format(style)
 	if t == nil do return 0, 0
-	height = f64(t.ascent + t.descent)
+	height = f64(t.height)
 	if text == "" do return 0, height
 	w := win.utf8_to_utf16(text, context.temp_allocator)
 	layout: ^IDWriteTextLayout
-	if g_d2d.dwrite->CreateTextLayout(raw_data(w), u32(len(w)), t.format, 1e6, 1e6, &layout) < 0 do return 0, height
+	if style.letter_spacing != 0 do layout = spaced_layout(w, t, style.letter_spacing)
+	if layout == nil && g_d2d.dwrite->CreateTextLayout(raw_data(w), u32(len(w)), t.format, 1e6, 1e6, &layout) < 0 do return 0, height
 	m: DWRITE_TEXT_METRICS
 	layout->GetMetrics(&m)
 	com_release(layout)

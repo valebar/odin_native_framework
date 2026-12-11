@@ -42,7 +42,7 @@ toggle_create :: proc(t: Toggle, loc := #caller_location) -> Toggle_Handle {
 	h := handle_new(Toggle_State, loc)
 	h.toggle = t
 	h.toggle.label = strings.clone(t.label, nv_heap())
-	h.toggle.style = text_style_merge(t.style, g_theme.body)
+	h.toggle.style = text_style_unspaced(text_style_merge(t.style, g_theme.body))
 	h.ctx = context
 	font_retain(h.toggle.style.font)
 	scope_on_dispose(toggle_dispose, h)
@@ -133,7 +133,7 @@ select_create :: proc(s: Select, loc := #caller_location) -> Select_Handle {
 	h.select = s
 	h.select.options = strings_clone(s.options)
 	h.select.selected = s.selected >= 0 && s.selected < len(s.options) ? s.selected : -1
-	h.select.style = text_style_merge(s.style, g_theme.body)
+	h.select.style = text_style_unspaced(text_style_merge(s.style, g_theme.body))
 	h.ctx = context
 	font_retain(h.select.style.font)
 	scope_on_dispose(select_dispose, h)

@@ -779,6 +779,7 @@ list_select :: proc(h: ^List_State, row: int) {
 list_create :: proc(l: List, loc := #caller_location) -> List_Handle {
 	h := handle_new(List_State, loc)
 	h.list = l
+	h.list.title_style, h.list.subtitle_style = text_style_unspaced(l.title_style), text_style_unspaced(l.subtitle_style)
 	if h.list.item_height <= 0 do h.list.item_height = 44
 	h.ctx = context
 	g_backend.list_init(h)
@@ -1233,7 +1234,7 @@ Input_Handle :: Handle(Input_State)
 input_create :: proc(i: Input, loc := #caller_location) -> Input_Handle {
 	h := handle_new(Input_State, loc)
 	h.input = i
-	h.input.style = text_style_merge(i.style, g_theme.body)
+	h.input.style = text_style_unspaced(text_style_merge(i.style, g_theme.body))
 	h.ctx = context
 	font_retain(h.input.style.font)
 	scope_on_dispose(input_dispose, h)
@@ -1341,7 +1342,7 @@ button_create :: proc(b: Button, loc := #caller_location) -> Button_Handle {
 	h := handle_new(Button_State, loc)
 	h.button = b
 	h.button.title = strings.clone(b.title, nv_heap())
-	h.button.style = text_style_merge(b.style, g_theme.body)
+	h.button.style = text_style_unspaced(text_style_merge(b.style, g_theme.body))
 	h.ctx = context
 	font_retain(h.button.style.font)
 	scope_on_dispose(button_dispose, h)
@@ -1749,8 +1750,16 @@ draw_text_rotated :: proc(p: ^Painter, text: string, x, y, angle: f64, style: Te
 measure_text :: proc(p: ^Painter, text: string, style: Text_Style = {}) -> (width, height: f64) {
 	s := text_style_merge(style, g_theme.body)
 	if s.size <= 0 do s.size = 15
-	if g_draw_mock != nil do return f64(len(text)) * 8, s.size // the tests' metrics
+	if g_draw_mock != nil do return headless_text_size(text, s)
 	return _measure_text(p, text, s)
+}
+
+// The tests' and the headless tester's metrics: 8 per byte plus the spacing per character, the
+// line box the size (ascent 0.8 of it) or the line height.
+@(private)
+headless_text_size :: proc(text: string, s: Text_Style) -> (width, height: f64) {
+	_, height = text_line_box(s.size * 0.8, s.size * 0.2, s)
+	return f64(len(text)) * 8 + s.letter_spacing * f64(strings.rune_count(text)), height
 }
 
 // What measure_text gives inside a draw, anywhere on the main thread: a box's size before its
@@ -3285,12 +3294,15 @@ Weight :: enum { Default, Regular, Medium, Semibold, Bold }
 // default (its font size for that widget, the weight above, the adaptive label color). A loaded
 // font is one face: a `weight` or `italic` over it is best effort (Android derives a Typeface,
 // Linux and Windows pick among the family's installed faces or synthesize, Apple keeps the face).
+// `letter_spacing` and `line_height` apply to labels and canvas text only; the other widgets ignore them.
 Text_Style :: struct {
-	size:   f64, // points / dp (sp on Android)
-	weight: Weight,
-	italic: bool,
-	color:  Color, // alpha 0 = the platform's text color, which follows light / dark
-	font:   ^Font, // nil = the system font; the widget keeps its own reference
+	size:           f64, // points / dp (sp on Android)
+	weight:         Weight,
+	italic:         bool,
+	color:          Color, // alpha 0 = the platform's text color, which follows light / dark
+	font:           ^Font, // nil = the system font; the widget keeps its own reference
+	letter_spacing: f64,   // points after every character, the last too (Flutter's letterSpacing); negative tightens
+	line_height:    f64,   // a multiple of the size (Flutter's height): lines that far apart, the line box that high; 0 = the font's own
 }
 
 // The app-wide look, set once before `run`. The mode can change later (`theme_set_mode`), and
@@ -3363,7 +3375,7 @@ theme_mode :: proc() -> Mode {
 // The bar's title style: the theme's `bar_title`, else its `heading`.
 @(private)
 theme_bar_title :: proc "contextless" () -> Text_Style {
-	return g_theme.bar_title != {} ? g_theme.bar_title : g_theme.heading
+	return text_style_unspaced(g_theme.bar_title != {} ? g_theme.bar_title : g_theme.heading)
 }
 
 // The resolved appearance: true for dark.
@@ -3426,7 +3438,27 @@ text_style_merge :: proc "contextless" (s, base: Text_Style) -> Text_Style {
 	out.italic ||= base.italic
 	if out.color.a == 0 do out.color = base.color
 	if out.font == nil do out.font = base.font
+	if out.letter_spacing == 0 do out.letter_spacing = base.letter_spacing
+	if out.line_height <= 0 do out.line_height = base.line_height
 	return out
+}
+
+// `s` without what only labels and canvas text take.
+@(private)
+text_style_unspaced :: proc "contextless" (s: Text_Style) -> Text_Style {
+	out := s
+	out.letter_spacing, out.line_height = 0, 0
+	return out
+}
+
+// One line's box for a font's natural ascent and descent: with a line height, `line_height × size`
+// high, the ascent scaled in proportion (Flutter's default leading); `baseline` is from its top.
+@(private)
+text_line_box :: proc "contextless" (ascent, descent: f64, s: Text_Style) -> (baseline, height: f64) {
+	natural := ascent + descent
+	if s.line_height <= 0 || natural <= 0 do return ascent, natural
+	height = s.line_height * s.size
+	return ascent * height / natural, height
 }
 
 // The weight to use, `bold` being the widget's default.

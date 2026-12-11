@@ -50,6 +50,7 @@ GdkDisplay         :: struct {}
 cairo_t            :: struct {}
 cairo_surface_t    :: struct {}
 cairo_pattern_t    :: struct {}
+cairo_scaled_font_t :: struct {}
 GBytes             :: struct {}
 GError             :: struct {}
 GdkTexture         :: struct {}
@@ -75,6 +76,11 @@ cairo_font_extents_t :: struct {
 
 cairo_text_extents_t :: struct {
 	x_bearing, y_bearing, width, height, x_advance, y_advance: f64,
+}
+
+cairo_glyph_t :: struct {
+	index: uint, // unsigned long
+	x, y:  f64,
 }
 
 GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES :: u32(3) // VERTICAL | HORIZONTAL
@@ -363,6 +369,11 @@ foreign cairo {
 	cairo_font_extents     :: proc(cr: ^cairo_t, extents: ^cairo_font_extents_t) ---
 	cairo_text_extents     :: proc(cr: ^cairo_t, utf8: cstring, extents: ^cairo_text_extents_t) ---
 	cairo_show_text        :: proc(cr: ^cairo_t, utf8: cstring) ---
+	cairo_show_glyphs      :: proc(cr: ^cairo_t, glyphs: [^]cairo_glyph_t, num_glyphs: i32) ---
+	cairo_glyph_free       :: proc(glyphs: [^]cairo_glyph_t) ---
+	cairo_get_scaled_font  :: proc(cr: ^cairo_t) -> ^cairo_scaled_font_t ---
+	// Into *glyphs when it is not nil and *num_glyphs entries hold them, else a new array (cairo_glyph_free).
+	cairo_scaled_font_text_to_glyphs :: proc(font: ^cairo_scaled_font_t, x, y: f64, utf8: [^]u8, utf8_len: i32, glyphs: ^[^]cairo_glyph_t, num_glyphs: ^i32, clusters, num_clusters, cluster_flags: rawptr) -> i32 ---
 	cairo_set_source_surface     :: proc(cr: ^cairo_t, surface: ^cairo_surface_t, x, y: f64) ---
 	cairo_get_source             :: proc(cr: ^cairo_t) -> ^cairo_pattern_t ---
 	cairo_pattern_set_filter     :: proc(pattern: ^cairo_pattern_t, filter: i32) ---

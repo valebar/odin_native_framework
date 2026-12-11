@@ -63,16 +63,17 @@ _stroke_arc :: proc(p: ^Painter, cx, cy, radius, start, sweep: f64, color: Color
 @(private)
 _draw_text :: proc(p: ^Painter, text: string, x, y: f64, style: Text_Style) {
 	weight, italic, font := web_text_font(style)
-	js_draw_text(text, x, y, style.size, weight, italic, font, color_argb(style.color))
+	js_draw_text(text, x, y, style.size, weight, italic, font, color_argb(style.color), style.letter_spacing, style.line_height * style.size)
 }
 
 @(private)
 _draw_text_rotated :: proc(p: ^Painter, text: string, x, y, angle: f64, style: Text_Style) {
 	weight, italic, font := web_text_font(style)
-	js_draw_text_rotated(text, x, y, angle, style.size, weight, italic, font, color_argb(style.color))
+	js_draw_text_rotated(text, x, y, angle, style.size, weight, italic, font, color_argb(style.color), style.letter_spacing, style.line_height * style.size)
 }
 
-// measureText's advance; the line box is the font's ascent and descent (fontBoundingBox).
+// measureText's advance (letterSpacing included); the line box is the font's ascent and descent
+// (fontBoundingBox), or the line height's.
 @(private)
 _measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width, height: f64) {
 	return _text_size(text, style)
@@ -81,7 +82,8 @@ _measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width, h
 @(private)
 _text_size :: proc(text: string, style: Text_Style) -> (width, height: f64) {
 	weight, italic, font := web_text_font(style)
-	width = js_measure_text(text, style.size, weight, italic, font)
+	width = js_measure_text(text, style.size, weight, italic, font, style.letter_spacing)
+	if style.line_height > 0 do return width, style.line_height * style.size
 	return width, js_text_height(style.size, weight, italic, font)
 }
 

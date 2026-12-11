@@ -204,7 +204,62 @@ bar's barrier (above); marker widths are corrected by the draw again when a web 
 LIVE syncs its bar only on the topics that change it. Not changed: the options chevron's tap area is
 its 24 px glyph (wider would move it).
 
-## 8. Deferred: letter spacing and line height in `Text_Style`
+## 8. Letter spacing and line height in `Text_Style`
 
-Material 2's type scale uses both. Six backends each, and the Canvas_List rows (which stay drawn)
-need line height most. Decided after step 7.
+Material 2's type scale uses both; the consumer app's Flutter source sets `letterSpacing` on 8 texts (the
+recovery key fakes it with hair spaces) and `height` 1.45–1.55 on the audit log page, and its
+drawn settings rows guess a line height (`settings_page.odin`'s `line_height`).
+
+- *API.*
+  - `Text_Style.letter_spacing: f64`: points after every character, the last too (Flutter's
+    `letterSpacing`, CSS's). Negative tightens.
+  - `Text_Style.line_height: f64`: a multiple of `size` (Flutter's `height`). A line box is
+    `line_height × size` high, the font's ascent and descent scaled to fill it (Flutter's
+    proportional leading); lines are that far apart. 0 is the font's own.
+  - Both inherit when 0, like `size` (so 0 can't undo a theme's value).
+  - Labels and canvas text only. Buttons, inputs, controls, list rows and the bar ignore both:
+    the core clears them when it merges those widgets' styles (a Win32 Edit or Button can't space
+    letters).
+- *Performance.* The canvases' text caches key on the new fields (Apple's lines and measures,
+  Windows' formats, Android's Paint state, the web's font boxes). Spacing is the platform's
+  where it has it (CoreText kern, `Paint.setLetterSpacing`, DirectWrite character spacing,
+  nanovg, canvas `letterSpacing`); cairo's toy API spaces glyphs it shapes into a fixed buffer.
+  An unspaced draw takes the same path as before. The example's Bench numbers before and after
+  on macOS (and Android) for the unspaced workload.
+
+**8a. Core and canvas text.**
+- *Change.* The fields and their merge; `text_line_box(ascent, descent, style)` (shared): the
+  baseline and height of a line box. `draw_text` / `draw_text_rotated` / `measure_text` /
+  `text_size` on the six backends. The mock's and the tester's metrics: 8 per byte plus the
+  spacing per rune, the line box `line_height × size`.
+- *Tests.* The merge; `text_line_box` (none, taller, shorter, proportional baseline); the mock's
+  `measure_text` and `text_size` with both fields; the core clears both for a button / input.
+- *Click-through.* A canvas on the example's Controls page draws a line with spacing and a
+  three-line block at 1.5, each next to its measured box, on every platform.
+
+**Done.** The example's Text page (Controls → Text…, `NV_DEMO=text`) draws both on a canvas and
+a `gpu` one and logs measure_text and text_size: equal, +2.000 a character for spacing 2, boxes
+22.5 and 12 for 1.5 and 0.8 × 15, on macOS, iOS (simulator), Android (emulator), the web
+(headless Chrome, and its per-character fallback with `letterSpacing` removed), GTK 4 and 3
+(VM; GTK 4's GL canvas too) and Windows (VM). Paint and nanovg space between characters only,
+so their measures add the last one. `test_cairo_spaced_text` (Linux) checks cairo's glyph path.
+Bench on macOS (`NV_DEMO=bench-<kind>`, release, alternating with `main`, 9 runs each): Mixed
+1.86 → 1.93 ms, Text 1.43 → 1.39 ms, within the runs' ±0.2; the new Spaced workload (Text with
+spacing 1 and line height 1.4) 1.5–2.2 ms.
+
+**8b. Labels.**
+- *Change.* macOS / iOS: an attributed string (NSKern, a paragraph style with the line height
+  fixed and the baseline raised for proportional leading). Android: `setLetterSpacing` (em) and
+  `setLineHeight`. GTK: `letter-spacing` and, on GTK 4, `line-height` in the style's CSS class
+  (the rule text moves to `css_rules.odin`, tested); GTK 3 has no CSS line height: Pango's
+  `line-height` attribute. Windows: a Static can do neither, so a spaced label paints itself
+  with DirectWrite (a subclassed Static; measured with the same layout). Web: CSS.
+- *Tests.* The CSS rule text; the style reaches the label (mock); the tester's label metrics
+  follow the line height and spacing.
+- *Click-through.* Labels with both, single line and wrapped, beside a canvas drawing the same
+  text: the heights equal on every platform.
+
+**8c. The consumer app.** The recovery key's `letter_spacing = 2` (the hair spaces go); the storing
+panel's and SETUPS' letter spacing; the audit log page's line heights; the settings rows' line
+height from `measure_text`. Widget tests updated, `appbuild check` / `test`, `cycle:simulator:3`,
+a GTK 3 screenshot against the previous build.

@@ -95,6 +95,7 @@ IID_ID2D1Factory       := win.GUID{0x06152247, 0x6f50, 0x465a, {0x92, 0x45, 0x11
 IID_ID2D1DeviceContext := win.GUID{0xe8f7fe7a, 0x191c, 0x466d, {0xad, 0x95, 0x97, 0x56, 0x78, 0xbd, 0xa9, 0x98}}
 IID_IDWriteFactory     := win.GUID{0xb859ee5a, 0xd838, 0x4b5b, {0xa2, 0xe8, 0x1a, 0xdc, 0x7d, 0x93, 0xdb, 0x48}}
 IID_IDWriteFactory5    := win.GUID{0x958db99a, 0xbe2a, 0x4f09, {0xaf, 0x7d, 0x65, 0x18, 0x98, 0x03, 0xd1, 0xd3}}
+IID_IDWriteTextLayout1 := win.GUID{0x9064d822, 0x80a7, 0x465c, {0xa9, 0x86, 0xdf, 0x65, 0xf7, 0x8b, 0x8f, 0xeb}}
 
 @(default_calling_convention="system")
 foreign d2d1 {
@@ -160,7 +161,8 @@ ID2D1RenderTarget_VTable :: struct {
 	FillMesh, FillOpacityMask: rawptr,
 	DrawBitmap: proc "system" (this: ^ID2D1RenderTarget, bitmap: ^ID2D1Bitmap, dest: ^D2D1_RECT_F, opacity: f32, interpolation: u32, src: ^D2D1_RECT_F),
 	DrawText: proc "system" (this: ^ID2D1RenderTarget, text: [^]u16, length: u32, format: ^IDWriteTextFormat, rect: ^D2D1_RECT_F, brush: ^ID2D1Brush, options: u32, measuring: u32),
-	DrawTextLayout, DrawGlyphRun: rawptr,
+	DrawTextLayout: proc "system" (this: ^ID2D1RenderTarget, origin: D2D1_POINT_2F, layout: ^IDWriteTextLayout, brush: ^ID2D1Brush, options: u32),
+	DrawGlyphRun: rawptr,
 	SetTransform: proc "system" (this: ^ID2D1RenderTarget, m: ^D2D1_MATRIX_3X2_F),
 	GetTransform: proc "system" (this: ^ID2D1RenderTarget, m: ^D2D1_MATRIX_3X2_F),
 	SetAntialiasMode, GetAntialiasMode, SetTextAntialiasMode, GetTextAntialiasMode,
@@ -360,6 +362,22 @@ IDWriteTextLayout_VTable :: struct {
 	GetMetrics: proc "system" (this: ^IDWriteTextLayout, metrics: ^DWRITE_TEXT_METRICS) -> win.HRESULT,
 	GetOverhangMetrics, GetClusterMetrics, DetermineMinWidth, HitTestPoint, HitTestTextPosition,
 	HitTestTextRange: rawptr,
+}
+
+DWRITE_TEXT_RANGE :: struct {
+	start, length: u32,
+}
+
+// Windows 8+.
+IDWriteTextLayout1 :: struct #raw_union {
+	#subtype text_layout: IDWriteTextLayout,
+	using vt: ^IDWriteTextLayout1_VTable,
+}
+IDWriteTextLayout1_VTable :: struct {
+	using text_layout_vtable: IDWriteTextLayout_VTable,
+	SetPairKerning, GetPairKerning: rawptr,
+	SetCharacterSpacing: proc "system" (this: ^IDWriteTextLayout1, leading, trailing, minimum_advance: f32, range: DWRITE_TEXT_RANGE) -> win.HRESULT,
+	GetCharacterSpacing: rawptr,
 }
 
 IDWriteFontCollection :: struct #raw_union {

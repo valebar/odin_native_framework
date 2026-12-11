@@ -21,6 +21,7 @@ import "core:math"
 	width_ok: bool,
 	typeface: jobject, // last text state on the fill Paint
 	size:     f32,
+	spacing:  f32,     // letter spacing, em
 	ascent:   f32,
 	descent:  f32,
 	text_ok:  bool,
@@ -128,7 +129,8 @@ _stroke_arc :: proc(p: ^Painter, cx, cy, radius, start, sweep: f64, color: Color
 _draw_text :: proc(p: ^Painter, text: string, x, y: f64, style: Text_Style) {
 	pt := text_paint(p, style)
 	c := (^Android_Canvas)(p.h.extra)
-	canvas_draw_text(g_android.env, jobject(p.native), text, f32(x), f32(y) - c.ascent, pt)
+	baseline, _ := text_line_box(f64(-c.ascent), f64(c.descent), style)
+	canvas_draw_text(g_android.env, jobject(p.native), text, f32(x), f32(y + baseline), pt)
 }
 
 // Canvas.save, translate and rotate (degrees) around it, then restore.
@@ -143,18 +145,26 @@ _draw_text_rotated :: proc(p: ^Painter, text: string, x, y, angle: f64, style: T
 	canvas_restore(env, cv)
 }
 
-// The fill Paint's advance for `text`; the line box is ascent (negative) to descent.
+// The fill Paint's advance for `text`; the line box is ascent (negative) to descent, or the line
+// height's.
 @(private)
 _measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width, height: f64) {
 	pt := text_paint(p, style)
 	c := (^Android_Canvas)(p.h.extra)
-	return f64(paint_measure_text(g_android.env, pt, text)), f64(c.descent - c.ascent)
+	_, height = text_line_box(f64(-c.ascent), f64(c.descent), style)
+	return android_spaced_width(paint_measure_text(g_android.env, pt, text), text, style), height
+}
+
+// Paint spaces between characters only: the spacing after the last is added, as elsewhere.
+@(private)
+android_spaced_width :: proc "contextless" (w: f32, text: string, style: Text_Style) -> f64 {
+	return f64(w) + (text != "" ? style.letter_spacing : 0)
 }
 
 // The same on one Paint kept for the process, set up like a canvas's fill Paint.
 @(private)
 _text_size :: proc(text: string, style: Text_Style) -> (width, height: f64) {
-	@(static) s: struct { paint, typeface: jobject, size, ascent, descent: f32 }
+	@(static) s: struct { paint, typeface: jobject, size, spacing, ascent, descent: f32 }
 	env := g_android.env
 	if s.paint == nil {
 		pt := paint_new(env, ANDROID_ANTI_ALIAS_FLAG)
@@ -168,7 +178,18 @@ _text_size :: proc(text: string, style: Text_Style) -> (width, height: f64) {
 		s.typeface, s.size = tf, size
 		s.ascent, s.descent = paint_ascent(env, s.paint), paint_descent(env, s.paint)
 	}
-	return f64(paint_measure_text(env, s.paint, text)), f64(s.descent - s.ascent)
+	if em := text_em_spacing(style); em != s.spacing {
+		paint_set_letter_spacing(env, s.paint, em)
+		s.spacing = em
+	}
+	_, height = text_line_box(f64(-s.ascent), f64(s.descent), style)
+	return android_spaced_width(paint_measure_text(env, s.paint, text), text, style), height
+}
+
+// Letter spacing in ems, as Paint and TextView take it.
+@(private)
+text_em_spacing :: proc "contextless" (s: Text_Style) -> f32 {
+	return s.size > 0 ? f32(s.letter_spacing / s.size) : 0
 }
 
 // The fill Paint in the style's color, size and typeface.
@@ -178,11 +199,16 @@ text_paint :: proc(p: ^Painter, style: Text_Style) -> jobject {
 	c := (^Android_Canvas)(p.h.extra)
 	pt := paint(p, style.color)
 	tf := android_style_typeface(env, style, false)
+	if !c.text_ok do c.spacing = max(f32) // unknown: the frame's first text sets it
 	if size := f32(style.size); !c.text_ok || tf != c.typeface || size != c.size {
 		paint_set_text_size(env, pt, size)
 		if old := paint_set_typeface(env, pt, tf); old != nil do jni_delete_local_ref(env, old)
 		c.typeface, c.size, c.text_ok = tf, size, true
 		c.ascent, c.descent = paint_ascent(env, pt), paint_descent(env, pt)
+	}
+	if em := text_em_spacing(style); em != c.spacing {
+		paint_set_letter_spacing(env, pt, em)
+		c.spacing = em
 	}
 	return pt
 }

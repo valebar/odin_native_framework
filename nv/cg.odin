@@ -432,33 +432,30 @@ _stroke_arc :: proc(p: ^Painter, cx, cy, radius, start, sweep: f64, color: Color
 }
 
 @(private) Apple_Text_Key :: struct {
-	hash:   u64, // of the text and the style's font fields
-	len:    int,
-	size:   f64,
-	font:   u64, // Font.id, 0 = none
-	weight: Weight,
-	italic: bool,
+	hash:    u64, // of the text and the style's font fields
+	len:     int,
+	size:    f64,
+	font:    u64, // Font.id, 0 = none
+	weight:  Weight,
+	italic:  bool,
+	spacing: f64, // letter_spacing
+	line:    f64, // line_height: not the CTLine's, but the measure's
 }
 
 @(private)
 apple_text_key :: proc(text: string, style: Text_Style) -> Apple_Text_Key {
-	sz := style.size
+	sz := [3]f64{style.size, style.letter_spacing, style.line_height}
 	fid := style.font.id if style.font != nil else 0
 	k := hash.fnv64a(transmute([]u8)text)
 	k = hash.fnv64a(mem.ptr_to_bytes(&sz), k) ~ fid ~ (u64(style.weight) << 56) ~ (u64(style.italic) << 63)
-	return {max(k, 1), len(text), style.size, fid, style.weight, style.italic}
+	return {max(k, 1), len(text), style.size, fid, style.weight, style.italic, style.letter_spacing, style.line_height}
 }
 
 // sizeWithAttributes: lays the text out each call; a canvas re-measures the same labels every frame.
 @(private) MEASURE_SLOTS :: 128
 @(private) Apple_Measure :: struct {
-	hash:   u64, // of the text, its length and the style's font fields (0 = empty slot)
-	len:    int,
-	size:   f64,
-	font:   u64, // Font.id, 0 = none
-	weight: Weight,
-	italic: bool,
-	w, h:   f64,
+	key:  Apple_Text_Key, // hash 0 = empty slot
+	w, h: f64,
 }
 
 // A redraw asked for during drawRect:. CoreAnimation drops a setNeedsDisplay issued while the
@@ -548,12 +545,27 @@ _draw_text :: proc(p: ^Painter, text: string, x, y: f64, style: Text_Style) {
 	}
 	l := apple_line(p, text, style)
 	if l == nil do return
+	baseline := l.ascent
+	if style.line_height > 0 do baseline, _ = text_line_box(l.ascent, apple_line_height(p, style) - l.ascent, style)
 	ctx := CGContextRef(p.native)
 	col := style.color
 	CGContextSetRGBFillColor(ctx, NS.Float(col.r), NS.Float(col.g), NS.Float(col.b), NS.Float(col.a))
 	CGContextSetTextMatrix(ctx, {1, 0, 0, -1, 0, 0}) // the view is flipped; not gstate, so set per draw
-	CGContextSetTextPosition(ctx, NS.Float(x), NS.Float(y + l.ascent))
+	CGContextSetTextPosition(ctx, NS.Float(x), NS.Float(y + baseline))
 	CTLineDraw(l.line, ctx)
+}
+
+// The attributes of a CTLine in the style's font, its colour from the context; kerned by the spacing.
+@(private)
+apple_line_attrs :: proc(style: Text_Style) -> ^NS.Dictionary {
+	keys := [3]^NS.Object{NS.AT("NSFont"), NS.AT("CTForegroundColorFromContext"), NS.AT("NSKern")}
+	values := [3]^NS.Object{apple_font(style, style.size, false), send(^NS.Object, objc_class_object("NSNumber"), "numberWithBool:", NS.BOOL(true)), nil}
+	n: NS.UInteger = 2
+	if style.letter_spacing != 0 {
+		values[2] = send(^NS.Object, objc_class_object("NSNumber"), "numberWithDouble:", style.letter_spacing)
+		n = 3
+	}
+	return NS.Dictionary.dictionaryWithObjects((^NS.id)(&values[0]), (^^NS.Copying)(&keys[0]), n)
 }
 
 // The canvas's cached line for `text` in `style`'s font; its colour comes from the context.
@@ -563,9 +575,7 @@ apple_line :: proc(p: ^Painter, text: string, style: Text_Style) -> ^Apple_Line 
 	k := apple_text_key(text, style)
 	e := &c.lines[k.hash % LINE_SLOTS]
 	if e.line != nil && e.key == k do return e
-	keys := [2]^NS.Object{NS.AT("NSFont"), NS.AT("CTForegroundColorFromContext")}
-	values := [2]^NS.Object{apple_font(style, style.size, false), send(^NS.Object, objc_class_object("NSNumber"), "numberWithBool:", NS.BOOL(true))}
-	attrs := NS.Dictionary.dictionaryWithObjects((^NS.id)(&values[0]), (^^NS.Copying)(&keys[0]), 2)
+	attrs := apple_line_attrs(style)
 	ns := ns_string(text)
 	if ns == nil do return nil // not UTF-8: initWithString: would throw
 	str := send(^NS.Object, objc_class_object("NSAttributedString"), "alloc")
@@ -598,20 +608,20 @@ _measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width, h
 	tk := apple_text_key(text, style)
 	k := tk.hash
 	e := &c.sizes[k % MEASURE_SLOTS]
-	if e.hash == k && e.len == tk.len && e.size == tk.size && e.font == tk.font && e.weight == tk.weight && e.italic == tk.italic {
-		return e.w, e.h
-	}
-	// The width from the line _draw_text then reuses; the height is the font's line height.
+	if e.key == tk do return e.w, e.h
+	// The width from the line _draw_text then reuses; the height is the font's line height, or
+	// the line box's.
 	w, h: f64
 	l: ^Apple_Line
 	if text != "" && !strings.contains_rune(text, '\n') do l = apple_line(p, text, style)
 	if l != nil {
 		w, h = l.width, apple_line_height(p, style)
+		if style.line_height > 0 do h = style.line_height * style.size
 	} else {
 		size := send(NS.Size, ns_string(text), "sizeWithAttributes:", apple_text_attrs(p, style))
 		w, h = f64(size.width), f64(size.height)
 	}
-	e^ = {k, tk.len, tk.size, tk.font, tk.weight, tk.italic, w, h}
+	e^ = {tk, w, h}
 	return e.w, e.h
 }
 
@@ -623,14 +633,15 @@ _text_size :: proc(text: string, style: Text_Style) -> (width, height: f64) {
 	font := apple_font(style, style.size, false)
 	attrs := NS.Dictionary.dictionaryWithObjects((^NS.id)(&font), (^^NS.Copying)(&key), 1)
 	height = f64(send(NS.Size, ns_string("A"), "sizeWithAttributes:", attrs).height)
+	if style.line_height > 0 do height = style.line_height * style.size
 	ns := ns_string(text)
 	if text == "" || ns == nil do return 0, height
 	if strings.contains_rune(text, '\n') {
-		size := send(NS.Size, ns, "sizeWithAttributes:", attrs)
+		size := send(NS.Size, ns, "sizeWithAttributes:", apple_line_attrs(style))
 		return f64(size.width), f64(size.height)
 	}
 	str := send(^NS.Object, objc_class_object("NSAttributedString"), "alloc")
-	str = send(^NS.Object, str, "initWithString:attributes:", ns, attrs)
+	str = send(^NS.Object, str, "initWithString:attributes:", ns, apple_line_attrs(style))
 	line := CTLineCreateWithAttributedString(str)
 	send(nil, str, "release")
 	if line == nil do return 0, height
@@ -662,9 +673,14 @@ apple_line_height :: proc(p: ^Painter, style: Text_Style) -> f64 {
 apple_text_attrs :: proc(p: ^Painter, style: Text_Style) -> ^NS.Object {
 	c := (^Apple_Canvas)(p.h.extra)
 	if c.attrs == nil || c.style != style {
-		keys := [2]^NS.Object{NS.AT("NSFont"), NS.AT("NSColor")}
-		values := [2]^NS.Object{apple_font(style, style.size, false), canvas_color(style.color)}
-		attrs := (^NS.Object)(NS.Dictionary.dictionaryWithObjects((^NS.id)(&values[0]), (^^NS.Copying)(&keys[0]), 2))
+		keys := [3]^NS.Object{NS.AT("NSFont"), NS.AT("NSColor"), NS.AT("NSKern")}
+		values := [3]^NS.Object{apple_font(style, style.size, false), canvas_color(style.color), nil}
+		n: NS.UInteger = 2
+		if style.letter_spacing != 0 {
+			values[2] = send(^NS.Object, objc_class_object("NSNumber"), "numberWithDouble:", style.letter_spacing)
+			n = 3
+		}
+		attrs := (^NS.Object)(NS.Dictionary.dictionaryWithObjects((^NS.id)(&values[0]), (^^NS.Copying)(&keys[0]), n))
 		send(nil, attrs, "retain")
 		if c.attrs != nil do send(nil, c.attrs, "release")
 		c.attrs, c.style = attrs, style

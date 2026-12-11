@@ -259,6 +259,25 @@ function textFont(s, size, weight, italic, font) {
 	return box;
 }
 
+// Sets the letter spacing (px) on s's context; false where the browser has no canvas letterSpacing,
+// then the callers space the characters themselves.
+function textSpacing(s, ls) {
+	if (!("letterSpacing" in s.ctx)) return ls === 0;
+	if (s.spacing !== ls) { s.spacing = ls; s.ctx.letterSpacing = `${ls}px`; }
+	return true;
+}
+
+// fillText, or one character at a time where the context can't space them.
+function spacedText(s, t, x, y, ls) {
+	if (textSpacing(s, ls)) { s.ctx.fillText(t, x, y); return; }
+	for (const ch of t) { s.ctx.fillText(ch, x, y); x += s.ctx.measureText(ch).width + ls; }
+}
+
+// The baseline from the line box's top: the font's ascent, scaled with the box for a line height.
+function textBaseline(box, line) {
+	return line > 0 && box.height > 0 ? box.ascent * line / box.height : box.ascent;
+}
+
 // text_size's state outside a draw: a context of its own.
 let sizer = null;
 function measurer() {
@@ -436,7 +455,7 @@ function canvasDraw(s) {
 	const ctx = s.ctx;
 	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 	ctx.clearRect(0, 0, s.w, s.ht);
-	s.fill = s.stroke = s.font = s.lw = undefined; // what the context was last set to
+	s.fill = s.stroke = s.font = s.lw = s.spacing = undefined; // what the context was last set to
 	cur = s;
 	try { ex.nv_web_draw(s.h, s.w, s.ht); } finally { cur = null; }
 }
@@ -885,7 +904,7 @@ const imports = {
 	},
 	js_clip_pop: () => {
 		cur.ctx.restore(); // colours, width and font go back to what clip_push saw
-		cur.fill = cur.stroke = cur.font = cur.lw = undefined;
+		cur.fill = cur.stroke = cur.font = cur.lw = cur.spacing = undefined;
 	},
 	js_transform_push: (cx, cy, angle, sx, sy) => {
 		const ctx = cur.ctx;
@@ -895,27 +914,31 @@ const imports = {
 		ctx.rotate(angle);
 		ctx.translate(-cx, -cy);
 	},
-	// (x, y) is the top-left of the line box: the baseline is the font's ascent below it.
-	js_draw_text: (p, n, x, y, size, weight, italic, font, c) => {
+	// (x, y) is the top-left of the line box (`line` high, 0 for the font's): the baseline is the
+	// font's ascent below it, scaled with the box.
+	js_draw_text: (p, n, x, y, size, weight, italic, font, c, ls, line) => {
 		const ctx = fillStyle(c);
-		const ascent = textFont(cur, size, weight, italic, font).ascent;
+		const baseline = textBaseline(textFont(cur, size, weight, italic, font), line);
 		ctx.textBaseline = "alphabetic";
-		ctx.fillText(S(p, n), x, y + ascent);
+		spacedText(cur, S(p, n), x, y + baseline, ls);
 	},
-	js_draw_text_rotated: (p, n, x, y, angle, size, weight, italic, font, c) => {
+	js_draw_text_rotated: (p, n, x, y, angle, size, weight, italic, font, c, ls, line) => {
 		const ctx = fillStyle(c);
-		const ascent = textFont(cur, size, weight, italic, font).ascent;
+		const baseline = textBaseline(textFont(cur, size, weight, italic, font), line);
+		textSpacing(cur, ls); // before the save: the restore keeps it, as the cache says
 		ctx.save(); // the transform only; fill and font stay what the cache says
 		ctx.translate(x, y);
 		ctx.rotate(angle);
 		ctx.textBaseline = "alphabetic";
-		ctx.fillText(S(p, n), 0, ascent);
+		spacedText(cur, S(p, n), 0, baseline, ls);
 		ctx.restore();
 	},
-	js_measure_text: (p, n, size, weight, italic, font) => {
+	js_measure_text: (p, n, size, weight, italic, font, ls) => {
 		const s = measurer();
 		textFont(s, size, weight, italic, font);
-		return s.ctx.measureText(S(p, n)).width;
+		const t = S(p, n);
+		if (textSpacing(s, ls)) return s.ctx.measureText(t).width;
+		return s.ctx.measureText(t).width + ls * [...t].length;
 	},
 	js_text_height: (size, weight, italic, font) => textFont(measurer(), size, weight, italic, font).height,
 	js_alpha_push: (a) => {

@@ -209,16 +209,29 @@ _stroke_arc :: proc(p: ^Painter, cx, cy, radius, start, sweep: f64, color: Color
 	cairo_stroke(cr)
 }
 
-// Cairo's toy text API; show_text starts at the baseline, so it moves down by the ascent. A loaded
-// font is selected by family: cairo-ft resolves it through the fontconfig config it was added to.
-// The API only knows normal and bold, so Semibold is bold too.
+// Cairo's toy text API; show_text starts at the baseline, so it moves down by the ascent (scaled
+// with a line height's box). A loaded font is selected by family: cairo-ft resolves it through the
+// fontconfig config it was added to. The API only knows normal and bold, so Semibold is bold too.
+// The toy API has no letter spacing: spaced text is the font's glyphs, each moved by the spacing
+// after the ones before it (one glyph a character: the toy API doesn't shape).
 @(private)
 _draw_text :: proc(p: ^Painter, text: string, x, y: f64, style: Text_Style) {
 	if gl_of(p) != nil { gl_draw_text(p, text, x, y, style); return }
 	cr := cairo_of(p, style.color)
 	ext := canvas_font(cr, style)
-	cairo_move_to(cr, x, y + ext.ascent)
-	cairo_show_text(cr, strings.clone_to_cstring(text, context.temp_allocator))
+	baseline, _ := text_line_box(ext.ascent, ext.descent, style)
+	if style.letter_spacing == 0 || text == "" {
+		cairo_move_to(cr, x, y + baseline)
+		cairo_show_text(cr, strings.clone_to_cstring(text, context.temp_allocator))
+		return
+	}
+	buf: [128]cairo_glyph_t // most texts fit: no allocation
+	glyphs := ([^]cairo_glyph_t)(&buf[0])
+	n := i32(len(buf))
+	if cairo_scaled_font_text_to_glyphs(cairo_get_scaled_font(cr), x, y + baseline, raw_data(text), i32(len(text)), &glyphs, &n, nil, nil, nil) != 0 do return
+	for i in 0 ..< n do glyphs[i].x += f64(i) * style.letter_spacing
+	cairo_show_glyphs(cr, glyphs, n)
+	if glyphs != &buf[0] do cairo_glyph_free(glyphs)
 }
 
 // Around a turned matrix (cairo's gstate, nanovg's state), which the clips save and restore too.
@@ -263,7 +276,8 @@ cairo_measure :: proc(cr: ^cairo_t, text: string, style: Text_Style) -> (width, 
 	ext := canvas_font(cr, style)
 	te: cairo_text_extents_t
 	cairo_text_extents(cr, strings.clone_to_cstring(text, context.temp_allocator), &te)
-	return te.x_advance, ext.ascent + ext.descent
+	_, height = text_line_box(ext.ascent, ext.descent, style)
+	return te.x_advance + style.letter_spacing * f64(strings.rune_count(text)), height
 }
 
 // Selects the style's face and size on `cr`; its extents.

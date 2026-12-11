@@ -682,6 +682,7 @@ gl_font :: proc(c: ^Gl_Canvas, style: Text_Style) -> bool {
 	nvg.FontFaceId(vg, id)
 	// cairo's size is the em; fontstash's is ascent - descent (stbtt_ScaleForPixelHeight).
 	nvg.FontSize(vg, f32(style.size) * c.em[id])
+	nvg.TextLetterSpacing(vg, f32(style.letter_spacing)) // after every glyph, as the advance counts it
 	nvg.TextAlign(vg, .LEFT, .BASELINE)
 	return true
 }
@@ -730,9 +731,10 @@ gl_sys_font :: proc(c: ^Gl_Canvas, bold, italic: bool) -> int {
 gl_draw_text :: proc(p: ^Painter, text: string, x, y: f64, style: Text_Style) {
 	c := (^Gl_Canvas)(p.native)
 	if !gl_font(c, style) do return
-	asc, _, _ := nvg.TextMetrics(c.vg)
+	asc, desc, _ := nvg.TextMetrics(c.vg)
+	baseline, _ := text_line_box(f64(asc), f64(-desc), style)
 	nvg.FillColor(c.vg, style.color)
-	nvg.Text(c.vg, f32(x), f32(y) + asc, text)
+	nvg.Text(c.vg, f32(x), f32(y + baseline), text)
 }
 
 gl_draw_text_rotated :: proc(p: ^Painter, text: string, x, y, angle: f64, style: Text_Style) {
@@ -748,7 +750,10 @@ gl_measure_text :: proc(p: ^Painter, text: string, style: Text_Style) -> (width,
 	c := (^Gl_Canvas)(p.native)
 	if !gl_font(c, style) do return 0, 0
 	asc, desc, _ := nvg.TextMetrics(c.vg)
-	return f64(nvg.TextBounds(c.vg, 0, 0, text)), f64(asc - desc)
+	_, height = text_line_box(f64(asc), f64(-desc), style)
+	w := f64(nvg.TextBounds(c.vg, 0, 0, text))
+	if text != "" do w += style.letter_spacing // fontstash spaces between glyphs only
+	return w, height
 }
 
 // A bitmap is uploaded when its pixels changed since the last upload (Bitmap.version: a video

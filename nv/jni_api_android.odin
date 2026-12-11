@@ -800,6 +800,18 @@ text_view_set_text_color :: proc "contextless" (env: JNI_Env, self: jobject, arg
 	jni_call_void(env, self, &jm_text_view_set_text_color, jv_int(argb))
 }
 
+// android.widget.TextView.setLetterSpacing(float)
+jm_text_view_set_letter_spacing := Jni_Method{cls = &jc_text_view, name = "setLetterSpacing", sig = "(F)V"}
+text_view_set_letter_spacing :: proc "contextless" (env: JNI_Env, self: jobject, em: f32) {
+	jni_call_void(env, self, &jm_text_view_set_letter_spacing, jv_float(em))
+}
+
+// android.widget.TextView.setLineHeight(int)
+jm_text_view_set_line_height := Jni_Method{cls = &jc_text_view, name = "setLineHeight", sig = "(I)V"}
+text_view_set_line_height :: proc "contextless" (env: JNI_Env, self: jobject, px: int) {
+	jni_call_void(env, self, &jm_text_view_set_line_height, jv_int(px))
+}
+
 // android.widget.TextView.setSingleLine()
 jm_text_view_set_single_line := Jni_Method{cls = &jc_text_view, name = "setSingleLine", sig = "()V"}
 text_view_set_single_line :: proc "contextless" (env: JNI_Env, self: jobject) {
@@ -990,6 +1002,12 @@ paint_set_text_size :: proc "contextless" (env: JNI_Env, self: jobject, size: f3
 jm_paint_set_typeface := Jni_Method{cls = &jc_paint, name = "setTypeface", sig = "(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;"}
 paint_set_typeface :: proc "contextless" (env: JNI_Env, self: jobject, typeface: jobject) -> jobject {
 	return jni_call_object(env, self, &jm_paint_set_typeface, jv_obj(typeface))
+}
+
+// android.graphics.Paint.setLetterSpacing(float)
+jm_paint_set_letter_spacing := Jni_Method{cls = &jc_paint, name = "setLetterSpacing", sig = "(F)V"}
+paint_set_letter_spacing :: proc "contextless" (env: JNI_Env, self: jobject, em: f32) {
+	jni_call_void(env, self, &jm_paint_set_letter_spacing, jv_float(em))
 }
 
 // android.graphics.Paint.ascent()

@@ -243,7 +243,7 @@ build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		child = nv.view(search), padding = nv.insets_all(8), radius = 10,
 		color = {0.93, 0.95, 1, 1}, border_color = {0.7, 0.75, 0.85, 1}, border_width = 1,
 	})
-	demo_from_env()
+	demo_from_env(s)
 	return nv.view(nv.column_create({{nv.view(s.header), 0}, {nv.view(hint), 0}, {nv.view(search_box), 0}, {nv.view(lists), 2}, {nv.view(s.canvas), 1}}, spacing = 8))
 }
 
@@ -425,17 +425,18 @@ Bench :: struct {
 	canvas:      nv.Canvas_Handle,
 }
 
-Bench_Kind :: enum { Rects, Lines, Text, Mixed }
+Bench_Kind :: enum { Rects, Lines, Text, Spaced, Mixed }
 BENCH_FRAMES :: 60
 BENCH_COLORS :: [4]nv.Color{{0.9, 0.3, 0.3, 1}, {0.3, 0.7, 0.4, 1}, {0.3, 0.5, 0.9, 1}, {0.9, 0.7, 0.2, 1}}
 
-push_bench :: proc(s: ^State) {
+push_bench :: proc(s: ^State) -> ^Bench {
 	b := new(Bench)
 	b.s = s
 	nv.push({
 		title = "Bench", build = bench_build, user = b,
 		on_pop = proc(user: rawptr) { free((^Bench)(user)) },
 	})
+	return b
 }
 
 bench_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
@@ -450,6 +451,7 @@ bench_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		case .Rects: on_click = proc(user: rawptr) { bench_start((^Bench)(user), .Rects) }
 		case .Lines: on_click = proc(user: rawptr) { bench_start((^Bench)(user), .Lines) }
 		case .Text:  on_click = proc(user: rawptr) { bench_start((^Bench)(user), .Text) }
+		case .Spaced: on_click = proc(user: rawptr) { bench_start((^Bench)(user), .Spaced) }
 		case .Mixed: on_click = proc(user: rawptr) { bench_start((^Bench)(user), .Mixed) }
 		}
 		button := nv.button_create({title = fmt.tprint(kind), user = b, on_click = on_click})
@@ -491,6 +493,13 @@ bench_draw :: proc(user: rawptr, p: ^nv.Painter, w, h: f64) {
 		for i in 0..<300 {
 			x, y := f64(i % 6) * w / 6, f64(i / 6) * h / 50
 			style := nv.Text_Style{size = 12, color = colors[i % 4]}
+			if i % 2 == 1 do style.font = b.s.font
+			nv.draw_text(p, "Native views", x, y, style)
+		}
+	case .Spaced: // .Text with letter spacing and a line height
+		for i in 0..<300 {
+			x, y := f64(i % 6) * w / 6, f64(i / 6) * h / 50
+			style := nv.Text_Style{size = 12, color = colors[i % 4], letter_spacing = 1, line_height = 1.4}
 			if i % 2 == 1 do style.font = b.s.font
 			nv.draw_text(p, "Native views", x, y, style)
 		}
