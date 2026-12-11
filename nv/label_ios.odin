@@ -27,7 +27,11 @@ _label_init :: proc(h: ^Label_State) {
 @(private)
 _label_update :: proc(h: ^Label_State, parts: Label_Parts) {
 	if .Text in parts {
-		ui_label_set_text((^UI_Label)(h.root), ns_string(h.label.text))
+		if str := apple_spaced_text((^NS.Object)(h.root), h.label.text, h.label.style); str != nil {
+			send(nil, (^UI_Label)(h.root), "setAttributedText:", str)
+		} else {
+			ui_label_set_text((^UI_Label)(h.root), ns_string(h.label.text))
+		}
 		if h.label.wrap {
 			send(nil, (^UI_Label)(h.root), "setNumberOfLines:", NS.Integer(0))
 		} else {

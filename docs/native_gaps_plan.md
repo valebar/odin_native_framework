@@ -250,14 +250,27 @@ spacing 1 and line height 1.4) 1.5–2.2 ms.
 **8b. Labels.**
 - *Change.* macOS / iOS: an attributed string (NSKern, a paragraph style with the line height
   fixed and the baseline raised for proportional leading). Android: `setLetterSpacing` (em) and
-  `setLineHeight`. GTK: `letter-spacing` and, on GTK 4, `line-height` in the style's CSS class
-  (the rule text moves to `css_rules.odin`, tested); GTK 3 has no CSS line height: Pango's
-  `line-height` attribute. Windows: a Static can do neither, so a spaced label paints itself
-  with DirectWrite (a subclassed Static; measured with the same layout). Web: CSS.
-- *Tests.* The CSS rule text; the style reaches the label (mock); the tester's label metrics
-  follow the line height and spacing.
+  a `LineHeightSpan.Standard` (`NvText`). GTK 4 and 3: Pango attributes (letter spacing; the
+  absolute line height from Pango 1.50, looked up at run time), not CSS, so no per-widget rule.
+  Windows: a Static can do neither, so a spaced label paints itself (a subclassed Static,
+  `ExtTextOutW` with each character's advance; measured from the same extents; wrapped lines
+  by the shared `text_break_lines`). Web: CSS.
+- *Tests.* The style reaches the label (mock); the tester's label metrics follow the line height
+  and spacing; `text_break_lines`.
 - *Click-through.* Labels with both, single line and wrapped, beside a canvas drawing the same
   text: the heights equal on every platform.
+
+**Done.** The Text page's labels (`NV_DEMO=text`): "LETTERS 2" plain and with spacing 2, three
+lines at 1.5 × 15, a tight one (−0.5, 0.8), two lines at 1.5 in the default size and a wrapping
+one (spacing 1, 1.5). Frames: spaced +18 everywhere; three lines 67.5 (68 where frames are whole
+px: GTK, Windows); tight 12; wrapped two lines 45 (three on GTK 3, whose VM font is wider);
+the line boxes match the canvas's beside them. Measured on macOS (automation snapshot), the web
+(DOM rects), Android (uiautomator), GTK 4 and 3 (a temporary log in `_view_place`), Windows
+(automation snapshot); iOS by screenshot only. Platform quirks: Paint and Pango space between
+characters only, so a positive spacing adds an end padding / margin; GTK 3 measures a spaced
+non-wrapping label two lines high (GTK 3.24.52, Pango 1.57; reproduced without nv), which an
+ellipsizing label avoids; GDI's character extra is whole px and DrawText ignores it, hence
+`ExtTextOutW`. The tight label clips its glyphs' tops at the frame, as Flutter's Text does.
 
 **8c. The consumer app.** The recovery key's `letter_spacing = 2` (the hair spaces go); the storing
 panel's and SETUPS' letter spacing; the audit log page's line heights; the settings rows' line

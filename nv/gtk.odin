@@ -309,6 +309,7 @@ foreign gtk {
 	gtk_popover_popup                :: proc(popover: ^GtkWidget) --- // 3.22
 	gtk_popover_popdown              :: proc(popover: ^GtkWidget) --- // 3.22
 	gtk_widget_create_pango_layout   :: proc(widget: ^GtkWidget, text: cstring) -> rawptr --- // PangoLayout*, owned
+	gtk_widget_get_pango_context     :: proc(widget: ^GtkWidget) -> rawptr --- // PangoContext*, the widget's
 
 	// Multi-line input (input_linux.odin)
 	gtk_text_view_new                :: proc() -> ^GtkWidget ---
@@ -400,6 +401,10 @@ foreign pango {
 	pango_attr_weight_new        :: proc(weight: i32) -> ^PangoAttribute ---
 	pango_attr_style_new         :: proc(style: i32) -> ^PangoAttribute ---
 	pango_layout_get_pixel_size  :: proc(layout: rawptr, width, height: ^i32) ---
+	pango_attr_letter_spacing_new :: proc(spacing: i32) -> ^PangoAttribute --- // × PANGO_SCALE
+	pango_context_get_font_description :: proc(ctx: rawptr) -> rawptr --- // PangoFontDescription*, the context's
+	pango_font_description_get_size :: proc(desc: rawptr) -> i32 ---
+	pango_font_description_get_size_is_absolute :: proc(desc: rawptr) -> gboolean ---
 }
 
 @(default_calling_convention="c")

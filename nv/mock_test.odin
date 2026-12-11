@@ -233,6 +233,7 @@ Mock_View :: struct {
 	text:   string, // what the widget shows (mock arena)
 	hidden: bool,
 	box:    ^Container_State, // a container's
+	style:  Text_Style,       // a label's
 }
 
 mock_view :: proc(kind: string, text := "") -> View {
@@ -423,6 +424,7 @@ mock_layout :: proc(h: ^Layout_State, w, hh: f64) {
 
 mock_label_init :: proc(h: ^Label_State) {
 	h.root = mock_view("label", h.label.text)
+	mock_view_of(h.root).style = h.label.style
 	mock_log("label_init %s", h.label.text)
 }
 
@@ -708,13 +710,15 @@ mock_view_place :: proc(v: View, r: Rect) {
 	mock_log("place %s %v %v %v %v", mock_view_name(v), r.x, r.y, r.w, r.h)
 }
 
-// 8 per character by 20 for a label, a button 16 wider and 32 high, a field 120 by 28; the
+// 8 per character by 20 for a label (headless_label_metrics: its spacing and line height), a button 16 wider and 32 high, a field 120 by 28; the
 // FAB and the tab bar as Material's.
 mock_view_measure :: proc(v: View) -> [2]f64 {
 	m := mock_view_of(v)
 	n := f64(strings.rune_count(m.text))
 	switch m.kind {
-	case "label":  return {8 * n, 20}
+	case "label":
+		cw, lh := headless_label_metrics(m.style)
+		return {cw * n, lh}
 	case "button": return {8 * n + 16, 32}
 	case "input":  return {120, 28}
 	case "toggle": return {8 * n + 48, 32}
@@ -729,7 +733,8 @@ mock_view_measure :: proc(v: View) -> [2]f64 {
 // A wrapping label: 8 per character, its lines broken at `width`, 20 per line.
 mock_label_measure_wrapped :: proc(h: ^Label_State, width: f64) -> f64 {
 	mock_require(h.label.wrap, "_label_measure_wrapped gets a wrapping label")
-	return 20 * f64(headless_wrapped_lines(h.label.text, width))
+	cw, lh := headless_label_metrics(h.label.style)
+	return lh * f64(headless_wrapped_lines(h.label.text, width, cw))
 }
 
 // The backend's size for the top page's root.

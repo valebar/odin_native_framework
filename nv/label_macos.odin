@@ -26,11 +26,18 @@ _label_init :: proc(h: ^Label_State) {
 	objc_own(label)->retain()
 
 	h.root = View(label)
+	if h.label.style.letter_spacing != 0 || h.label.style.line_height > 0 do _label_update(h, {.Text})
 }
 
+// A style with letter spacing or a line height sets the text as an attributed string.
 @(private)
 _label_update :: proc(h: ^Label_State, parts: Label_Parts) {
-	if .Text in parts do text_field_set_string((^Text_Field)(h.root), ns_string(h.label.text))
+	if .Text not_in parts do return
+	if str := apple_spaced_text((^NS.Object)(h.root), h.label.text, h.label.style); str != nil {
+		send(nil, (^NS.Object)(h.root), "setAttributedStringValue:", str)
+		return
+	}
+	text_field_set_string((^Text_Field)(h.root), ns_string(h.label.text))
 }
 
 @(private)

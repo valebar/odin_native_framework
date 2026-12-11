@@ -51,6 +51,7 @@ foreign user32 {
 @(private) GC_ROTATE  :: 1
 @(private) GF_BEGIN   :: 1
 @(private) GF_END     :: 4
+@(private) ETO_CLIPPED :: 4
 
 @(default_calling_convention="system")
 foreign user32 {
@@ -98,6 +99,8 @@ foreign gdi32 {
 	CreateRoundRectRgn :: proc(x1, y1, x2, y2, w, h: i32) -> win.HRGN ---
 	IntersectClipRect :: proc(hdc: win.HDC, left, top, right, bottom: i32) -> i32 ---
 	GdiFlush :: proc() -> win.BOOL ---
+	GetTextExtentExPointW :: proc(hdc: win.HDC, lpszString: win.LPCWSTR, cchString, nMaxExtent: i32, lpnFit: ^i32, lpnDx: [^]i32, lpSize: ^win.SIZE) -> win.BOOL ---
+	ExtTextOutW :: proc(hdc: win.HDC, x, y: i32, options: u32, lprect: ^win.RECT, lpString: win.LPCWSTR, c: u32, lpDx: [^]i32) -> win.BOOL ---
 }
 
 @(private) g_windows: struct {

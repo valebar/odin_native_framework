@@ -688,6 +688,43 @@ apple_text_attrs :: proc(p: ^Painter, style: Text_Style) -> ^NS.Object {
 	return c.attrs
 }
 
+// A label's text with the style's letter spacing and line height, in the label's own font, colour,
+// alignment (NSTextField's alignment, UILabel's textAlignment) and line breaks; nil
+// (the plain text will do) when the style has neither. Lines are `line_height × pointSize` apart:
+// the paragraph's line height fixed, where AppKit and UIKit put the glyphs at the line's bottom,
+// so the baseline is raised to keep the ascent's share of the line (text_line_box). Autoreleased.
+@(private)
+apple_spaced_text :: proc(label: ^NS.Object, text: string, s: Text_Style) -> ^NS.Object {
+	if s.letter_spacing == 0 && s.line_height <= 0 do return nil
+	ns := ns_string(text)
+	if ns == nil do return nil
+	font := send(^NS.Object, label, "font")
+	number :: proc "contextless" (v: f64) -> ^NS.Object { return send(^NS.Object, objc_class_object("NSNumber"), "numberWithDouble:", v) }
+	para := send(^NS.Object, send(^NS.Object, objc_class_object("NSMutableParagraphStyle"), "alloc"), "init")
+	send(nil, para, "autorelease")
+	when IS_IOS do send(nil, para, "setAlignment:", send(NS.Integer, label, "textAlignment"))
+	else do send(nil, para, "setAlignment:", send(NS.Integer, label, "alignment"))
+	send(nil, para, "setLineBreakMode:", send(NS.Integer, label, "lineBreakMode"))
+	keys := [5]^NS.Object{NS.AT("NSFont"), NS.AT("NSColor"), NS.AT("NSParagraphStyle"), NS.AT("NSKern"), NS.AT("NSBaselineOffset")}
+	values := [5]^NS.Object{font, send(^NS.Object, label, "textColor"), para, number(s.letter_spacing), nil}
+	n: NS.UInteger = 4
+	if s.line_height > 0 {
+		ascent := f64(send(NS.Float, font, "ascender"))
+		descent := -f64(send(NS.Float, font, "descender"))
+		line := s.line_height * font_point_size(font)
+		send(nil, para, "setMinimumLineHeight:", NS.Float(line))
+		send(nil, para, "setMaximumLineHeight:", NS.Float(line))
+		if natural := ascent + descent; natural > 0 {
+			values[4] = number(descent * (line - natural) / natural) // from L - descent to ascent × L / natural
+			n = 5
+		}
+	}
+	attrs := NS.Dictionary.dictionaryWithObjects((^NS.id)(&values[0]), (^^NS.Copying)(&keys[0]), n)
+	str := send(^NS.Object, objc_class_object("NSAttributedString"), "alloc")
+	str = send(^NS.Object, str, "initWithString:attributes:", ns, attrs)
+	return send(^NS.Object, str, "autorelease")
+}
+
 // Sys_Font / Sys_Color (NSFont / UIFont, NSColor / UIColor, which share the selectors used here)
 // are aliased in appkit_macos.odin and uikit.odin.
 

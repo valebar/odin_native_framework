@@ -117,7 +117,10 @@ HEADLESS_BACKEND :: Backend{
 	layout_init         = proc(h: ^Layout_State) { h.root = tv_holder(h.layout.child) },
 	label_init          = proc(h: ^Label_State) { h.root = View(tv_new(.Label, h)) },
 	label_update        = proc(h: ^Label_State, parts: Label_Parts) {},
-	label_measure_wrapped = proc(h: ^Label_State, width: f64) -> f64 { return 20 * f64(headless_wrapped_lines(h.label.text, width)) },
+	label_measure_wrapped = proc(h: ^Label_State, width: f64) -> f64 {
+		cw, lh := headless_label_metrics(h.label.style)
+		return lh * f64(headless_wrapped_lines(h.label.text, width, cw))
+	},
 	input_init          = headless_input_init,
 	input_text          = proc(h: ^Input_State, allocator := context.allocator) -> string { return strings.clone(tv_of(h.root).text, allocator) },
 	input_set_text      = headless_input_set_text,
@@ -397,8 +400,16 @@ headless_view_place :: proc(v: View, r: Rect) {
 }
 
 // Lines of 8-point characters broken at `width`.
-headless_wrapped_lines :: proc(text: string, width: f64) -> int {
-	per := max(int(width / 8), 1)
+// A label's character width and line height: 8 plus the letter spacing, and 20 or the line height
+// over the size (16 when the style has none).
+headless_label_metrics :: proc "contextless" (s: Text_Style) -> (char_width, line_height: f64) {
+	char_width, line_height = 8 + s.letter_spacing, 20
+	if s.line_height > 0 do line_height = s.line_height * (s.size > 0 ? s.size : 16)
+	return
+}
+
+headless_wrapped_lines :: proc(text: string, width: f64, char_width: f64 = 8) -> int {
+	per := max(int(width / char_width), 1)
 	lines := 0
 	text := text
 	for line in strings.split_lines_iterator(&text) do lines += max((strings.rune_count(line) + per - 1) / per, 1)
@@ -409,10 +420,12 @@ headless_view_measure :: proc(v: View) -> [2]f64 {
 	t := tv_of(v)
 	#partial switch t.kind {
 	case .Label:
-		text := (^Label_State)(t.ptr).label.text
+		l := (^Label_State)(t.ptr).label
+		text := l.text
 		width := 0
 		for line in strings.split_lines_iterator(&text) do width = max(width, strings.rune_count(line))
-		return {8 * f64(width), 20 * f64(strings.count((^Label_State)(t.ptr).label.text, "\n") + 1)}
+		cw, lh := headless_label_metrics(l.style)
+		return {cw * f64(width), lh * f64(strings.count(l.text, "\n") + 1)}
 	case .Button:
 		b := (^Button_State)(t.ptr).button
 		if b.kind == .Icon do return {b.icon != .None ? 24 : 8 * f64(strings.rune_count(b.title)), 24} // the content alone

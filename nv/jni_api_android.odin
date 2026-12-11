@@ -73,6 +73,7 @@ jc_nv_dialog := Jni_Class{name = "nv/NvDialog"}
 jc_nv_holder_view := Jni_Class{name = "nv/NvHolderView"}
 jc_nv_page_view := Jni_Class{name = "nv/NvPageView"}
 jc_nv_fetch := Jni_Class{name = "nv/NvFetch"}
+jc_nv_text := Jni_Class{name = "nv/NvText"}
 jc_nv_files := Jni_Class{name = "nv/NvFiles"}
 jc_nv_tap_listener := Jni_Class{name = "nv/NvTapListener"}
 jc_nv_timer := Jni_Class{name = "nv/NvTimer"}
@@ -794,6 +795,12 @@ text_view_set_text_size :: proc "contextless" (env: JNI_Env, self: jobject, sp: 
 	jni_call_void(env, self, &jm_text_view_set_text_size, jv_float(sp))
 }
 
+// android.widget.TextView.getTextSize()
+jm_text_view_get_text_size := Jni_Method{cls = &jc_text_view, name = "getTextSize", sig = "()F"}
+text_view_get_text_size :: proc "contextless" (env: JNI_Env, self: jobject) -> f32 {
+	return jni_call_float(env, self, &jm_text_view_get_text_size)
+}
+
 // android.widget.TextView.setTextColor(int)
 jm_text_view_set_text_color := Jni_Method{cls = &jc_text_view, name = "setTextColor", sig = "(I)V"}
 text_view_set_text_color :: proc "contextless" (env: JNI_Env, self: jobject, argb: int) {
@@ -806,10 +813,10 @@ text_view_set_letter_spacing :: proc "contextless" (env: JNI_Env, self: jobject,
 	jni_call_void(env, self, &jm_text_view_set_letter_spacing, jv_float(em))
 }
 
-// android.widget.TextView.setLineHeight(int)
-jm_text_view_set_line_height := Jni_Method{cls = &jc_text_view, name = "setLineHeight", sig = "(I)V"}
-text_view_set_line_height :: proc "contextless" (env: JNI_Env, self: jobject, px: int) {
-	jni_call_void(env, self, &jm_text_view_set_line_height, jv_int(px))
+// android.widget.TextView.setIncludeFontPadding(boolean)
+jm_text_view_set_include_font_padding := Jni_Method{cls = &jc_text_view, name = "setIncludeFontPadding", sig = "(Z)V"}
+text_view_set_include_font_padding :: proc "contextless" (env: JNI_Env, self: jobject, include: bool) {
+	jni_call_void(env, self, &jm_text_view_set_include_font_padding, jv_bool(include))
 }
 
 // android.widget.TextView.setSingleLine()
@@ -1412,6 +1419,14 @@ nv_fetch_open_settings :: proc (env: JNI_Env, a: jobject, action: string, forApp
 	action_ := jni_string(env, strings.clone_to_cstring(action, context.temp_allocator))
 	defer jni_delete_local_ref(env, action_)
 	return jni_call_bool(env, nil, &jm_nv_fetch_open_settings, jv_obj(a), jv_obj(action_), jv_bool(forApp))
+}
+
+// static nv.NvText.setText(android.widget.TextView, java.lang.String, int)
+jm_nv_text_set_text := Jni_Method{cls = &jc_nv_text, name = "setText", sig = "(Landroid/widget/TextView;Ljava/lang/String;I)V", static = true}
+nv_text_set_text :: proc (env: JNI_Env, tv: jobject, text: string, height: int) {
+	text_ := jni_string(env, strings.clone_to_cstring(text, context.temp_allocator))
+	defer jni_delete_local_ref(env, text_)
+	jni_call_void(env, nil, &jm_nv_text_set_text, jv_obj(tv), jv_obj(text_), jv_int(height))
 }
 
 // static nv.NvFiles.open(android.app.Activity, long, java.lang.String, java.lang.String)

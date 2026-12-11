@@ -4,7 +4,10 @@ package nv
 
 // Web label backend: a div centering its text (a span, one line per "\n" cut with an ellipsis, or
 // with `wrap` broken at the width) in the box a Row / Column stretches it to, as the other toolkits
-// do, with the heading class for a heading and the style inline over it.
+// do, with the heading class for a heading and the style inline over it (letter-spacing and a
+// unitless line-height too; CSS splits a line's leading evenly, Flutter in proportion).
+
+import "core:fmt"
 
 @(private)
 _label_init :: proc(h: ^Label_State) {
@@ -12,6 +15,8 @@ _label_init :: proc(h: ^Label_State) {
 	label := js_label(l.heading ? "nv-label nv-heading" : "nv-label")
 	scope_on_dispose(web_release, rawptr(uintptr(label)))
 	web_style_text(label, l.style)
+	if l.style.letter_spacing != 0 do js_style(label, "letter-spacing", web_px(l.style.letter_spacing))
+	if l.style.line_height > 0 do js_style(label, "line-height", fmt.tprint(l.style.line_height)) // unitless: × the font size
 	if l.wrap do js_class(label, "nv-wrap", true)
 	switch l.align {
 	case .Start:
