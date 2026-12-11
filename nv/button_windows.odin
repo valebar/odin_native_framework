@@ -9,8 +9,9 @@ package nv
 // A plain Default button is the themed system button. The other kinds, and a Default one with an
 // icon or a color, stay BS_PUSHBUTTON (focus, Space / Enter through the dialog manager, hover, an
 // accessible name) but the container paints them on NM_CUSTOMDRAW (button_draw): Filled / Text /
-// Outlined with GDI+ and a state layer like the FAB, Default as the theme's push button, then the
-// Segoe MDL2 glyph and the title. A disabled button is EnableWindow(false), painted faded.
+// Outlined with GDI+ and a state layer like the FAB, Icon as a round state layer alone, Default as
+// the theme's push button, then the Segoe MDL2 glyph and the title. A disabled button is
+// EnableWindow(false), painted faded.
 
 import win "core:sys/windows"
 
@@ -55,6 +56,7 @@ _button_update :: proc(h: ^Button_State, parts: Button_Parts) {
 		win.EnableWindow(button, win.BOOL(!h.disabled))
 		win.InvalidateRect(button, nil, false)
 	}
+	if .Color in parts do win.InvalidateRect(button, nil, false)
 }
 
 // Whether the container paints the button (see the top of the file).
@@ -70,11 +72,12 @@ button_glyph :: proc "contextless" (h: ^Button_State) -> string {
 	return g_windows.icon_font != nil ? mdl2_glyphs[h.button.icon] : ""
 }
 
-// Segoe MDL2 Assets at the em of `font`.
+// Segoe MDL2 Assets at the em of `font`, or `height` px when given.
 @(private = "file")
-button_icon_font :: proc(font: win.HFONT) -> win.HFONT {
+button_icon_font :: proc(font: win.HFONT, height: i32 = 0) -> win.HFONT {
 	lf, icon: win.LOGFONTW
 	win.GetObjectW(win.HANDLE(font), size_of(lf), &lf)
+	if height > 0 do lf.lfHeight = -height
 	if f, ok := g_button_icon_fonts[lf.lfHeight]; ok do return f
 	win.GetObjectW(win.HANDLE(g_windows.icon_font), size_of(icon), &icon)
 	icon.lfHeight = lf.lfHeight
@@ -85,10 +88,17 @@ button_icon_font :: proc(font: win.HFONT) -> win.HFONT {
 	return f
 }
 
+// An Icon button's glyph height in px (Material's 24, or the style's size); 0: the title's em.
+@(private = "file")
+button_icon_px :: proc(h: ^Button_State) -> i32 {
+	if h.button.kind != .Icon do return 0
+	return px(h.button.style.size > 0 ? h.button.style.size : 24)
+}
+
 // The glyph's and the title's widths in px, and the gap between them.
 @(private = "file")
 button_content :: proc(h: ^Button_State, dc: win.HDC, font: win.HFONT) -> (glyph, title, gap: i32) {
-	if g := button_glyph(h); g != "" do glyph = text_size(dc, button_icon_font(font), g).cx
+	if g := button_glyph(h); g != "" do glyph = text_size(dc, button_icon_font(font, button_icon_px(h)), g).cx
 	if h.button.title != "" do title = text_size(dc, font, h.button.title).cx
 	if glyph > 0 && title > 0 do gap = px(BUTTON_GAP)
 	return
@@ -108,6 +118,7 @@ button_measure :: proc(container: win.HWND) -> [2]i32 {
 	defer win.ReleaseDC(button, dc)
 	glyph, title, gap := button_content(h, dc, control_font(button))
 	if h.button.kind == .Default do return {size.x + glyph + gap, size.y}
+	if h.button.kind == .Icon do return {max(glyph + gap + title, 1), max(font_height(control_font(button)), button_icon_px(h))} // the content alone
 	return {max(glyph + gap + title + 2 * px(BUTTON_PAD), px(64)), size.y}
 }
 
@@ -165,6 +176,18 @@ button_draw :: proc(h: ^Button_State, kp: Key_Button_Paint, state: win.UINT) {
 			focus := win.RECT{px(3), px(3), rc.right - px(3), rc.bottom - px(3)}
 			DrawFocusRect(mem, &focus)
 		}
+	case .Icon: // its colour, else the style's, else the text colour; a round state layer
+		text = b.color.a > 0 ? b.color : b.style.color.a > 0 ? b.style.color : pal.text
+		if kp.ink > 0 {
+			g: GpGraphics
+			GdipCreateFromHDC(mem, &g)
+			GdipSetSmoothingMode(g, GP_SMOOTHING_ANTIALIAS)
+			d := f32(min(rc.right, rc.bottom))
+			brush := with_brush({text.r, text.g, text.b, kp.ink})
+			GdipFillEllipse(g, brush, (f32(rc.right) - d) / 2 - 0.5, (f32(rc.bottom) - d) / 2 - 0.5, d, d)
+			GdipDeleteBrush(brush)
+			GdipDeleteGraphics(g)
+		}
 	case .Filled, .Text, .Outlined:
 		if b.kind == .Filled do text = {1, 1, 1, 1}
 		g: GpGraphics
@@ -191,17 +214,17 @@ button_draw :: proc(h: ^Button_State, kp: Key_Button_Paint, state: win.UINT) {
 		}
 		GdipDeleteGraphics(g)
 	}
-	if b.style.color.a > 0 do text = b.style.color
+	if b.style.color.a > 0 && b.kind != .Icon do text = b.style.color
 
 	// The glyph and the title centred, the title cut with an ellipsis when the frame is too narrow.
 	font := control_font(kp.button)
 	glyph, title, gap := button_content(h, mem, font)
-	pad := b.kind == .Default ? px(6) : px(BUTTON_PAD) / 2
+	pad := b.kind == .Default ? px(6) : b.kind == .Icon ? 0 : px(BUTTON_PAD) / 2
 	x := max((rc.right - glyph - gap - title) / 2, pad)
 	win.SetBkMode(mem, .TRANSPARENT)
 	win.SetTextColor(mem, colorref(text))
 	if glyph > 0 {
-		icon := button_icon_font(font)
+		icon := button_icon_font(font, button_icon_px(h))
 		text_out(mem, icon, button_glyph(h), x, (rc.bottom - font_height(icon)) / 2)
 		x += glyph + gap
 	}

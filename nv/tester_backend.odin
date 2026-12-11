@@ -414,6 +414,7 @@ headless_view_measure :: proc(v: View) -> [2]f64 {
 		return {8 * f64(width), 20 * f64(strings.count((^Label_State)(t.ptr).label.text, "\n") + 1)}
 	case .Button:
 		b := (^Button_State)(t.ptr).button
+		if b.kind == .Icon do return {b.icon != .None ? 24 : 8 * f64(strings.rune_count(b.title)), 24} // the content alone
 		return {8 * f64(strings.rune_count(b.title)) + 16 + (b.icon != .None ? 24 : 0), 32}
 	case .Input:
 		lines := (^Input_State)(t.ptr).input.lines

@@ -541,7 +541,11 @@ mock_button_init :: proc(h: ^Button_State) {
 }
 
 mock_button_update :: proc(h: ^Button_State, parts: Button_Parts) {
-	mock_require(parts == {.Title} || parts == {.Enabled}, "_button_update gets the title or the enabled state")
+	mock_require(parts == {.Title} || parts == {.Enabled} || parts == {.Color}, "_button_update gets one part")
+	if .Color in parts {
+		mock_log("button_set_color %s %v", h.button.title, h.button.color)
+		return
+	}
 	if .Enabled in parts {
 		mock_log("button_set_enabled %s %v", h.button.title, !h.disabled)
 		return

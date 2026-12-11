@@ -7,7 +7,8 @@ import "core:strings"
 // Android button backend: an android.widget.Button. nv.NvClickListener (Java shim) forwards
 // its OnClickListener callback. Default keeps the theme's background (tinted with the theme's
 // accent); Filled, Text and Outlined replace it with a GradientDrawable under a ripple, inset
-// like the theme's. The icon is a Material path drawable in the text's color.
+// like the theme's; Icon with a borderless oval ripple, no padding or minimum size. The icon is a
+// Material path drawable in the text's color.
 
 @(private = "file") BUTTON_RADIUS :: 4 // dp
 @(private = "file") BUTTON_INSET :: 6 // dp, the theme's button background's insets
@@ -18,18 +19,15 @@ _button_init :: proc(h: ^Button_State) {
 	env := g_android.env
 
 	b := button_new(env, g_android.activity)
-	bt := h.button
-	s := bt.style
-	if bt.kind == .Default {
-		android_tint_accent(env, b)
-		if s.color.a == 0 && bt.color.a > 0 do s.color = bt.color
-		if g_theme.accent.a > 0 && s.color.a == 0 do s.color = {1, 1, 1, 1} // on the accent
-	} else {
-		color := bt.color.a > 0 ? bt.color : theme_palette().accent
-		if s.color.a == 0 do s.color = bt.kind == .Filled ? {1, 1, 1, 1} : color
-		button_background(env, b, bt.kind, color)
+	if h.button.kind == .Default do android_tint_accent(env, b)
+	if h.button.kind == .Icon {
+		text_view_set_min_width(env, b, 0)
+		text_view_set_min_height(env, b, 0)
+		view_set_minimum_width(env, b, 0)
+		view_set_minimum_height(env, b, 0)
+		text_view_set_all_caps(env, b, false)
 	}
-	android_style_text(env, b, s)
+	android_style_text(env, b, button_colors(env, b, h.button))
 
 	listener := nv_click_listener_new(env, i64(uintptr(h)))
 	view_set_on_click_listener(env, b, listener)
@@ -40,6 +38,46 @@ _button_init :: proc(h: ^Button_State) {
 	jni_delete_local_ref(env, listener)
 	jni_delete_local_ref(env, b)
 	_button_update(h, ~{})
+}
+
+// The kind's background for its colour, and the style with the text colour that goes with it.
+@(private = "file")
+button_colors :: proc(env: JNI_Env, b: jobject, bt: Button) -> Text_Style {
+	s := bt.style
+	switch bt.kind {
+	case .Default:
+		if s.color.a == 0 && bt.color.a > 0 do s.color = bt.color
+		if g_theme.accent.a > 0 && s.color.a == 0 do s.color = {1, 1, 1, 1} // on the accent
+	case .Icon: // its colour, else the style's, else the theme's text colour
+		if bt.color.a > 0 do s.color = bt.color
+		ink := s.color.a > 0 ? s.color : theme_palette().text
+		button_icon_background(env, b, ink)
+	case .Filled, .Text, .Outlined:
+		color := bt.color.a > 0 ? bt.color : theme_palette().accent
+		if s.color.a == 0 do s.color = bt.kind == .Filled ? {1, 1, 1, 1} : color
+		button_background(env, b, bt.kind, color)
+	}
+	return s
+}
+
+// Material's IconButton ink: a ripple in an oval over the view (an unbounded one would fill the
+// nearest ancestor with a background), nothing at rest, no padding.
+@(private = "file")
+button_icon_background :: proc(env: JNI_Env, b: jobject, ink: Color) {
+	list := color_state_list_value_of(env, android_argb({ink.r, ink.g, ink.b, 0.16}))
+	defer jni_delete_local_ref(env, list)
+	mask := gradient_drawable_new(env)
+	defer jni_delete_local_ref(env, mask)
+	gradient_drawable_set_shape(env, mask, 1) // OVAL
+	gradient_drawable_set_color(env, mask, -1)
+	ripple := ripple_drawable_new(env, list, nil, mask)
+	defer jni_delete_local_ref(env, ripple)
+	view_set_background(env, b, ripple)
+	view_set_state_list_animator(env, b, nil)
+	view_set_padding(env, b, 0, 0, 0, 0)
+	tag := jni_string(env, NV_STYLED_TAG)
+	view_set_tag(env, b, tag)
+	jni_delete_local_ref(env, tag)
 }
 
 // A fill (Filled) or a frame (Outlined) or nothing (Text) in `color`, with a ripple, flat.
@@ -90,6 +128,7 @@ button_set_title :: proc(env: JNI_Env, h: ^Button_State) {
 	if d := android_path_drawable(env, material_icon_paths[icon], color); d != nil {
 		defer jni_delete_local_ref(env, d)
 		size, gap := android_dp(18), android_dp(8)
+		if h.button.kind == .Icon do size, gap = android_dp(h.button.style.size > 0 ? h.button.style.size : 24), 0 // Material's icon alone
 		spaced := inset_drawable_new(env, d, 0, 0, gap, 0)
 		defer jni_delete_local_ref(env, spaced)
 		drawable_set_bounds(env, spaced, 0, 0, size + gap, size)
@@ -112,8 +151,12 @@ _button_update :: proc(h: ^Button_State, parts: Button_Parts) {
 		themed := h.button.kind == .Default && g_theme.accent.a == 0 && h.button.color.a == 0 && h.button.style.color.a == 0
 		if !themed do view_set_alpha(env, v, h.disabled ? 0.38 : 1)
 	}
+	if .Color in parts {
+		s := button_colors(env, v, h.button)
+		text_view_set_text_color(env, v, s.color.a > 0 ? android_argb(s.color) : android_argb(theme_palette().text))
+	}
 	// The icon takes the text's color for the new state.
-	if .Title in parts || (.Enabled in parts && h.button.icon != .None) do button_set_title(env, h)
+	if .Title in parts || (.Enabled in parts || .Color in parts) && h.button.icon != .None do button_set_title(env, h)
 }
 
 @(export, link_name="Java_nv_NvClickListener_nativeOnClick")

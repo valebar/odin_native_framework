@@ -1267,8 +1267,11 @@ Button :: struct {
 }
 
 // Default: the platform's own push button. Filled: the accent's fill, white text. Text: no frame,
-// the accent's text. Outlined: a thin frame around the accent's text.
-Button_Kind :: enum u8 { Default, Filled, Text, Outlined }
+// the accent's text. Outlined: a thin frame around the accent's text. Icon: Material's IconButton,
+// no frame, padding or minimum size, its content centred (`icon`, or the title in the style's font,
+// e.g. an icon font's glyph) in `color`, else the style's colour, else the platform's text colour;
+// a round ink when pressed. Size it with a Container (48 × 48 in Material).
+Button_Kind :: enum u8 { Default, Filled, Text, Outlined, Icon }
 
 Button_Handle :: Handle(Button_State)
 
@@ -1284,7 +1287,7 @@ Button_Handle :: Handle(Button_State)
 }
 
 // What _button_update re-applies from h.button (and h.disabled).
-@(private) Button_Part :: enum u8 {Title, Enabled}
+@(private) Button_Part :: enum u8 {Title, Enabled, Color}
 @(private) Button_Parts :: bit_set[Button_Part; u8]
 
 button_create :: proc(b: Button, loc := #caller_location) -> Button_Handle {
@@ -1334,6 +1337,14 @@ button_set_enabled :: proc(handle: Button_Handle, enabled: bool, loc := #caller_
 	g_backend.button_update(h, {.Enabled})
 }
 
+// Replaces `Button.color` (a lock icon following its state); the size stays.
+button_set_color :: proc(handle: Button_Handle, color: Color, loc := #caller_location) {
+	h, ok := handle_get(handle, "button_set_color", loc)
+	if !ok || h.button.color == color do return
+	h.button.color = color
+	g_backend.button_update(h, {.Color})
+}
+
 // Called by the backends when the button was clicked.
 @(private)
 button_notify :: proc(h: ^Button_State) {
@@ -1342,6 +1353,19 @@ button_notify :: proc(h: ^Button_State) {
 	defer callback_exit()
 	callback_in(h.slot, "on_click")
 	h.button.on_click(h.button.user)
+}
+
+// Flutter's class for a button kind, as automation reports it.
+@(private)
+button_auto_type :: proc "contextless" (k: Button_Kind) -> string {
+	switch k {
+	case .Default:  return "ElevatedButton"
+	case .Filled:   return "FilledButton"
+	case .Text:     return "TextButton"
+	case .Outlined: return "OutlinedButton"
+	case .Icon:     return "IconButton"
+	}
+	return ""
 }
 
 // RGBA, each 0..1.
@@ -3470,8 +3494,7 @@ automation_snapshot :: proc(allocator := context.allocator) -> []Auto_Element {
 		case .Button:
 			h := (^Button_State)(w.ptr)
 			if !scope_live(h.scope) do continue
-			type := [Button_Kind]string{.Default = "ElevatedButton", .Filled = "FilledButton", .Text = "TextButton", .Outlined = "OutlinedButton"}
-			append(&out, Auto_Element{kind = .Button, type = type[h.button.kind], text = strings.clone(h.button.title, allocator), rect = r, view = w.root, disabled = h.disabled})
+			append(&out, Auto_Element{kind = .Button, type = button_auto_type(h.button.kind), text = strings.clone(h.button.title, allocator), rect = r, view = w.root, disabled = h.disabled})
 		case .Input:
 			h := (^Input_State)(w.ptr)
 			if !scope_live(h.scope) do continue

@@ -112,6 +112,29 @@ test_button_enabled :: proc(t: ^testing.T) {
 	testing.expect_value(t, c.n, 1)
 }
 
+// An Icon button reaches the backend as one and reports IconButton; a colour change keeps the
+// layout, and the same colour again calls nothing.
+@(test)
+test_icon_button_color :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root := Mock_Page{name = "Root"}
+	mock_launch(&root)
+	mock_log_clear()
+	callback_enter()
+	b := button_create({title = "", kind = .Icon})
+	callback_exit()
+	expect_log(t, "button_init  Icon [0, 0, 0, 0] None")
+	testing.expect_value(t, button_auto_type(.Icon), "IconButton")
+
+	orange := Color{1, 0.5, 0.25, 1}
+	button_set_color(b, orange)
+	button_set_color(b, orange)
+	expect_log(t, "button_set_color  [1, 0.5, 0.25, 1]")
+	testing.expect_value(t, state(b).button.color, orange)
+	testing.expect(t, !g_layout_dirty, "a colour keeps the size")
+}
+
 // The kind, colour and icon reach the backend; a dialog's buttons get theirs.
 @(test)
 test_button_kinds_and_dialog_buttons :: proc(t: ^testing.T) {

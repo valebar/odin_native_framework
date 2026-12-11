@@ -46,6 +46,7 @@ _button_update :: proc(h: ^Button_State, parts: Button_Parts) {
 	if .Enabled in parts do send(nil, button, "setEnabled:", NS.BOOL(!h.disabled))
 	if h.button.kind == .Default {
 		if .Title in parts do ui_button_set_title(button, ns_string(h.button.title))
+		if .Color in parts do send(nil, button, "setTintColor:", h.button.color.a > 0 ? canvas_color(h.button.color) : nil)
 	} else if parts != {} { // rebuilt from the handle: the title and the frame's color follow it
 		cfg := button_config(h)
 		send(nil, button, "setConfiguration:", cfg)
@@ -61,7 +62,8 @@ button_config :: proc(h: ^Button_State) -> ^NS.Object {
 	cls := objc_class_object("UIButtonConfiguration")
 	cfg := b.kind == .Filled ? send(^NS.Object, cls, "filledButtonConfiguration") : send(^NS.Object, cls, "plainButtonConfiguration")
 	cfg = send(^NS.Object, cfg, "copy")
-	send(nil, cfg, "setCornerStyle:", NS.Integer(2)) // UIButtonConfigurationCornerStyleMedium
+	send(nil, cfg, "setCornerStyle:", NS.Integer(b.kind == .Icon ? 4 : 2)) // Capsule (a round highlight) / Medium
+	if b.kind == .Icon do send(nil, cfg, "setContentInsets:", NS_Directional_Edge_Insets{}) // the content alone
 
 	color := b.color.a > 0 ? canvas_color(b.color) : nil // nil: the tint (the theme's accent)
 	foreground := color
@@ -70,6 +72,9 @@ button_config :: proc(h: ^Button_State) -> ^NS.Object {
 		foreground = canvas_color({1, 1, 1, 1})
 	}
 	if s.color.a > 0 do foreground = canvas_color(s.color)
+	if b.kind == .Icon { // its colour, else the style's, else the label colour
+		foreground = color if color != nil else s.color.a > 0 ? canvas_color(s.color) : send(^NS.Object, UI_Color, "labelColor")
+	}
 	if foreground != nil do send(nil, cfg, "setBaseForegroundColor:", foreground)
 	if b.kind == .Outlined {
 		bg := send(^NS.Object, send(^NS.Object, cfg, "background"), "copy")
@@ -96,10 +101,16 @@ button_config :: proc(h: ^Button_State) -> ^NS.Object {
 	if name := sf_symbol_names[b.icon]; name != "" {
 		send(nil, cfg, "setImage:", ui_image_system(ns_string(name)))
 		send(nil, cfg, "setImagePadding:", NS.Float(6))
-		symbol := send(^NS.Object, objc_class_object("UIImageSymbolConfiguration"), "configurationWithFont:scale:", font, NS.Integer(1)) // UIImageSymbolScaleSmall
+		symbol := b.kind == .Icon ? send(^NS.Object, objc_class_object("UIImageSymbolConfiguration"), "configurationWithPointSize:", NS.Float(s.size > 0 ? s.size : 20)) : send(^NS.Object, objc_class_object("UIImageSymbolConfiguration"), "configurationWithFont:scale:", font, NS.Integer(1)) // an Icon's at Material's size / UIImageSymbolScaleSmall
 		send(nil, cfg, "setPreferredSymbolConfigurationForImage:", symbol)
 	}
 	return cfg
+}
+
+// UIKit's NSDirectionalEdgeInsets.
+@(private = "file")
+NS_Directional_Edge_Insets :: struct {
+	top, leading, bottom, trailing: f64,
 }
 
 // The icon as an SF Symbol at the title's size; nil for none.

@@ -9,6 +9,8 @@ import nv "../nv"
 Controls_Demo :: struct {
 	disabled: nv.Button_Handle,
 	enabled:  bool,
+	star:     nv.Button_Handle, // an Icon button whose colour flips on each tap
+	starred:  bool,
 }
 
 push_controls_demo :: proc() {
@@ -44,6 +46,28 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	}})
 	enable_row := nv.row_create({{nv.view(d.disabled), 1}, {nv.view(toggle), 1}}, spacing = 8)
 
+	// Icon buttons, each in Material's 48 box: an icon whose colour flips, a red one, a disabled one
+	// and a title glyph in the style's size.
+	icon_box :: proc(b: nv.Button_Handle) -> nv.View {
+		return nv.view(nv.container_create({child = nv.view(b), width = 48, height = 48}))
+	}
+	d.star = nv.button_create({kind = .Icon, icon = .Star, user = d, on_click = proc(user: rawptr) {
+		d := (^Controls_Demo)(user)
+		d.starred = !d.starred
+		nv.button_set_color(d.star, d.starred ? {1, 0.6, 0, 1} : {})
+		log.info("starred:", d.starred)
+	}})
+	nv.view_set_auto(d.star, "IconButton", key = "star", tooltip = "Star")
+	off := nv.button_create({kind = .Icon, icon = .Settings})
+	nv.button_set_enabled(off, false)
+	@(static) icon_names := [?]string{"Delete", "Glyph"}
+	icons := nv.row_create({
+		{icon_box(d.star), 0},
+		{icon_box(nv.button_create({kind = .Icon, icon = .Delete, color = {0.8, 0.1, 0.1, 1}, on_click = clicked, user = &icon_names[0]})), 0},
+		{icon_box(off), 0},
+		{icon_box(nv.button_create({kind = .Icon, title = "?", style = {size = 22, weight = .Bold}, on_click = clicked, user = &icon_names[1]})), 0},
+	}, spacing = 4)
+
 	ask := nv.button_create({title = "Delete…", kind = .Text, color = {0.8, 0.1, 0.1, 1}, icon = .Delete, on_click = proc(_: rawptr) { controls_ask_delete() }})
 
 	return nv.view(nv.container_create({
@@ -55,6 +79,7 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 			{nv.view(kinds), 0},
 			{nv.view(kinds2), 0},
 			{nv.view(enable_row), 0},
+			{nv.view(icons), 0},
 			{nv.view(ask), 0},
 			{nv.view(nv.button_create({title = "Stock controls…", on_click = proc(_: rawptr) { push_stock_demo() }})), 0},
 			{nv.view(nv.container_create({})), 1},

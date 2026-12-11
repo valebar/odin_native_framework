@@ -866,6 +866,24 @@ text_view_get_current_text_color :: proc "contextless" (env: JNI_Env, self: jobj
 	return jni_call_int(env, self, &jm_text_view_get_current_text_color)
 }
 
+// android.widget.TextView.setMinWidth(int)
+jm_text_view_set_min_width := Jni_Method{cls = &jc_text_view, name = "setMinWidth", sig = "(I)V"}
+text_view_set_min_width :: proc "contextless" (env: JNI_Env, self: jobject, minPixels: int) {
+	jni_call_void(env, self, &jm_text_view_set_min_width, jv_int(minPixels))
+}
+
+// android.widget.TextView.setMinHeight(int)
+jm_text_view_set_min_height := Jni_Method{cls = &jc_text_view, name = "setMinHeight", sig = "(I)V"}
+text_view_set_min_height :: proc "contextless" (env: JNI_Env, self: jobject, minPixels: int) {
+	jni_call_void(env, self, &jm_text_view_set_min_height, jv_int(minPixels))
+}
+
+// android.widget.TextView.setAllCaps(boolean)
+jm_text_view_set_all_caps := Jni_Method{cls = &jc_text_view, name = "setAllCaps", sig = "(Z)V"}
+text_view_set_all_caps :: proc "contextless" (env: JNI_Env, self: jobject, allCaps: bool) {
+	jni_call_void(env, self, &jm_text_view_set_all_caps, jv_bool(allCaps))
+}
+
 // android.text.style.ImageSpan.<init>(android.graphics.drawable.Drawable, int)
 jm_image_span_new := Jni_Method{cls = &jc_image_span, name = "<init>", sig = "(Landroid/graphics/drawable/Drawable;I)V"}
 image_span_new :: proc "contextless" (env: JNI_Env, drawable: jobject, vertical_alignment: int) -> jobject {

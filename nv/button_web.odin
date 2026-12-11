@@ -15,10 +15,10 @@ _button_init :: proc(h: ^Button_State) {
 	case .Filled:   class = "nv-button nv-filled"
 	case .Text:     class = "nv-button nv-flat"
 	case .Outlined: class = "nv-button nv-outlined"
+	case .Icon:     class = "nv-button nv-icon"
 	}
 	button := web_create("button", class)
 	js_attr(button, "type", "button")
-	if b.color.a > 0 do js_style(button, b.kind == .Default ? "color" : "--nv-btn", web_color(b.color))
 	web_style_text(button, b.style)
 	if b.icon != .None {
 		js_class(button, "nv-with-icon", true)
@@ -37,4 +37,13 @@ _button_init :: proc(h: ^Button_State) {
 _button_update :: proc(h: ^Button_State, parts: Button_Parts) {
 	if .Title in parts do js_text(h.target != nil ? Web_Id(uintptr(h.target)) : web_id(h.root), h.button.title)
 	if .Enabled in parts do js_disabled(web_id(h.root), b32(h.disabled))
+	if .Color in parts { // an Icon's colour over its style's; the others' through --nv-btn
+		b := h.button
+		id := web_id(h.root)
+		switch b.kind {
+		case .Default: js_style(id, "color", b.color.a > 0 ? web_color(b.color) : b.style.color.a > 0 ? web_color(b.style.color) : "")
+		case .Icon:    js_style(id, "color", b.color.a > 0 ? web_color(b.color) : b.style.color.a > 0 ? web_color(b.style.color) : "")
+		case .Filled, .Text, .Outlined: js_style(id, "--nv-btn", b.color.a > 0 ? web_color(b.color) : "")
+		}
+	}
 }

@@ -88,7 +88,16 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 .nv-button.nv-outlined { border-color: var(--nv-c); }
 .nv-button.nv-flat:hover, .nv-button.nv-outlined:hover { background: color-mix(in srgb, var(--nv-c) 8%, transparent); }
 .nv-button.nv-flat:active, .nv-button.nv-outlined:active { background: color-mix(in srgb, var(--nv-c) 16%, transparent); }
+/* Icon: Material's IconButton, the content alone in a round ink (the colour inline, else the text's). */
+.nv-button.nv-icon {
+	display: inline-flex; align-items: center; justify-content: center; padding: 0;
+	background: transparent; border-color: transparent; border-radius: 50%;
+}
+.nv-button.nv-icon:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.nv-button.nv-icon:active { background: color-mix(in srgb, currentColor 16%, transparent); }
+#nv-app .nv-button.nv-icon > svg { width: 24px; height: 24px; }
 .nv-button.nv-with-icon { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.nv-button.nv-icon.nv-with-icon { gap: 0; }
 #nv-app .nv-button > svg { width: 18px; height: 18px; }
 .nv-button:disabled { opacity: 0.38; cursor: default; pointer-events: none; }
 .nv-input {
