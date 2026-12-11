@@ -69,6 +69,16 @@ on LIVE is the one difference; checked again after step 1 (fewer CSS restyles).
 - *Measure.* the consumer app's CONFIG first build in the VM on GTK 4 and 3, before and after; then the
   AM62.
 
+**Done (`c8fa374`).** The consumer app makes 75 to 100 Containers per screen, 9 to 13 of them decorated;
+each had a display-wide provider. Same consumer (`master` 1e2d641), nv `main` against this step:
+- VM screenshots of CONFIG and its ⋮ dialog: byte-identical on GTK 3 and 4. UI CPU over
+  `cycle:Simulator:4:config:3`: within noise (GTK 3 1.3–1.7 s, GTK 4 1.1 s, both).
+- AM62, `cycle:<board>:4:config:5`, UI-thread CPU: 5.91 / 5.96 s → 5.03 / 4.97 s (−16 %).
+- AM62, 6 cycles: pool 29.69 MB flat for both; malloc in use 83.63 → 83.45 MB; RSS 193–201 MB
+  for both.
+- AM62, LIVE View1 UI thread: 58.4–60.3 % → 60.4–61.1 % (4 windows each). Within the budget; LIVE
+  creates no Containers, so likely noise, rechecked at step 7.
+
 ## 2. Icon buttons and a button colour setter (nv)
 
 - *Change.*
