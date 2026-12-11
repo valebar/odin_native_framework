@@ -518,6 +518,12 @@ view_set_background_tint_list :: proc "contextless" (env: JNI_Env, self: jobject
 	jni_call_void(env, self, &jm_view_set_background_tint_list, jv_obj(tint))
 }
 
+// android.view.View.setTag(java.lang.Object)
+jm_view_set_tag := Jni_Method{cls = &jc_view, name = "setTag", sig = "(Ljava/lang/Object;)V"}
+view_set_tag :: proc "contextless" (env: JNI_Env, self: jobject, tag: jobject) {
+	jni_call_void(env, self, &jm_view_set_tag, jv_obj(tag))
+}
+
 // static android.content.res.ColorStateList.valueOf(int)
 jm_color_state_list_value_of := Jni_Method{cls = &jc_color_state_list, name = "valueOf", sig = "(I)Landroid/content/res/ColorStateList;", static = true}
 color_state_list_value_of :: proc "contextless" (env: JNI_Env, argb: int) -> jobject {

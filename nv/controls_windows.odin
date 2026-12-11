@@ -583,7 +583,9 @@ _menu_show :: proc(h: ^Menu_State) {
 	m.menu = win.CreatePopupMenu()
 	for it, i in h.menu.items {
 		title, _ := strings.replace_all(it.title, "&", "&&", context.temp_allocator) // no mnemonics
-		win.AppendMenuW(m.menu, win.MF_STRING | (it.disabled ? win.MF_GRAYED : 0), win.UINT_PTR(i + 1), wstr(title))
+		// Done is how apps mark the current option: the menu's own check mark (no other icons, no red).
+		flags: win.UINT = win.MF_STRING | (it.disabled ? win.MF_GRAYED : 0) | (it.icon == .Done ? win.MF_CHECKED : 0)
+		win.AppendMenuW(m.menu, flags, win.UINT_PTR(i + 1), wstr(title))
 	}
 	h.native = m
 	win.PostMessageW(g_menu_host, WM_NV_MENU, 0, win.LPARAM(uintptr(m)))
@@ -610,9 +612,14 @@ menu_track :: proc(m: ^Win_Menu) {
 		pts := [2]win.POINT{{px(r.x), px(r.y)}, {px(r.x + r.w), px(r.y + r.h)}}
 		MapWindowPoints(win.HWND(h.anchor), nil, &pts[0], 2)
 		params := TPMPARAMS{cbSize = size_of(TPMPARAMS), rcExclude = {pts[0].x, pts[0].y, pts[1].x, pts[1].y}}
+		// An anchor in the window's right half opens the menu leftwards, ending at its right edge:
+		// Windows only keeps a menu inside the monitor, not the window.
+		root: win.RECT
+		win.GetWindowRect(GetAncestor(win.HWND(h.anchor), GA_ROOT), &root)
+		right := pts[0].x + pts[1].x > root.left + root.right
 		m.tracking = true
-		cmd := TrackPopupMenuEx(m.menu, win.TPM_RETURNCMD | win.TPM_LEFTALIGN | win.TPM_TOPALIGN | win.TPM_VERTICAL,
-			pts[0].x, pts[1].y, g_windows.parking, &params)
+		cmd := TrackPopupMenuEx(m.menu, win.TPM_RETURNCMD | (right ? win.TPM_RIGHTALIGN : win.TPM_LEFTALIGN) | win.TPM_TOPALIGN | win.TPM_VERTICAL,
+			right ? pts[1].x : pts[0].x, pts[1].y, g_windows.parking, &params)
 		m.tracking = false
 		picked = int(cmd) - 1 // 0: dismissed
 	}

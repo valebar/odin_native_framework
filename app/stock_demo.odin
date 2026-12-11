@@ -35,11 +35,15 @@ stock_menu_open :: proc() {
 stock_form_open :: proc(menu := false) {
 	fields := make([dynamic]nv.Flex_Child, context.temp_allocator)
 	first: nv.Input_Handle
-	for name, i in ([]string{"Name", "Host", "Port", "Facility", "App name", "Certificate", "Retry", "Comment"}) {
+	for name, i in ([]string{"Name", "Host", "Port", "Facility", "App name", "Retry", "Comment"}) {
 		in_h := nv.input_create({placeholder = name})
 		if i == 0 do first = in_h
 		append(&fields, nv.Flex_Child{nv.view(nv.label_create({text = name})), 0}, nv.Flex_Child{nv.view(in_h), 0})
 	}
+	// The light card's other controls: a Select, a checkbox and a multi-line field.
+	append(&fields, nv.Flex_Child{nv.view(nv.select_create({options = STOCK_RANGES, selected = 1})), 0},
+		nv.Flex_Child{nv.view(nv.toggle_create({kind = .Checkbox, label = "Use TLS"})), 0},
+		nv.Flex_Child{nv.view(nv.input_create({lines = 4, text = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIU"})), 0})
 	nv.dialog_show({title = "Add destination", content = nv.view(nv.column_create(fields[:], spacing = 6)), modal = true, light = true,
 		buttons = {{title = "Cancel", kind = .Text, on_click = proc(_: rawptr, h: nv.Dialog_Handle) { nv.dialog_close(h) }},
 			{title = "Save", kind = .Filled, on_click = proc(_: rawptr, h: nv.Dialog_Handle) { nv.dialog_close(h) }}}})
@@ -47,7 +51,7 @@ stock_form_open :: proc(menu := false) {
 		nv.input_focus(first, false)
 		return
 	}
-	nv.menu_show({items = {{title = "Rename", icon = .Edit}, {title = "Share", icon = .Share}, {title = "Delete", icon = .Delete, destructive = true}},
+	nv.menu_show({items = {{title = "Grid", icon = .Done}, {title = "List"}, {title = "Rename", icon = .Edit}, {title = "Delete", icon = .Delete, destructive = true}},
 		on_select = proc(_: rawptr, i: int) { log.info("menu:", i) }}, first)
 }
 

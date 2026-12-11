@@ -66,7 +66,12 @@ button_background :: proc(env: JNI_Env, b: jobject, kind: Button_Kind, color: Co
 	view_set_background(env, b, bg)
 	view_set_state_list_animator(env, b, nil) // no press elevation: Material's flat buttons
 	view_set_padding(env, b, side + android_dp(16), inset, side + android_dp(16), inset) // the inset's padding replaced
+	tag := jni_string(env, NV_STYLED_TAG) // NvDialog.lighten leaves its colours alone
+	view_set_tag(env, b, tag)
+	jni_delete_local_ref(env, tag)
 }
+
+@(private = "file") NV_STYLED_TAG :: "nv.styled" // NvDialog.STYLED
 
 // The title, after the icon as an ImageSpan at 18 dp in the current text color, so the two stay
 // together in a wide button (a compound drawable would sit at the edge).

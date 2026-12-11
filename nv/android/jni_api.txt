@@ -83,6 +83,7 @@ android.view.View                 setBackground(android.graphics.drawable.Drawab
 android.view.View                 getBackground()
 android.view.View                 setBackgroundColor(int argb)
 android.view.View                 setBackgroundTintList(android.content.res.ColorStateList tint)
+android.view.View                 setTag(java.lang.Object tag)
 android.content.res.ColorStateList valueOf(int argb)
 android.view.View                 setPadding(int left, int top, int right, int bottom)
 android.view.View                 setClickable(boolean clickable)

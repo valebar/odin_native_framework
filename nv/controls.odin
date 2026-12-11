@@ -420,7 +420,7 @@ segmented_notify :: proc(h: ^Segmented_State, index: int) {
 
 Menu_Item :: struct {
 	title:       string, // copied
-	icon:        Icon,   // where the platform shows menu icons
+	icon:        Icon,   // where the platform shows menu icons; Windows shows .Done as its check mark
 	destructive: bool,   // red where the platform has a destructive style
 	disabled:    bool,
 }
