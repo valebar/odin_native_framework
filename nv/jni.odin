@@ -63,6 +63,7 @@ Jni_Field :: struct {
 @(private) JNI_DELETE_GLOBAL_REF     :: 22
 @(private) JNI_DELETE_LOCAL_REF      :: 23
 @(private) JNI_NEW_OBJECT_A          :: 30
+@(private) JNI_IS_INSTANCE_OF        :: 32
 @(private) JNI_GET_METHOD_ID         :: 33
 @(private) JNI_CALL_OBJECT_METHOD_A  :: 36
 @(private) JNI_CALL_BOOLEAN_METHOD_A :: 39
@@ -109,6 +110,10 @@ jni_no_env :: proc "contextless" () -> ! {
 
 jni_find_class :: proc "contextless" (env: JNI_Env, name: cstring) -> jclass {
 	return jni_fn(env, proc "c" (JNI_Env, cstring) -> jclass, JNI_FIND_CLASS)(env, name)
+}
+
+jni_is_instance_of :: proc "contextless" (env: JNI_Env, obj: jobject, cls: jclass) -> bool {
+	return cls != nil && jni_fn(env, proc "c" (JNI_Env, jobject, jclass) -> u8, JNI_IS_INSTANCE_OF)(env, obj, cls) != 0
 }
 
 jni_new_global_ref :: proc "contextless" (env: JNI_Env, obj: jobject) -> jobject {

@@ -306,10 +306,11 @@ _menu_show :: proc(h: ^Menu_State) {
 	}
 	cancel := send(^NS.Object, objc_class_object("UIAlertAction"), "actionWithTitle:style:handler:", ns_string("Cancel"), UI_ALERT_ACTION_STYLE_CANCEL, menu_block)
 	send(nil, alert, "addAction:", cancel)
-	if pop := send(^NS.Object, alert, "popoverPresentationController"); pop != nil { // iPad
+	if pop := send(^NS.Object, alert, "popoverPresentationController"); pop != nil { // iPad, iOS 26's iPhone
 		r := h.rect
 		send(nil, pop, "setSourceView:", (^NS.Object)(h.anchor))
 		send(nil, pop, "setSourceRect:", NS.Rect{{NS.Float(r.x), NS.Float(r.y)}, {NS.Float(r.w), NS.Float(r.h)}})
+		send(nil, pop, "setBackgroundColor:", ui_color_tertiary_system_background()) // opaque: the glass over a white card left white text unreadable
 	}
 	m := new(Ios_Menu, nv_heap())
 	m.h, m.alert = h, alert

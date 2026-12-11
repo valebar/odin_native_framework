@@ -56,6 +56,7 @@ jc_canvas := Jni_Class{name = "android/graphics/Canvas"}
 jc_rect_f := Jni_Class{name = "android/graphics/RectF"}
 jc_gradient_drawable := Jni_Class{name = "android/graphics/drawable/GradientDrawable"}
 jc_inset_drawable := Jni_Class{name = "android/graphics/drawable/InsetDrawable"}
+jc_drawable_wrapper := Jni_Class{name = "android/graphics/drawable/DrawableWrapper"}
 jc_ripple_drawable := Jni_Class{name = "android/graphics/drawable/RippleDrawable"}
 jc_bitmap := Jni_Class{name = "android/graphics/Bitmap"}
 jc_bitmap_config := Jni_Class{name = "android/graphics/Bitmap$Config"}
@@ -497,6 +498,12 @@ view_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
 jm_view_set_background := Jni_Method{cls = &jc_view, name = "setBackground", sig = "(Landroid/graphics/drawable/Drawable;)V"}
 view_set_background :: proc "contextless" (env: JNI_Env, self: jobject, drawable: jobject) {
 	jni_call_void(env, self, &jm_view_set_background, jv_obj(drawable))
+}
+
+// android.view.View.getBackground()
+jm_view_get_background := Jni_Method{cls = &jc_view, name = "getBackground", sig = "()Landroid/graphics/drawable/Drawable;"}
+view_get_background :: proc "contextless" (env: JNI_Env, self: jobject) -> jobject {
+	return jni_call_object(env, self, &jm_view_get_background)
 }
 
 // android.view.View.setBackgroundColor(int)
@@ -1109,6 +1116,12 @@ gradient_drawable_set_shape :: proc "contextless" (env: JNI_Env, self: jobject, 
 jm_inset_drawable_new := Jni_Method{cls = &jc_inset_drawable, name = "<init>", sig = "(Landroid/graphics/drawable/Drawable;IIII)V"}
 inset_drawable_new :: proc "contextless" (env: JNI_Env, drawable: jobject, left: int, top: int, right: int, bottom: int) -> jobject {
 	return jni_new_object(env, &jm_inset_drawable_new, jv_obj(drawable), jv_int(left), jv_int(top), jv_int(right), jv_int(bottom))
+}
+
+// android.graphics.drawable.DrawableWrapper.getDrawable()
+jm_drawable_wrapper_get_drawable := Jni_Method{cls = &jc_drawable_wrapper, name = "getDrawable", sig = "()Landroid/graphics/drawable/Drawable;"}
+drawable_wrapper_get_drawable :: proc "contextless" (env: JNI_Env, self: jobject) -> jobject {
+	return jni_call_object(env, self, &jm_drawable_wrapper_get_drawable)
 }
 
 // android.graphics.drawable.RippleDrawable.<init>(android.content.res.ColorStateList, android.graphics.drawable.Drawable, android.graphics.drawable.Drawable)

@@ -928,6 +928,8 @@ Container :: struct {
 	radius:       f64,
 	width:        f64,
 	height:       f64,
+	min_width:    f64, // BoxConstraints' minWidth: the natural width at least this, when `width` is 0
+	min_height:   f64,
 }
 
 Container_Handle :: Handle(Container_State)

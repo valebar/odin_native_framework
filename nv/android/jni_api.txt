@@ -80,6 +80,7 @@ android.text.style.TypefaceSpan   <init>(android.graphics.Typeface typeface)
 # ---- Views and layouts ----
 android.view.View                 <init>(android.content.Context ctx)
 android.view.View                 setBackground(android.graphics.drawable.Drawable drawable)
+android.view.View                 getBackground()
 android.view.View                 setBackgroundColor(int argb)
 android.view.View                 setBackgroundTintList(android.content.res.ColorStateList tint)
 android.content.res.ColorStateList valueOf(int argb)
@@ -186,6 +187,7 @@ android.graphics.drawable.GradientDrawable setCornerRadius(float radius)
 android.graphics.drawable.GradientDrawable setStroke(int width, int argb)
 android.graphics.drawable.GradientDrawable setShape(int shape)
 android.graphics.drawable.InsetDrawable <init>(android.graphics.drawable.Drawable drawable, int left, int top, int right, int bottom)
+android.graphics.drawable.DrawableWrapper getDrawable()
 android.graphics.drawable.RippleDrawable <init>(android.content.res.ColorStateList color, android.graphics.drawable.Drawable content, android.graphics.drawable.Drawable mask)
 
 # ---- Images and fonts ----

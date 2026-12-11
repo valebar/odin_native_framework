@@ -93,8 +93,8 @@ node_natural :: proc(n: ^Node) -> (out: [2]f64) {
 		c := k.c
 		child := node_natural(k.child)
 		ins := box_insets(c)
-		out.x = c.width > 0 ? c.width : child.x + ins.left + ins.right
-		out.y = c.height > 0 ? c.height : child.y + ins.top + ins.bottom
+		out.x = c.width > 0 ? c.width : max(c.min_width, child.x + ins.left + ins.right)
+		out.y = c.height > 0 ? c.height : max(c.min_height, child.y + ins.top + ins.bottom)
 		out += {c.margin.left + c.margin.right, c.margin.top + c.margin.bottom}
 	case Node_Overlay:
 		out = node_natural(k.base)
@@ -144,7 +144,7 @@ node_height_for :: proc(n: ^Node, width: f64) -> f64 {
 	case Node_Box:
 		c := k.c
 		ins := box_insets(c)
-		h := c.height > 0 ? c.height : node_height_for(k.child, (c.width > 0 ? c.width : width - c.margin.left - c.margin.right) - ins.left - ins.right) + ins.top + ins.bottom
+		h := c.height > 0 ? c.height : max(c.min_height, node_height_for(k.child, (c.width > 0 ? c.width : width - c.margin.left - c.margin.right) - ins.left - ins.right) + ins.top + ins.bottom)
 		return h + c.margin.top + c.margin.bottom
 	case Node_Overlay:
 		out := node_height_for(k.base, width)

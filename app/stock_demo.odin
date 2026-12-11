@@ -30,6 +30,27 @@ stock_menu_open :: proc() {
 	if g_stock != nil do stock_menu(g_stock)
 }
 
+// NV_DEMO=stock-form: a dialog taller than a phone in landscape, its first field focused (the
+// keyboard, the card's scrolling and the bar above it); stock-form-menu: a menu over it instead.
+stock_form_open :: proc(menu := false) {
+	fields := make([dynamic]nv.Flex_Child, context.temp_allocator)
+	first: nv.Input_Handle
+	for name, i in ([]string{"Name", "Host", "Port", "Facility", "App name", "Certificate", "Retry", "Comment"}) {
+		in_h := nv.input_create({placeholder = name})
+		if i == 0 do first = in_h
+		append(&fields, nv.Flex_Child{nv.view(nv.label_create({text = name})), 0}, nv.Flex_Child{nv.view(in_h), 0})
+	}
+	nv.dialog_show({title = "Add destination", content = nv.view(nv.column_create(fields[:], spacing = 6)), modal = true, light = true,
+		buttons = {{title = "Cancel", kind = .Text, on_click = proc(_: rawptr, h: nv.Dialog_Handle) { nv.dialog_close(h) }},
+			{title = "Save", kind = .Filled, on_click = proc(_: rawptr, h: nv.Dialog_Handle) { nv.dialog_close(h) }}}})
+	if !menu {
+		nv.input_focus(first, false)
+		return
+	}
+	nv.menu_show({items = {{title = "Rename", icon = .Edit}, {title = "Share", icon = .Share}, {title = "Delete", icon = .Delete, destructive = true}},
+		on_select = proc(_: rawptr, i: int) { log.info("menu:", i) }}, first)
+}
+
 STOCK_SIZES := []string{"Small", "Medium", "Large", "Extra large"}
 STOCK_RANGES := []string{"Day", "Week", "Month"}
 

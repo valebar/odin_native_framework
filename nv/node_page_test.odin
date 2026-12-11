@@ -27,6 +27,22 @@ test_layout_page_frames :: proc(t: ^testing.T) {
 	expect_log(t)
 }
 
+// A Container's min_width / min_height raise its natural size but never squeeze a larger child.
+@(test)
+test_container_min_size :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	run({title = "P", build = proc(_: rawptr, _: Page_Handle) -> View {
+		ok := container_create({child = view(button_create({title = "OK"})), min_width = 64, min_height = 40})
+		cancel := container_create({child = view(button_create({title = "Cancel!"})), min_width = 64})
+		return view(column_create({{view(row_create({{view(ok), 0}, {view(cancel), 0}})), 0}}))
+	}})
+	mock_log_clear()
+	mock_page_size(400, 600)
+	expect_log(t, "place flex 0 0 400 600", "place flex 0 0 400 40", "place container 0 0 64 40", "place button OK 0 0 64 40",
+		"place container 64 0 72 40", "place button Cancel! 0 0 72 40")
+}
+
 @(private = "file")
 Change_Page :: struct {
 	a, b: Label_Handle,

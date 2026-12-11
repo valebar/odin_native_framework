@@ -57,7 +57,11 @@ _input_init :: proc(h: ^Input_State) {
 	if h.input.placeholder != "" do text_view_set_hint(env, et, h.input.placeholder)
 	android_style_text(env, et, h.input.style)
 	android_tint_accent(env, et)
-	if h.input.plain do view_set_background(env, et, nil) // no underline (nor its padding)
+	if h.input.plain {
+		view_set_background(env, et, nil) // no underline (nor its padding)
+	} else if !multi {
+		input_tight_background(env, et)
+	}
 
 	listener := nv_input_listener_new(env, i64(uintptr(h)))
 	text_view_add_text_changed_listener(env, et, listener)
@@ -68,6 +72,23 @@ _input_init :: proc(h: ^Input_State) {
 	h.delegate = rawptr(android_own_ref(env, listener))
 	jni_delete_local_ref(env, listener)
 	jni_delete_local_ref(env, et)
+}
+
+// The theme's underline without its 10 dp top / 7 dp bottom insets, at the bottom edge like
+// Flutter's: in a frame under ~48 dp the field would scroll its text up out of sight.
+@(private = "file")
+input_tight_background :: proc "contextless" (env: JNI_Env, et: jobject) {
+	bg := view_get_background(env, et)
+	if bg == nil do return
+	defer jni_delete_local_ref(env, bg)
+	if !jni_is_instance_of(env, bg, jni_class_ref(env, &jc_drawable_wrapper)) do return
+	inner := drawable_wrapper_get_drawable(env, bg)
+	if inner == nil do return
+	defer jni_delete_local_ref(env, inner)
+	side := android_dp(4)
+	tight := inset_drawable_new(env, inner, side, 0, side, 0)
+	defer jni_delete_local_ref(env, tight)
+	view_set_background(env, et, tight)
 }
 
 @(private)
