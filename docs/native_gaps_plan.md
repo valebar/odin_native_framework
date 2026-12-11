@@ -112,17 +112,30 @@ iOS.
 - *the consumer app.* `marker_label_width` uses it; the estimate and its correction after the first draw
   go.
 
+**Done (`64bbb49`).** A Backend operation (the mock's and tester's metrics are measure_text's). A
+temporary check in the example compared `text_size` (called from `post_main`, outside any draw)
+with `measure_text` for four styles × four texts: equal on macOS, iOS (simulator), Android
+(emulator), Windows (VM), the web and GTK 4. GTK 3 differed until its scratch surface took the
+window's scale (the VM's is 2: the canvas's hinted advances are half pixels); equal after.
+
 ## 4. Checked menu items (nv)
 
 - *Change.* `Menu_Item.checked`: NSMenuItem state, UIAction `.on`, a checkable Android item, a
   check in the GTK popover row, `MF_CHECKED`, a ✓ on the web. `.Done` as the icon stays as it is.
 - *Tests.* The flag reaches the backend (mock log) and `tester_menu_*` reports it.
 
+**Done (`2695023`).** `tester_menu_checked`. Seen on Android, GTK 4 and 3, Windows, the web and
+iOS ("✓ Pinned": an action sheet has no check mark). macOS not seen: the popup menu is not in the
+AX tree from here (`setState:` on).
+
 ## 5. Icons (nv)
 
 - *Change.* `Icon` gains Copy, Upload, Save, Swap, Lock_Reset: Material paths in `svg_path.odin`
   and `nv.js`, SF Symbol names, GTK icon names with the path fallback.
 - *Tests.* `test_svg_material_icons` already requires a path for every `Icon`.
+
+**Done (`5c7b962`).** Plus `test_web_icons_match` (nv.js's paths equal Odin's). Seen on macOS,
+Android, GTK 4 and 3 and Windows (Lock_Reset is MDL2's plain lock).
 
 ## 6. The consumer app moves (`native-widgets-step4`, one commit each)
 
