@@ -117,12 +117,30 @@ _stroke_rect :: proc(p: ^Painter, x, y, w, h: f64, color: Color, width: f64) {
 	cairo_stroke(cr)
 }
 
-// stroke_trace on the GPU canvas; false on a cairo one.
+// A cairo trace's segments per stroke (nv.js' POLYLINE_RUN).
+TRACE_RUN :: 32
+
+// stroke_trace: quads on the GPU canvas; on cairo, runs of TRACE_RUN segments, each from the last
+// one's end. One stroke over a dense, self-crossing trace costs cairo seconds on the AM62 (a 15k
+// point recorder trace into a thumbnail: 1.6–13.7 s; in runs 0.14–0.36 s). Joints between runs
+// have butt ends, as on the web.
 @(private)
-_stroke_trace_gpu :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64) -> bool {
-	if gl_of(p) == nil do return false
-	gl_stroke_trace(p, points, color, width)
-	return true
+_stroke_trace_linux :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64) {
+	if gl_of(p) != nil {
+		gl_stroke_trace(p, points, color, width)
+		return
+	}
+	cr := cairo_of(p, color)
+	cairo_set_line_width(cr, width)
+	cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT)
+	cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND)
+	for s := 0; s + 1 < len(points); s += TRACE_RUN {
+		e := min(len(points) - 1, s + TRACE_RUN)
+		cairo_move_to(cr, points[s].x, points[s].y)
+		for pt in points[s + 1:e + 1] do cairo_line_to(cr, pt.x, pt.y)
+		cairo_stroke(cr)
+	}
+	cairo_set_line_join(cr, CAIRO_LINE_JOIN_MITER)
 }
 
 // draw_lines on the GPU canvas; false on a cairo one.

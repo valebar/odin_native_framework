@@ -1812,12 +1812,15 @@ draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth := true, alp
 	_draw_image(p, b, x, y, w, h, smooth, f32(min(alpha, 1)))
 }
 
-// A data trace (a recorder's line): stroke_polyline, except on the Linux GPU canvas, which draws
-// its segments as antialiased quads with square ends and no joins, and on Apple, whose joins are
-// bevelled: both far cheaper for dense data.
+// A data trace (a recorder's line): stroke_polyline, except on Linux, whose GPU canvas draws its
+// segments as antialiased quads with square ends and no joins and whose cairo strokes it in runs,
+// and on Apple, whose joins are bevelled: all far cheaper for dense data.
 stroke_trace :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64 = 1) {
 	when ODIN_OS == .Linux && ODIN_PLATFORM_SUBTARGET != .Android {
-		if len(points) >= 2 && g_draw_mock == nil && _stroke_trace_gpu(p, points, color, width) do return
+		if len(points) >= 2 && g_draw_mock == nil {
+			_stroke_trace_linux(p, points, color, width)
+			return
+		}
 	}
 	when ODIN_OS == .Darwin {
 		if len(points) >= 2 && g_draw_mock == nil {
