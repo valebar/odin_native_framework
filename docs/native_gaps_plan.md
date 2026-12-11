@@ -159,8 +159,9 @@ and a GTK 3 screenshot in the VM against the previous build.
 - 6c / 6d: the buttons are 40 × 40 (the drawn 40 ink) centred in the old slots, so the tap area is
   that circle, not the whole slot. Disabled is nv's greyed state (38 % of the text colour), not
   `swatch.grey`. CONFIG's shot differs from the previous build only in the save glyph's
-  anti-aliasing (130 px). On LIVE, the old canvas's lighter box behind the cluster is gone. The
-  10 px gaps of the cluster no longer close an open add sheet; the buttons do. The hidden spinner
+  anti-aliasing (130 px). On LIVE, the old canvas's lighter box behind the cluster is gone. While
+  the add sheet shows, a hidden canvas over the cluster takes taps and closes it, as the drawn bar
+  did. The hidden spinner
   is determinate 0, so it draws no frames. New tests: the save swaps to the spinner and back, on
   LIVE and on CONFIG.
 - 6e: the fullscreen LIVE markers ("VIEW ONLY", disconnected) match the previous build. The labels
@@ -195,6 +196,13 @@ pre-merge range. Connect cycles cost about 10 % less UI-thread CPU (step 1's CSS
 CONFIG bar). RSS after start is 1.4 MB higher on average, but malloc in use is lower, so that
 difference is glibc's free memory, not something held. Nothing grows across cycles. One main run
 stalled at cycle 0 (the connect timed out) and is left out.
+
+**Review (2026-12-11).** A code review of both branches; fixed: a cleared button colour kept its
+tint on macOS, and Android's themed Default buttons lost the theme's text colour list (since step
+2); the web's Icon kind ignored the style's size; GTK's menu check is a bundled icon; the LIVE
+bar's barrier (above); marker widths are corrected by the draw again when a web font loads late;
+LIVE syncs its bar only on the topics that change it. Not changed: the options chevron's tap area is
+its 24 px glyph (wider would move it).
 
 ## 8. Deferred: letter spacing and line height in `Text_Style`
 
