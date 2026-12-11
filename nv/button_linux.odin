@@ -39,6 +39,7 @@ _button_init :: proc(h: ^Button_State) {
 		button = gx_button_new_with_label(title)
 	}
 	g_signal_connect(button, "clicked", rawptr(on_button_clicked), h)
+	if b.kind == .Icon do gtk_widget_set_focus_on_click(button, false) // Material's: a tap leaves the focus where it is
 	style_widget(button, b.style)
 	if b.kind == .Default && g_theme.accent.a > 0 do gx_add_css_class(button, "nv-accent")
 	if b.kind != .Default || b.color.a > 0 {

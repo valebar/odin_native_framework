@@ -219,6 +219,7 @@ foreign gtk {
 	gtk_widget_set_halign        :: proc(widget: ^GtkWidget, align: GtkAlign) ---
 	gtk_widget_set_visible       :: proc(widget: ^GtkWidget, visible: gboolean) ---
 	gtk_widget_set_sensitive     :: proc(widget: ^GtkWidget, sensitive: gboolean) ---
+	gtk_widget_set_focus_on_click :: proc(widget: ^GtkWidget, focus_on_click: gboolean) ---
 	gtk_widget_grab_focus        :: proc(widget: ^GtkWidget) --- // a gboolean in GTK 4, void in 3: never read
 	gtk_widget_get_mapped        :: proc(widget: ^GtkWidget) -> gboolean ---
 	gtk_widget_is_ancestor       :: proc(widget, ancestor: ^GtkWidget) -> gboolean ---
