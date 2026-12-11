@@ -95,7 +95,7 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 }
 .nv-button.nv-icon:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 .nv-button.nv-icon:active { background: color-mix(in srgb, currentColor 16%, transparent); }
-#nv-app .nv-button.nv-icon > svg { width: 24px; height: 24px; }
+#nv-app .nv-button.nv-icon > svg { width: var(--nv-isz, 24px); height: var(--nv-isz, 24px); }
 .nv-button.nv-with-icon { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .nv-button.nv-icon.nv-with-icon { gap: 0; }
 #nv-app .nv-button > svg { width: 18px; height: 18px; }

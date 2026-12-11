@@ -344,7 +344,7 @@ _menu_show :: proc(h: ^Menu_State) {
 		gtk_widget_set_hexpand(l, true)
 		gx_box_append(row, l)
 		if it.checked {
-			img := gx_image_new_from_icon_name("object-select-symbolic")
+			img := gx_image_new_from_icon_name("nv-check-symbolic")
 			gx_image_set_pixel_size(img, 16)
 			gx_box_append(row, img)
 		}

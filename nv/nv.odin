@@ -150,6 +150,7 @@ Icon :: enum { None, Add, Edit, Delete, Search, Share, Settings, Refresh, Done, 
 
 // Material's menu icon (Apache 2.0) on a 24-unit grid: Android draws it, having no hamburger
 // drawable (nv.js has the same path).
+@(private) MATERIAL_DONE_PATH :: "M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
 @(private) MATERIAL_MENU_PATH :: "M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"
 
 // Material's search icon (Apache 2.0): Android draws it, its system magnifier being Holo's.

@@ -2,6 +2,8 @@
 #+private
 package nv
 
+import "core:fmt"
+
 // Web button backend: a <button>, in the accent color when the theme sets one (as on GTK). The
 // other kinds are classes over it (nv.css), their colour `--nv-btn` inline; an icon is Material's
 // SVG before a span holding the title (`h.target`).
@@ -20,6 +22,7 @@ _button_init :: proc(h: ^Button_State) {
 	button := web_create("button", class)
 	js_attr(button, "type", "button")
 	web_style_text(button, b.style)
+	if b.kind == .Icon && b.style.size > 0 do js_style(button, "--nv-isz", fmt.tprintf("%vpx", b.style.size)) // the icon at the style's size
 	if b.icon != .None {
 		js_class(button, "nv-with-icon", true)
 		js_icon(button, i32(b.icon))

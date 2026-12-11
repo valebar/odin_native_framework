@@ -104,6 +104,7 @@ _run :: proc() {
 	{"nv-save-symbolic", MATERIAL_SAVE_PATH},
 	{"nv-swap-symbolic", MATERIAL_SWAP_PATH},
 	{"nv-lock-reset-symbolic", MATERIAL_LOCK_RESET_PATH},
+	{"nv-check-symbolic", MATERIAL_DONE_PATH}, // a checked menu item's mark
 }
 
 @(private)

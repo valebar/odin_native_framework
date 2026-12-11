@@ -27,7 +27,9 @@ _button_init :: proc(h: ^Button_State) {
 		view_set_minimum_height(env, b, 0)
 		text_view_set_all_caps(env, b, false)
 	}
-	android_style_text(env, b, button_colors(env, b, h.button))
+	s := button_colors(env, b, h.button)
+	android_style_text(env, b, s)
+	button_text_color(env, b, h.button.kind, s, true)
 
 	listener := nv_click_listener_new(env, i64(uintptr(h)))
 	view_set_on_click_listener(env, b, listener)
@@ -37,7 +39,24 @@ _button_init :: proc(h: ^Button_State) {
 	h.target = rawptr(android_own_ref(env, listener))
 	jni_delete_local_ref(env, listener)
 	jni_delete_local_ref(env, b)
-	_button_update(h, ~{})
+	_button_update(h, ~{.Color}) // the colours are set above
+}
+
+// The text colour: the style's, else an Icon's the theme's text; a Default keeps the theme's own
+// list (its disabled grey), taken from a new button when a set colour is cleared.
+@(private = "file")
+button_text_color :: proc(env: JNI_Env, b: jobject, kind: Button_Kind, s: Text_Style, fresh: bool) {
+	if s.color.a > 0 {
+		text_view_set_text_color(env, b, android_argb(s.color))
+	} else if kind != .Default {
+		text_view_set_text_color(env, b, android_argb(theme_palette().text))
+	} else if !fresh {
+		src := button_new(env, g_android.activity)
+		list := text_view_get_text_colors(env, src)
+		text_view_set_text_color_list(env, b, list)
+		jni_delete_local_ref(env, list)
+		jni_delete_local_ref(env, src)
+	}
 }
 
 // The kind's background for its colour, and the style with the text colour that goes with it.
@@ -152,8 +171,7 @@ _button_update :: proc(h: ^Button_State, parts: Button_Parts) {
 		if !themed do view_set_alpha(env, v, h.disabled ? 0.38 : 1)
 	}
 	if .Color in parts {
-		s := button_colors(env, v, h.button)
-		text_view_set_text_color(env, v, s.color.a > 0 ? android_argb(s.color) : android_argb(theme_palette().text))
+		button_text_color(env, v, h.button.kind, button_colors(env, v, h.button), false)
 	}
 	// The icon takes the text's color for the new state.
 	if .Title in parts || (.Enabled in parts || .Color in parts) && h.button.icon != .None do button_set_title(env, h)

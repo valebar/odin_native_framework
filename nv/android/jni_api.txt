@@ -142,6 +142,8 @@ android.widget.TextView           setCompoundDrawablesRelativeWithIntrinsicBound
 android.widget.TextView           setCompoundDrawablePadding(int pad)
 android.widget.TextView           setGravity(int gravity)
 android.widget.TextView           getCurrentTextColor()
+android.widget.TextView           getTextColors()
+android.widget.TextView           setTextColor(android.content.res.ColorStateList colors) = text_view_set_text_color_list
 android.widget.TextView           setMinWidth(int minPixels)
 android.widget.TextView           setMinHeight(int minPixels)
 android.widget.TextView           setAllCaps(boolean allCaps)

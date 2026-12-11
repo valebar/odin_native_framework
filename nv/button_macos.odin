@@ -63,7 +63,7 @@ button_colors :: proc(button: ^Button_View, b: Button) {
 	switch b.kind {
 	case .Default:
 		if g_theme.accent.a > 0 do send(nil, button, "setBezelColor:", accent)
-		if b.color.a > 0 do send(nil, button, "setContentTintColor:", color)
+		send(nil, button, "setContentTintColor:", b.color.a > 0 ? color : (^NS.Object)(nil)) // nil: the system's again
 	case .Icon: // the label colour unless one is given
 		send(nil, button, "setContentTintColor:", b.color.a > 0 ? color : send(^NS.Object, objc_class_object("NSColor"), "labelColor"))
 	case .Filled, .Text, .Outlined:

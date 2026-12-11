@@ -866,6 +866,18 @@ text_view_get_current_text_color :: proc "contextless" (env: JNI_Env, self: jobj
 	return jni_call_int(env, self, &jm_text_view_get_current_text_color)
 }
 
+// android.widget.TextView.getTextColors()
+jm_text_view_get_text_colors := Jni_Method{cls = &jc_text_view, name = "getTextColors", sig = "()Landroid/content/res/ColorStateList;"}
+text_view_get_text_colors :: proc "contextless" (env: JNI_Env, self: jobject) -> jobject {
+	return jni_call_object(env, self, &jm_text_view_get_text_colors)
+}
+
+// android.widget.TextView.setTextColor(android.content.res.ColorStateList)
+jm_text_view_set_text_color_list := Jni_Method{cls = &jc_text_view, name = "setTextColor", sig = "(Landroid/content/res/ColorStateList;)V"}
+text_view_set_text_color_list :: proc "contextless" (env: JNI_Env, self: jobject, colors: jobject) {
+	jni_call_void(env, self, &jm_text_view_set_text_color_list, jv_obj(colors))
+}
+
 // android.widget.TextView.setMinWidth(int)
 jm_text_view_set_min_width := Jni_Method{cls = &jc_text_view, name = "setMinWidth", sig = "(I)V"}
 text_view_set_min_width :: proc "contextless" (env: JNI_Env, self: jobject, minPixels: int) {
