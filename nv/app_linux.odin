@@ -129,6 +129,8 @@ on_activate :: proc "c" (app: ^GtkApplication, _: gpointer) {
 	gx_on_press(wnd, rawptr(on_window_pressed), nil, capture = true)
 
 	header := gx_header_bar_new() // shows the window title
+	// A canvas in the bar expands; in the content (fullscreen, kiosk) that would take half the window.
+	gtk_widget_set_vexpand(header, false)
 	back := gx_button_new_from_icon_name("go-previous-symbolic")
 	gtk_widget_set_visible(back, false)
 	g_signal_connect(back, "clicked", rawptr(on_back_clicked), nil)
