@@ -95,6 +95,13 @@ each had a display-wide provider. Same consumer (`master` 1e2d641), nv `main` ag
 - *Click-through.* An icon-button row on the example's Controls page: tap, disabled, colour flip,
   light and dark.
 
+**Done (`bdc37d3` and the tester test after it).** Clicked through on macOS, GTK 4 and 3 (VM,
+Mutter input), Android (emulator), Windows (VM) and the web (headless Chrome): the star turns
+orange on a tap, Delete is red, Settings greyed, the glyph bold; a round ink on hover or press
+(GTK 3 needed its flat hover border cleared; Android's unbounded ripple filled the 48 box, now an
+oval mask). iOS (simulator) only looked at: the row renders, no tap. Light mode only on Android and
+iOS.
+
 ## 3. Text size outside a draw (nv)
 
 - *Change.* `text_size(text, style) -> (width, height)`: what `measure_text` gives inside a draw,

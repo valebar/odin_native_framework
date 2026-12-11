@@ -57,7 +57,7 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		nv.button_set_color(d.star, d.starred ? {1, 0.6, 0, 1} : {})
 		log.info("starred:", d.starred)
 	}})
-	nv.view_set_auto(d.star, "IconButton", key = "star", tooltip = "Star")
+	nv.view_set_auto(d.star, "", key = "star", tooltip = "Star")
 	off := nv.button_create({kind = .Icon, icon = .Settings})
 	nv.button_set_enabled(off, false)
 	@(static) icon_names := [?]string{"Delete", "Glyph"}

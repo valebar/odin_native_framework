@@ -27,6 +27,16 @@ test_controls_styles :: proc(t: ^testing.T) {
 	e, _ = nv.tester_element(w, nv.find_text("Disabled"))
 	testing.expect(t, !e.disabled)
 
+	// Icon buttons (and the bar's Back): found by key and tooltip, one disabled, one a title glyph.
+	nv.expect_finds(w, nv.find_type("IconButton"), 5)
+	testing.expect(t, nv.tester_tap(w, nv.find_key("star")))
+	testing.expect(t, nv.tester_tap(w, nv.find_tooltip("Star")))
+	disabled := 0
+	for b in nv.tester_find(w, nv.find_type("IconButton")) do if b.disabled do disabled += 1
+	testing.expect_value(t, disabled, 1)
+	glyph, _ := nv.tester_element(w, nv.find_text("?"))
+	testing.expect_value(t, glyph.type, "IconButton")
+
 	// The delete dialog's text buttons close it.
 	nv.tester_tap(w, nv.find_text("Delete…"))
 	nv.expect_finds(w, nv.find_text("Delete the recording?"))
