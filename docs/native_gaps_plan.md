@@ -35,6 +35,23 @@ merged one (`gtk3/`):
 Numbers go into this file. Scripts in `consumer_app/build/vmsync/` (the board loses `/tmp` on
 reboot).
 
+**Results (2026-12-11, the board, kiosk stopped; `/opt/consumer-app/bench/meas.sh`).**
+Pre-merge is the build `gtk3/` held before the merge; merged is consumer `master` with nv `fc952b2`.
+
+| | Pre-merge | Merged |
+|---|---|---|
+| LIVE View1, UI thread (4 × 30 s) | 67.5, 67.4, 61.9, 61.8 % | 60.6, 60.7, 60.9, 61.0 % |
+| LIVE, whole app | 70.8–78.3 % | 69.5–70.3 % |
+| LIVE, Weston | 6.0–6.1 % | 7.7–8.2 % |
+| LIVE, system (4 cores) | 22.5–25.0 % | 22.7–23.3 % |
+| LIVE, RSS | 226.9–231.7 MB | 230.3–232.5 MB |
+| CONFIG idle, UI thread / RSS | 2.3 % / 189.7 MB | 2.4 % / 193.8 MB |
+| 4 connect cycles on CONFIG: pool in use | 29.56 MB, flat | 29.69 MB, flat |
+| … RSS after cycle 4 | 194.7 MB | 196.1 MB |
+
+The native widgets cost no UI-thread CPU on LIVE and nothing that grows. Weston's ~2 points more
+on LIVE is the one difference; checked again after step 1 (fewer CSS restyles).
+
 ## 1. GTK Container styles as shared rules (nv, performance)
 
 - *Problem.* `container_linux.odin` gives every Container a `GtkCssProvider` for the whole display
