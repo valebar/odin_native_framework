@@ -152,6 +152,24 @@ Android, GTK 4 and 3 and Windows (Lock_Reset is MDL2's plain lock).
 Each: its widget tests updated in the same commit, `appbuild check` / `test`, `cycle:simulator:3`,
 and a GTK 3 screenshot in the VM against the previous build.
 
+**Done (`c95ad84`, `ff159f9`, `8805e88`, `3f5e708`, `6939cbb`, `42f55e8`).** `appbuild check` and
+`test` (20 suites) pass after each. VM, GTK 3:
+- 6a: `manual` and `search:Sim` match the previous build; a click on ✕ closes the search. The
+  search glyph is a Label, not a button.
+- 6c / 6d: the buttons are 40 × 40 (the drawn 40 ink) centred in the old slots, so the tap area is
+  that circle, not the whole slot. Disabled is nv's greyed state (38 % of the text colour), not
+  `swatch.grey`. CONFIG's shot differs from the previous build only in the save glyph's
+  anti-aliasing (130 px). On LIVE, the old canvas's lighter box behind the cluster is gone. The
+  10 px gaps of the cluster no longer close an open add sheet; the buttons do. The hidden spinner
+  is determinate 0, so it draws no frames. New tests: the save swaps to the spinner and back, on
+  LIVE and on CONFIG.
+- 6e: the fullscreen LIVE markers ("VIEW ONLY", disconnected) match the previous build. The labels
+  have their widths before the first draw.
+- 6f: the recovery key dialog shows the copy icon. The settings dropdowns and SETUP's folder menu
+  use `checked` (checked in the tester, not clicked in the VM).
+- `cycle:Simulator:4` stays flat: on LIVE, malloc 144.9 MB (previous build 146.6) with one GL
+  canvas fewer; on CONFIG, 95.4 MB (95.1).
+
 ## 7. Measure again
 
 Step 0's numbers for the final build, in this file. If the budget is exceeded, find the cause
