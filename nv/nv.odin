@@ -44,7 +44,7 @@ import "core:time"
 View :: distinct rawptr
 
 // A widget's view, to embed in a Row / Column / Stack / Container / Dialog / Scaffold.
-view :: proc{list_view, label_view, input_view, button_view, toggle_view, select_view, slider_view, segmented_view, canvas_view, canvas_list_view, image_view, progress_view, container_view, layout_view, stack_view, scaffold_view, flex_view, widget_view}
+view :: proc{list_view, label_view, input_view, button_view, toggle_view, select_view, slider_view, segmented_view, canvas_view, canvas_list_view, image_view, progress_view, container_view, layout_view, scroll_view, stack_view, scaffold_view, flex_view, widget_view}
 
 // A widget, page or dialog, as the app holds it: an index into a table and the generation it was made
 // in, so a handle kept past its page or dialog is told apart from whatever took its slot. Every proc
@@ -1165,6 +1165,77 @@ layout_notify :: proc(h: ^Layout_State, width, height: f64) {
 		h.layout.on_layout(h.layout.user, h.size.x, h.size.y)
 		if !h.again || !scope_live(h.scope) do break
 	}
+}
+
+// Flutter's SingleChildScrollView, vertical: `child` laid out at its height for the view's width
+// and scrolled natively when it is taller; a shorter one sits at the top. Where the platform shows
+// a classic scroll bar (Windows, the web on desktops, macOS with legacy scrollers), an overflowing
+// child is laid out that much narrower. The natural height is the child's, at most `max_height`
+// when > 0 (a dialog body); in a Column give it flex > 0 to take what is left. Everything inside
+// is built and laid out once (a ListView builds rows: use List or Canvas_List for long lists).
+// Scrolling costs the core nothing: no layout and no callback.
+Scroll :: struct {
+	child:      View,
+	max_height: f64, // 0: none
+}
+
+Scroll_Handle :: Handle(Scroll_State)
+
+@(private) Scroll_State :: struct {
+	slot: Slot_Id,
+	scroll:   Scroll,
+	root:     View,   // embedded by the app
+	native:   rawptr, // backend: the content holder (the child's parent), else nil
+	content:  [2]f64, // the child's laid out size
+	viewport: [2]f64, // the view's
+	offset:   f64,    // scroll_to's, clamped (the Offset part)
+	pending:  bool,   // scroll_to before the first layout
+	wanted:   Maybe(f64), // backend: an offset the platform can't take yet (GTK before its allocation)
+	waits:    int,        // backend: frames `wanted` has waited
+}
+
+// What _scroll_update re-applies: the content size (h.content in h.viewport), the offset (h.offset).
+@(private) Scroll_Part :: enum u8 {Content, Offset}
+@(private) Scroll_Parts :: bit_set[Scroll_Part; u8]
+
+scroll_create :: proc(s: Scroll, loc := #caller_location) -> Scroll_Handle {
+	assert(s.child != nil, "nv.scroll_create: the child is a view", loc = loc)
+	h := handle_new(Scroll_State, loc)
+	h.scroll = s
+	g_backend.scroll_init(h)
+	node_new(h.root, Node_Scroll{h, node_of(s.child)})
+	auto_register(.Scroll, h, h.root)
+	return handle_of(h)
+}
+
+@(private)
+scroll_view :: proc(handle: Scroll_Handle, loc := #caller_location) -> View {
+	h, ok := handle_get(handle, "view", loc)
+	if !ok do return nil
+	return h.root
+}
+
+// How far the content is scrolled, in points from its top (the platform's position now).
+scroll_offset :: proc(handle: Scroll_Handle, loc := #caller_location) -> f64 {
+	h, ok := handle_get(handle, "scroll_offset", loc)
+	if !ok do return 0
+	return g_backend.scroll_offset(h)
+}
+
+// Scrolls to `y` points from the content's top, without animation, clamped to the content.
+scroll_to :: proc(handle: Scroll_Handle, y: f64, loc := #caller_location) {
+	h, ok := handle_get(handle, "scroll_to", loc)
+	if !ok do return
+	h.offset = y
+	h.pending = h.viewport.y <= 0
+	if !h.pending do scroll_apply_offset(h)
+}
+
+@(private)
+scroll_apply_offset :: proc(h: ^Scroll_State) {
+	h.pending = false
+	h.offset = clamp(h.offset, 0, max(h.content.y - h.viewport.y, 0))
+	g_backend.scroll_update(h, {.Offset})
 }
 
 // The child's distance from the container's outer edge, per side.
@@ -3675,6 +3746,11 @@ automation_snapshot :: proc(allocator := context.allocator) -> []Auto_Element {
 			h := (^Container_State)(w.ptr)
 			if !scope_live(h.scope) do continue
 			append(&out, Auto_Element{kind = .Control, type = "InkWell", rect = r, view = w.root})
+		case .Scroll:
+			h := (^Scroll_State)(w.ptr)
+			off := g_backend.scroll_offset(h)
+			append(&out, Auto_Element{kind = .Scrollable, type = "SingleChildScrollView", rect = r, view = w.root,
+				scroll = {vertical = true, before = off, after = max(0, h.content.y - off - h.viewport.y)}})
 		case .Canvas:
 			h := (^Canvas_State)(w.ptr)
 			if !scope_live(h.scope) do continue
@@ -3770,7 +3846,7 @@ automation_tap :: proc(x, y: f64) -> bool {
 		h.silent = true
 		g_backend.segmented_update(h, {.Selected})
 		h.silent = false
-	case .Label:
+	case .Label, .Scroll:
 		return false
 	}
 	return true

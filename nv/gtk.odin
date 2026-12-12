@@ -329,6 +329,11 @@ foreign gtk {
 	gtk_text_buffer_select_range     :: proc(buffer: rawptr, ins, bound: ^GtkTextIter) ---
 	gtk_text_buffer_place_cursor     :: proc(buffer: rawptr, where_: ^GtkTextIter) ---
 	gtk_scrolled_window_set_min_content_height :: proc(scrolled_window: ^GtkWidget, height: i32) ---
+	gtk_scrolled_window_get_vadjustment :: proc(scrolled_window: ^GtkWidget) -> rawptr ---
+	gtk_adjustment_get_value     :: proc(adjustment: rawptr) -> f64 ---
+	gtk_adjustment_set_value     :: proc(adjustment: rawptr, value: f64) ---
+	gtk_adjustment_get_upper     :: proc(adjustment: rawptr) -> f64 ---
+	gtk_adjustment_get_page_size :: proc(adjustment: rawptr) -> f64 ---
 }
 
 // GtkTextIter: an opaque struct on the stack (gtktextiter.h: 14 fields, 80 bytes on 64-bit).

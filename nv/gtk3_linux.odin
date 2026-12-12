@@ -171,6 +171,8 @@ foreign gtk3 {
 
 	gtk_scrolled_window_new        :: proc(hadjustment, vadjustment: rawptr) -> ^GtkWidget ---
 	gtk_scrolled_window_set_policy :: proc(scrolled_window: ^GtkWidget, hscrollbar_policy, vscrollbar_policy: i32) ---
+	gtk_viewport_new               :: proc(hadjustment, vadjustment: rawptr) -> ^GtkWidget ---
+	gtk_viewport_set_shadow_type   :: proc(viewport: ^GtkWidget, type: i32) ---
 
 	gtk_tree_view_new_with_model      :: proc(model: rawptr) -> ^GtkWidget ---
 	gtk_tree_view_set_model           :: proc(tree: ^GtkWidget, model: rawptr) ---
@@ -565,6 +567,14 @@ gx_popover_detach :: proc "contextless" (p: ^GtkWidget) { gtk_widget_destroy(p) 
 gx_scrolled_window_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_scrolled_window_new(nil, nil)) }
 gx_scrolled_window_set_child :: proc "contextless" (sw, child: ^GtkWidget) { gtk_container_add(sw, child) }
 gx_scrolled_window_set_frame :: proc "contextless" (sw: ^GtkWidget) { gtk_scrolled_window_set_shadow_type(sw, 1) } // GTK_SHADOW_IN
+
+// A child that can't scroll itself, in a viewport without a frame (one added for it would have one).
+gx_scrolled_window_set_plain_child :: proc "contextless" (sw, child: ^GtkWidget) {
+	vp := shown(gtk_viewport_new(nil, nil))
+	gtk_viewport_set_shadow_type(vp, 0) // GTK_SHADOW_NONE
+	gtk_container_add(vp, child)
+	gtk_container_add(sw, vp)
+}
 
 // A child over the text at (x, y) of the text window (the placeholder).
 gx_text_view_add_child :: proc "contextless" (tv, child: ^GtkWidget, x, y: i32) {

@@ -1,0 +1,67 @@
+#+build linux:default
+#+private
+package nv
+
+// Linux Scroll backend: a GtkScrolledWindow (no horizontal bar, nor a minimum width from the
+// content) around a holder with the child, its size request the content's; GTK scrolls it with
+// overlay scroll bars. GTK learns a new content height only at its next allocation, so an offset
+// it can't take yet waits in h.wanted for a tick callback, which runs before the next frame's
+// layout (setting it from inside the allocation would not move the child); GTK removes the
+// callback with the widget.
+
+import "core:math"
+
+@(private = "file") GTK_POLICY_AUTOMATIC :: i32(1)
+@(private = "file") GTK_POLICY_EXTERNAL  :: i32(3)
+@(private = "file") SCROLL_WAIT_TICKS    :: 30 // frames a wanted offset waits for its content
+
+_scroll_init :: proc(h: ^Scroll_State) {
+	sw := gx_scrolled_window_new()
+	gtk_scrolled_window_set_policy(sw, GTK_POLICY_EXTERNAL, GTK_POLICY_AUTOMATIC)
+	content := gx_holder_new()
+	gx_box_append(content, (^GtkWidget)(h.scroll.child))
+	gx_scrolled_window_set_plain_child(sw, content)
+	h.native = content
+	h.root = View(sw)
+}
+
+_scroll_update :: proc(h: ^Scroll_State, parts: Scroll_Parts) {
+	sw := (^GtkWidget)(h.root)
+	if .Content in parts {
+		snap :: proc(v: f64) -> i32 { return i32(math.ceil(v - 1e-6)) }
+		gtk_widget_set_size_request((^GtkWidget)(h.native), snap(h.content.x), snap(h.content.y))
+	}
+	if .Offset not_in parts do return
+	waiting := h.wanted != nil
+	h.wanted, h.waits = h.offset, 0
+	if scroll_take_wanted(h) || waiting do return
+	gtk_widget_add_tick_callback(sw, rawptr(scroll_tick), h, nil)
+}
+
+_scroll_offset :: proc(h: ^Scroll_State) -> f64 {
+	return gtk_adjustment_get_value(gtk_scrolled_window_get_vadjustment((^GtkWidget)(h.root)))
+}
+
+_scroll_bar_width :: proc() -> f64 { return 0 } // overlay scrolling
+
+// Sets the wanted offset; true once the adjustment's range holds it.
+@(private = "file")
+scroll_take_wanted :: proc "contextless" (h: ^Scroll_State) -> bool {
+	want := h.wanted.? or_return
+	adj := gtk_scrolled_window_get_vadjustment((^GtkWidget)(h.root))
+	gtk_adjustment_set_value(adj, want)
+	if gtk_adjustment_get_upper(adj) - gtk_adjustment_get_page_size(adj) < want - 0.5 do return false
+	h.wanted = nil
+	return true
+}
+
+// G_SOURCE_CONTINUE until the offset is taken, or after SCROLL_WAIT_TICKS frames.
+@(private = "file")
+scroll_tick :: proc "c" (w: ^GtkWidget, clock: rawptr, h: ^Scroll_State) -> gboolean {
+	if h.wanted == nil do return false // taken at once by a later scroll_to
+	h.waits += 1
+	if scroll_take_wanted(h) do return false
+	if h.waits < SCROLL_WAIT_TICKS do return true
+	h.wanted = nil
+	return false
+}

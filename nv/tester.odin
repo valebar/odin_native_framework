@@ -536,7 +536,7 @@ tester_enter_text :: proc(w: ^Tester, f: Finder, text: string, submit := false, 
 }
 
 // Drags from the centre of the one element `f` finds by (dx, dy) points over `ms`, as a finger
-// would (tester_press, tester_move, tester_up): a native list scrolls (the content follows the
+// would (tester_press, tester_move, tester_up): a native list or a Scroll scrolls (the content follows the
 // finger: a negative dy shows what is below), a canvas gets Down, Moves and Up (a Canvas_List
 // scrolls, or pulls to refresh at its top). The clock moves `ms` on. False when nothing there
 // takes a drag (a canvas without on_pointer: tester_scroll is the wheel).
@@ -558,7 +558,7 @@ tester_drag_at :: proc(w: ^Tester, x, y, dx, dy: f64, ms := 300, loc := #caller_
 
 // The mouse wheel (or, with `touchpad`, two fingers on a touchpad) over the centre of the one
 // element `f` finds: a canvas's on_scroll gets (dx, dy) with the point as its Scroll_Source, a
-// native list moves by dy. Positive dy shows what is below. False when nothing there scrolls.
+// native list or a Scroll moves by dy. Positive dy shows what is below. False when nothing there scrolls.
 tester_scroll :: proc(w: ^Tester, f: Finder, dx, dy: f64, touchpad := false, loc := #caller_location) -> bool {
 	e, ok := tester_element(w, f, loc)
 	if !ok do return false
@@ -578,9 +578,13 @@ tester_scroll_at :: proc(w: ^Tester, x, y, dx, dy: f64, touchpad := false, loc :
 			taken = true
 		}
 	} else {
-		for t := tv_of(hv); t != nil; t = t.parent do if t.kind == .List {
-			t.scroll += dy
-			headless_sync()
+		for t := tv_of(hv); t != nil; t = t.parent do if t.kind == .List || t.kind == .Scroll {
+			if t.kind == .Scroll {
+				headless_scroll_by(t, dy)
+			} else {
+				t.scroll += dy
+				headless_sync()
+			}
 			taken = true
 			break
 		}

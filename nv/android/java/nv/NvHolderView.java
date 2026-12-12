@@ -10,6 +10,16 @@ import android.view.ViewGroup;
 public class NvHolderView extends ViewGroup {
     public NvHolderView(Context context) { super(context); }
 
+    private int fixedWidth = -1, fixedHeight = -1;
+
+    // The size it measures at, whatever its parent offers (a ScrollView's content: the core's).
+    public void setFixedSize(int width, int height) {
+        if (width == fixedWidth && height == fixedHeight) return;
+        fixedWidth = width;
+        fixedHeight = height;
+        requestLayout();
+    }
+
     static final class Frame extends ViewGroup.LayoutParams {
         int x, y;
         Frame() { super(0, 0); }
@@ -26,6 +36,22 @@ public class NvHolderView extends ViewGroup {
         f.width = width;
         f.height = height;
         child.setLayoutParams(f);
+    }
+
+    // Scrolls `sv` to y px, after its next layout if one is pending: a ScrollView clamps to the
+    // content it has laid out.
+    static void scrollTo(final android.widget.ScrollView sv, final int y) {
+        if (!sv.isLayoutRequested() && (sv.getChildCount() == 0 || !sv.getChildAt(0).isLayoutRequested())) {
+            sv.scrollTo(0, y);
+            return;
+        }
+        sv.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                v.removeOnLayoutChangeListener(this);
+                v.scrollTo(0, y);
+            }
+        });
     }
 
     @Override
@@ -45,7 +71,7 @@ public class NvHolderView extends ViewGroup {
             Frame f = (Frame) c.getLayoutParams();
             c.measure(MeasureSpec.makeMeasureSpec(f.width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(f.height, MeasureSpec.EXACTLY));
         }
-        setMeasuredDimension(getDefaultSize(0, widthSpec), getDefaultSize(0, heightSpec));
+        setMeasuredDimension(fixedWidth >= 0 ? fixedWidth : getDefaultSize(0, widthSpec), fixedHeight >= 0 ? fixedHeight : getDefaultSize(0, heightSpec));
     }
 
     @Override

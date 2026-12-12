@@ -1,8 +1,9 @@
 package main
 
 // The Controls page: the native widgets' styles and the stock controls, one of each, as the
-// click-through for the native widgets plan. Every callback logs what it got.
+// click-through for the native widgets plan, in a Scroll. Every callback logs what it got.
 
+import "core:fmt"
 import "core:log"
 import nv "../nv"
 
@@ -90,8 +91,9 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	})
 
 	ask := nv.button_create({title = "Delete…", kind = .Text, color = {0.8, 0.1, 0.1, 1}, icon = .Delete, on_click = proc(_: rawptr) { controls_ask_delete() }})
+	pick := nv.button_create({title = "Pick…", kind = .Text, on_click = proc(_: rawptr) { controls_pick() }})
 
-	return nv.view(nv.container_create({
+	return nv.view(nv.scroll_create({child = nv.view(nv.container_create({
 		padding = nv.insets_all(16),
 		child = nv.view(nv.column_create({
 			{nv.view(wrap), 0},
@@ -102,12 +104,35 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 			{nv.view(enable_row), 0},
 			{nv.view(icons), 0},
 			{nv.view(icons2), 0},
-			{nv.view(ask), 0},
+			{nv.view(nv.row_create({{nv.view(ask), 0}, {nv.view(pick), 0}}, spacing = 8)), 0},
 			{nv.view(stock_row), 0},
 			{nv.view(text_card), 0},
-			{nv.view(nv.container_create({})), 1},
 		}, spacing = 12)),
-	}))
+	}))}))
+}
+
+// A dialog with 30 tap rows in a Scroll at most 240 high; a row logs its pick and closes it.
+@(private = "file") g_pick: nv.Dialog_Handle
+
+// `at_end`: scrolled to the last row before it is first laid out.
+controls_pick :: proc(at_end := false) {
+	rows := make([]nv.Flex_Child, 30, context.temp_allocator)
+	for &r, i in rows {
+		r = {nv.view(nv.container_create({
+			child = nv.view(nv.label_create({text = fmt.tprintf("Item %d", i + 1)})), padding = {16, 12, 16, 12}, user = rawptr(uintptr(i + 1)),
+			on_tap = proc(user: rawptr) {
+				log.info("picked: item", uintptr(user))
+				nv.dialog_close(g_pick)
+			},
+		})), 0}
+	}
+	list := nv.scroll_create({child = nv.view(nv.column_create(rows)), max_height = 240})
+	g_pick = nv.dialog_show({
+		title = "Pick an item",
+		content = nv.view(list),
+		buttons = {{title = "Cancel", kind = .Text, on_click = proc(_: rawptr, h: nv.Dialog_Handle) { nv.dialog_close(h) }}},
+	})
+	if at_end do nv.scroll_to(list, max(f64))
 }
 
 controls_ask_delete :: proc() {

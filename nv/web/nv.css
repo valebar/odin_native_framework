@@ -57,8 +57,11 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 
 /* The layout views: positioned, so their children's frames count from them. A Container clips its
    child to its rounded box. */
-.nv-row, .nv-col, .nv-container, .nv-overlay, .nv-layout { position: relative; }
+.nv-row, .nv-col, .nv-container, .nv-overlay, .nv-layout, .nv-scroll, .nv-scroll-content { position: relative; }
 .nv-container, .nv-layout { overflow: hidden; }
+/* Scroll: the content (sized by the core) scrolls vertically; the probe measures a classic bar. */
+.nv-scroll { overflow-x: hidden; overflow-y: auto; }
+.nv-scroll-probe { position: absolute; visibility: hidden; width: 100px; height: 100px; overflow-y: scroll; }
 /* A tap row: the ink over the background while pressed (the text colour at 12 % unless set). */
 .nv-tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .nv-tap.nv-pressed { background-image: linear-gradient(var(--nv-ink, color-mix(in srgb, var(--nv-text) 12%, transparent)), var(--nv-ink, color-mix(in srgb, var(--nv-text) 12%, transparent))); }
@@ -257,4 +260,4 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 }
 
 /* Last, over the views' own position: a layout view's children sit at the frames the core gives. */
-:is(.nv-row, .nv-col, .nv-container, .nv-overlay, .nv-layout, .nv-page) > * { position: absolute; }
+:is(.nv-row, .nv-col, .nv-container, .nv-overlay, .nv-layout, .nv-scroll, .nv-scroll-content, .nv-page) > * { position: absolute; }

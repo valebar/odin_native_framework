@@ -71,6 +71,7 @@ jc_nv_list_adapter := Jni_Class{name = "nv/NvListAdapter"}
 jc_nv_canvas_view := Jni_Class{name = "nv/NvCanvasView"}
 jc_nv_dialog := Jni_Class{name = "nv/NvDialog"}
 jc_nv_holder_view := Jni_Class{name = "nv/NvHolderView"}
+jc_scroll_view := Jni_Class{name = "android/widget/ScrollView"}
 jc_nv_page_view := Jni_Class{name = "nv/NvPageView"}
 jc_nv_fetch := Jni_Class{name = "nv/NvFetch"}
 jc_nv_text := Jni_Class{name = "nv/NvText"}
@@ -1371,6 +1372,30 @@ nv_holder_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject
 jm_nv_holder_view_place := Jni_Method{cls = &jc_nv_holder_view, name = "place", sig = "(Landroid/view/View;IIII)V", static = true}
 nv_holder_view_place :: proc "contextless" (env: JNI_Env, child: jobject, x: int, y: int, width: int, height: int) {
 	jni_call_void(env, nil, &jm_nv_holder_view_place, jv_obj(child), jv_int(x), jv_int(y), jv_int(width), jv_int(height))
+}
+
+// nv.NvHolderView.setFixedSize(int, int)
+jm_nv_holder_view_set_fixed_size := Jni_Method{cls = &jc_nv_holder_view, name = "setFixedSize", sig = "(II)V"}
+nv_holder_view_set_fixed_size :: proc "contextless" (env: JNI_Env, self: jobject, width: int, height: int) {
+	jni_call_void(env, self, &jm_nv_holder_view_set_fixed_size, jv_int(width), jv_int(height))
+}
+
+// android.widget.ScrollView.<init>(android.content.Context)
+jm_scroll_view_new := Jni_Method{cls = &jc_scroll_view, name = "<init>", sig = "(Landroid/content/Context;)V"}
+scroll_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
+	return jni_new_object(env, &jm_scroll_view_new, jv_obj(ctx))
+}
+
+// android.view.View.getScrollY()
+jm_view_get_scroll_y := Jni_Method{cls = &jc_view, name = "getScrollY", sig = "()I"}
+view_get_scroll_y :: proc "contextless" (env: JNI_Env, self: jobject) -> jint {
+	return jni_call_int(env, self, &jm_view_get_scroll_y)
+}
+
+// static nv.NvHolderView.scrollTo(android.widget.ScrollView, int)
+jm_nv_holder_view_scroll_to := Jni_Method{cls = &jc_nv_holder_view, name = "scrollTo", sig = "(Landroid/widget/ScrollView;I)V", static = true}
+nv_holder_view_scroll_to :: proc "contextless" (env: JNI_Env, sv: jobject, y: int) {
+	jni_call_void(env, nil, &jm_nv_holder_view_scroll_to, jv_obj(sv), jv_int(y))
 }
 
 // nv.NvPageView.<init>(android.content.Context, long)

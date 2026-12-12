@@ -16,7 +16,7 @@ test_controls_styles :: proc(t: ^testing.T) {
 	nv.tester_tap(w, nv.find_tooltip("Controls"))
 	nv.expect_finds(w, nv.find_text("Centred"))
 	nv.expect_finds(w, nv.find_type("FilledButton"), 2)
-	nv.expect_finds(w, nv.find_type("TextButton"), 2)
+	nv.expect_finds(w, nv.find_type("TextButton"), 3)
 	nv.expect_finds(w, nv.find_type("OutlinedButton"), 2)
 
 	// The disabled button turns on with the Enable button.
@@ -81,4 +81,28 @@ test_stock_controls :: proc(t: ^testing.T) {
 	testing.expect(t, nv.tester_menu_checked(w, "Pinned") && !nv.tester_menu_checked(w, "Share"))
 	testing.expect(t, nv.tester_menu_choose(w, "Share"))
 	testing.expect(t, nv.tester_menu_items(w) == nil)
+}
+
+// The page scrolls; the Pick dialog's rows scroll inside it, and a row below the fold picks.
+@(test)
+test_controls_scroll :: proc(t: ^testing.T) {
+	s := test_state()
+	defer test_state_free(s)
+	w := nv.tester_begin(t, {assets = ASSETS, width = 360, height = 400})
+	defer nv.tester_end(w)
+	nv.tester_run(w, app.home_page(s))
+	nv.tester_tap(w, nv.find_tooltip("Controls"))
+	page := nv.find_type("SingleChildScrollView")
+	nv.expect_finds(w, nv.find_hit(nv.find_text("Text…")), 0)
+	testing.expect(t, nv.tester_scroll_until(w, nv.find_text("Pick…"), page))
+	nv.tester_tap(w, nv.find_text("Pick…"))
+	nv.expect_finds(w, nv.find_text("Pick an item"))
+
+	list := nv.find_at(nv.find_type("SingleChildScrollView"), 1)
+	e, ok := nv.tester_element(w, list)
+	testing.expect(t, ok)
+	testing.expect_value(t, e.rect[3], 240)
+	testing.expect(t, nv.tester_scroll_until(w, nv.find_text("Item 30"), list))
+	testing.expect(t, nv.tester_tap(w, nv.find_text("Item 30")))
+	nv.expect_finds_nothing(w, nv.find_text("Pick an item"))
 }

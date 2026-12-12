@@ -62,6 +62,7 @@ mock: struct {
 	timers:            [dynamic]^Timer, // in post_delayed order, until mock_fire_timers
 	overlaid:          [dynamic][2]View, // (overlay, child) per _overlay_place add
 	menu:              ^Menu_State,     // the shown menu, until menu_notify or _menu_close
+	scroll_bar:        f64,             // _scroll_bar_width's answer (a classic bar's width)
 }
 
 mock_backend := Backend{
@@ -76,6 +77,10 @@ mock_backend := Backend{
 	container_init      = mock_container_init,
 	container_update    = mock_container_update,
 	layout_init         = mock_layout_init,
+	scroll_init         = mock_scroll_init,
+	scroll_update       = mock_scroll_update,
+	scroll_offset       = proc(h: ^Scroll_State) -> f64 { return h.offset }, // the platform is where the core put it
+	scroll_bar_width    = proc() -> f64 { return mock.scroll_bar },
 	label_init          = mock_label_init,
 	label_update        = mock_label_update,
 	label_measure_wrapped = mock_label_measure_wrapped,
@@ -416,6 +421,22 @@ mock_layout_init :: proc(h: ^Layout_State) {
 	mock_require(h.layout.child != nil, "_layout_init gets a child")
 	h.root = mock_view("layout")
 	mock_log("layout_init %s", mock_view_name(h.layout.child))
+}
+
+mock_scroll_init :: proc(h: ^Scroll_State) {
+	mock_require(h.scroll.child != nil, "_scroll_init gets a child")
+	h.root = mock_view("scroll")
+	mock_log("scroll_init %s", mock_view_name(h.scroll.child))
+}
+
+// "scroll_content w h in w h" (the content in the viewport), "scroll_to y".
+mock_scroll_update :: proc(h: ^Scroll_State, parts: Scroll_Parts) {
+	mock_require(parts != {}, "_scroll_update gets a part")
+	if .Content in parts do mock_log("scroll_content %v %v in %v %v", h.content.x, h.content.y, h.viewport.x, h.viewport.y)
+	if .Offset in parts {
+		mock_require(h.offset >= 0 && h.offset <= max(h.content.y - h.viewport.y, 0), "_scroll_update gets an offset inside the content")
+		mock_log("scroll_to %v", h.offset)
+	}
 }
 
 // The platform laid the Layout out at w × h, reported the way the backends do.

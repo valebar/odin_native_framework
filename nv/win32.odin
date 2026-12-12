@@ -212,6 +212,7 @@ register_classes :: proc() {
 	register(CLASS_FAB, fab_proc)
 	register(CLASS_TABBAR, tabbar_proc)
 	register(CLASS_LAYOUT, holder_proc)
+	register(CLASS_SCROLL, scroll_proc)
 	register(CLASS_PAGE, page_proc)
 	register(CLASS_TOGGLE, toggle_proc)
 	register(CLASS_SELECT, select_proc)

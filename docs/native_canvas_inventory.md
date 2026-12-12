@@ -108,8 +108,18 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    cost is the icons, 512² bitmaps (1 MB each decoded) shown at 30 pt, the same drawn or native:
    decoding to the shown size would save ~5 MB. Drawer and bar clicked through in the consumer app on
    macOS, the web, GTK 3 and 4, Windows, the Android emulator and a Pixel 8a (real input); on the
-   iOS simulator and an iPhone 12 mini driven by smoke steps (no touch injection there).
-4. **nv: scroll view**, then the device list, the results and legend dialogs.
+   iOS simulator and an iPhone 12 mini driven by smoke steps (no touch injection there). The marker
+   pills, the DISCONNECTED list and the pane bar are native on the consumer app `master` (`a0e1c6a`,
+   `2bcd967`).
+4. **nv: scroll view**, then the device list, the results and legend dialogs. The scroll view is
+   done on `scroll-view` (`Scroll`, `docs/notes/widgets.md`): the core lays the child out once and
+   the platform scrolls it, so scrolling costs the core no layout, callback or allocation. Its
+   tests: the core's (`scroll_test.odin`: layout, a classic bar, `max_height`, `scroll_to`, a dead
+   handle, the tester's drag / wheel / `tester_scroll_until`) and the example's
+   (`test_controls_scroll`). Clicked through on macOS (AX scroll, then a tap), GTK 4 and 3 in the
+   VM (wheel and click), Windows in the VM (wheel, a scroll before layout, click), the web
+   (headless Chrome: wheel and click) and the Android emulator (swipe, a scroll before layout,
+   tap); the iOS simulator by screenshots only (no touch injection). The consumer moves are next.
 5. **nv: radio**, then `Ed_List`; the CONFIG list only if it measures no worse than its canvas.
 6. The rest as below, each measured on GTK 3 and the web before it lands.
 

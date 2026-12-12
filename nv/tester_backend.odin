@@ -35,7 +35,7 @@ TESTER_BAR    :: 56.0 // the bar's height
 TESTER_BUTTON :: 48.0 // a bar button's width and height
 
 Tv_Kind :: enum u8 {
-	View, Label, Button, Input, Canvas, Image, List, Row, Fab, Tabbar, Tab, Overlay_Scrim,
+	View, Label, Button, Input, Canvas, Image, List, Scroll, Row, Fab, Tabbar, Tab, Overlay_Scrim,
 	Toggle, Select, Slider, Segmented,
 	Page, Card, Dialog_Scrim,                         // parentless layers (tv_layer)
 	Bar, Bar_Back, Bar_Menu, Bar_Action, Bar_Slot,    // the tester's own (nv_heap)
@@ -50,7 +50,7 @@ Tv :: struct {
 	children: [dynamic]^Tv, // paint order
 	rect:     Rect,   // in the parent's space (view_place)
 	index:    int,    // a row's or a tab's
-	scroll:   f64,    // a list's offset
+	scroll:   f64,    // a list's or a Scroll's offset
 	text:     string, // an input's text (nv_heap)
 	hidden:   bool,
 	dirty:    bool,   // a canvas: draw at the next frame
@@ -115,6 +115,14 @@ HEADLESS_BACKEND :: Backend{
 	container_init      = proc(h: ^Container_State) { h.root = tv_holder(h.container.child) },
 	container_update    = proc(h: ^Container_State, parts: Container_Parts) {},
 	layout_init         = proc(h: ^Layout_State) { h.root = tv_holder(h.layout.child) },
+	scroll_init         = headless_scroll_init,
+	scroll_update       = proc(h: ^Scroll_State, parts: Scroll_Parts) {
+		t := tv_of(h.root)
+		if .Offset in parts do t.scroll = h.offset
+		headless_scroll_by(t, 0)
+	},
+	scroll_offset       = proc(h: ^Scroll_State) -> f64 { return tv_of(h.root).scroll },
+	scroll_bar_width    = proc() -> f64 { return 0 }, // overlaid, as on phones
 	label_init          = proc(h: ^Label_State) { h.root = View(tv_new(.Label, h)) },
 	label_update        = proc(h: ^Label_State, parts: Label_Parts) {},
 	label_measure_wrapped = proc(h: ^Label_State, width: f64) -> f64 {
@@ -330,6 +338,23 @@ tv_free :: proc(t: ^Tv) {
 	for c in t.children do c.parent = nil
 	delete(t.children)
 	free(t, nv_heap())
+}
+
+// A Scroll: its content holder (h.native) holds the child and sits at minus the offset.
+headless_scroll_init :: proc(h: ^Scroll_State) {
+	t := tv_new(.Scroll, h)
+	content := tv_new(.View)
+	tv_attach(t, content)
+	tv_attach(content, tv_of(h.scroll.child))
+	h.native = content
+	h.root = View(t)
+}
+
+// Moves a Scroll's content by `dy` (positive: what is below), clamped to it.
+headless_scroll_by :: proc(t: ^Tv, dy: f64) {
+	h := (^Scroll_State)(t.ptr)
+	t.scroll = clamp(t.scroll + dy, 0, max(h.content.y - h.viewport.y, 0))
+	(^Tv)(h.native).rect = {0, -t.scroll, h.content.x, h.content.y}
 }
 
 headless_flex_create :: proc(f: Flex) -> View {
@@ -815,12 +840,12 @@ FINGER_SLOP :: 8.0 // points a press may move and still tap
 
 // A finger that is down. On a canvas it sends on_pointer (the first one) or pinches (a second one,
 // as Android's ScaleGestureDetector); on a native list it scrolls it; elsewhere a release that
-// stayed within FINGER_SLOP taps (automation_tap).
+// stayed within FINGER_SLOP taps (automation_tap). A Scroll scrolls like a list.
 Finger :: struct {
 	id:          int, // Tester_Gesture.id; 0: a free slot
 	canvas:      ^Canvas_State, // nil: not on a canvas
 	serial:      int,           // the canvas's (auto_registered)
-	list:        ^Tv,           // a native list it scrolls
+	list:        ^Tv,           // a native list or a Scroll it scrolls
 	pos, start:  [2]f64,        // window points
 	moved:       f64,           // the farthest it went from start
 	ignored:     bool,          // a second finger the canvas can't pinch with, a third, or a cancelled pinch's other
@@ -866,7 +891,7 @@ finger_down :: proc(x, y: f64) -> int {
 	hv := headless_hit(x, y, true)
 	aw, ok := auto_widget_above(hv)
 	if !ok || aw.kind != .Canvas {
-		for t := tv_of(hv); t != nil; t = t.parent do if t.kind == .List {
+		for t := tv_of(hv); t != nil; t = t.parent do if t.kind == .List || t.kind == .Scroll {
 			f.list = t
 			break
 		}
@@ -903,8 +928,12 @@ finger_move :: proc(f: ^Finger, to: [2]f64) {
 		l := finger_local(h, to)
 		canvas_pointer_notify(h, .Move, l.x, l.y, touch = !g_headless.mouse)
 	} else if f.list != nil && slice.contains(g_headless.views[:], f.list) {
-		f.list.scroll -= dy // the content follows the finger
-		headless_sync()
+		if f.list.kind == .Scroll {
+			headless_scroll_by(f.list, -dy) // the content follows the finger
+		} else {
+			f.list.scroll -= dy
+			headless_sync()
+		}
 	}
 }
 
@@ -1026,6 +1055,8 @@ overflow_walk :: proc(n: ^Node, out: ^[dynamic]Tester_Overflow) {
 		overflow_walk(k.base, out)
 		for l in k.layers do overflow_walk(l.node, out)
 	case Node_Builder:
+		overflow_walk(k.child, out)
+	case Node_Scroll:
 		overflow_walk(k.child, out)
 	}
 }

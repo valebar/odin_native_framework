@@ -11,7 +11,7 @@ _ :: os
 _ :: strings
 _ :: nv
 
-// Debug builds: NV_DEMO=controls | controls-dialog | stock | stock-menu | stock-form | stock-form-menu | scaffold | text in the environment opens that page
+// Debug builds: NV_DEMO=controls | controls-dialog | controls-pick | controls-pick-end | stock | stock-menu | stock-form | stock-form-menu | scaffold | text in the environment opens that page
 // at start, for click-throughs without input (iOS: SIMCTL_CHILD_NV_DEMO). With automation (macOS
 // and Windows), NV_TAP=<key or text> taps that element at 1.2 s and NV_SHOT=<path> writes the
 // window as a PNG at 1.8 s, where screen capture is not allowed.
@@ -56,7 +56,7 @@ demo_from_env :: proc(s: ^State) {
 		if demo == "" do return
 		nv.post_after(300, proc(user: rawptr) {
 			switch (^string)(user)^ {
-			case "controls", "controls-dialog": push_controls_demo()
+			case "controls", "controls-dialog", "controls-pick", "controls-pick-end": push_controls_demo()
 			case "stock", "stock-menu", "stock-form", "stock-form-menu": push_stock_demo()
 			case "scaffold": push_scaffold_demo()
 			case "text": push_text_demo()
@@ -65,6 +65,8 @@ demo_from_env :: proc(s: ^State) {
 			if (^string)(user)^ == "stock-form" do nv.post_after(500, proc(_: rawptr) { stock_form_open() }, nil)
 			if (^string)(user)^ == "stock-form-menu" do nv.post_after(500, proc(_: rawptr) { stock_form_open(menu = true) }, nil)
 			if (^string)(user)^ == "controls-dialog" do nv.post_after(300, proc(_: rawptr) { controls_ask_delete() }, nil)
+			if (^string)(user)^ == "controls-pick" do nv.post_after(300, proc(_: rawptr) { controls_pick() }, nil)
+			if (^string)(user)^ == "controls-pick-end" do nv.post_after(300, proc(_: rawptr) { controls_pick(at_end = true) }, nil)
 		}, new_clone(strings.clone(demo)))
 	}
 }

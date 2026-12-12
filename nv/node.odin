@@ -22,6 +22,7 @@ Node_Kind :: union {
 	Node_Box,
 	Node_Overlay,
 	Node_Builder,
+	Node_Scroll,
 }
 
 // A view with a measured natural size (label, input, button, image), or none (list, canvas).
@@ -71,6 +72,12 @@ Node_Builder :: struct {
 	user:  rawptr,
 }
 
+// Scroll: the child at its height for the width in the content space the backend scrolls.
+Node_Scroll :: struct {
+	h:     ^Scroll_State,
+	child: ^Node,
+}
+
 // The natural size, margins included; 0 for a hidden node.
 node_natural :: proc(n: ^Node) -> (out: [2]f64) {
 	if n == nil || n.hidden do return
@@ -109,6 +116,9 @@ node_natural :: proc(n: ^Node) -> (out: [2]f64) {
 		}
 	case Node_Builder:
 		out = node_natural(k.child)
+	case Node_Scroll:
+		out = node_natural(k.child)
+		if k.h.scroll.max_height > 0 do out.y = min(out.y, k.h.scroll.max_height)
 	}
 	return
 }
@@ -158,6 +168,9 @@ node_height_for :: proc(n: ^Node, width: f64) -> f64 {
 		return out
 	case Node_Builder:
 		return node_height_for(k.child, width)
+	case Node_Scroll:
+		h := node_height_for(k.child, width)
+		return k.h.scroll.max_height > 0 ? min(h, k.h.scroll.max_height) : h
 	}
 	return 0
 }
@@ -193,7 +206,29 @@ node_place :: proc(n: ^Node, slot: Rect) {
 	case Node_Builder:
 		if k.sized != nil do k.sized(k.user, slot.w, slot.h)
 		node_place(k.child, {0, 0, slot.w, slot.h})
+	case Node_Scroll:
+		scroll_place(k.h, k.child, slot.w, slot.h)
 	}
+}
+
+// The child at its height for the width, narrower by a classic scroll bar when it overflows; the
+// backend hears only a change of the content or viewport size.
+@(private = "file")
+scroll_place :: proc(h: ^Scroll_State, child: ^Node, w, vh: f64) {
+	cw := w
+	ch := node_height_for(child, cw)
+	if ch > vh {
+		if bar := g_backend.scroll_bar_width(); bar > 0 {
+			cw = max(w - bar, 0)
+			ch = node_height_for(child, cw)
+		}
+	}
+	if h.content != {cw, ch} || h.viewport != {w, vh} {
+		h.content, h.viewport = {cw, ch}, {w, vh}
+		g_backend.scroll_update(h, {.Content})
+	}
+	if h.pending do scroll_apply_offset(h)
+	node_place(child, {0, 0, cw, ch})
 }
 
 @(private = "file")
