@@ -61,13 +61,15 @@ answer. Step 5 moves the app only as far as the decision allows.
     no red text in the Windows menu. iOS: a programmatic `menu_show` while another sheet is
     dismissing may never present (review, unverified). The page doesn't scroll up for the keyboard
     on iOS.
-- **4a done, 4b: don't build now.** The spike is on `list-cells` (`093ca2d`); findings, numbers
-  and the 4c test list are in `docs/list_cells_spike.md` on that branch.
+- **4a done, 4b: don't build now.** The spike's code is on `list-cells` (`093ca2d`); findings,
+  numbers and the 4c test list are in `docs/list_cells_spike.md`.
   - GTK 4 work per frame: Canvas_List 0.54 ms, native cells 13.5 ms (2.6 ms with 64 kept rows).
-  - Row heights miss the consumer app's wrapped rows: there is no line height in `Text_Style`.
-  - Sticky headers only on macOS and GTK ≥ 4.12. Win32 needs a core scroller.
-  - Worth landing on its own: GTK Containers that draw nothing skip their display-wide CSS
-    provider, which cut a row build from 2.2 ms to 0.27 ms.
+  - Row heights missed the consumer app's wrapped rows for lack of a line height in `Text_Style`; that
+    has landed since (`c07cf7b`, `d1523cb`), unmeasured in cells.
+  - Sticky headers only on macOS and GTK ≥ 4.12. Win32 needs a core scroller. The spike has no
+    GTK 3 cells, which the AM62 runs.
+  - Its three follow-ups have landed on `main`: shared GTK Container CSS rules (`c8fa374`, a row
+    build went from 2.2 ms to 0.27 ms), `Label.wrap` everywhere (`0a18ca0`), the line height.
 - **5 in progress** in the consumer app.
   - `native-widgets-step2` (`586535c`, `08b2480`, `2414285`): dialog chrome, the text and icon
     canvases, and the login buttons.

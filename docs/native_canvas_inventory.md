@@ -1,0 +1,87 @@
+# Native widgets, part 3: the canvases left in the consumer app
+
+Follows `docs/native_gaps_plan.md` (steps 0 to 8, done 2026-12-12). Inventory of the consumer app
+`master` at `2f95c90`: every `canvas_create` / `canvas_list_create` in `src/` (25), sorted into
+what stays drawn, what can move with today's nv, and what waits for an nv gap. `widgets/testkit`
+and `video_smoke.odin` are test and smoke tools and are left out.
+
+## Stays drawn (13)
+
+| Site | What | Why |
+|---|---|---|
+| `live_page.odin:207` | LIVE: views, recorders, page dots, FAB | Charts at ~30 fps, gestures |
+| `offline_download_page.odin:97` | Offline map download | Map tiles |
+| `editor_color.odin:205` | Colour picker | HSV planes |
+| `component_grid.odin:156` | CONFIG Overview table | Pinned columns, sparklines, resizing |
+| `pane_host.odin:129` | Component pages (Canvas_List) | Step 4b: no native cells |
+| `setup_page.odin:84` | SETUP list (Canvas_List) | Step 4b |
+| `editor_table.odin:377` | List / dict / struct editors | A table with one floating Input |
+| `grid_dialogs.odin:199` | SELECT COLUMNS | Drag reorder with edge scroll |
+| `config_walk.odin:37`, `setup_page.odin:136` | Walkthrough overlays | Scrim with highlight cut-outs, fades |
+| `shell.odin:154` | Ads overlay | Animated, slides over the bodies |
+| `monitor_row_draw.odin:53` | MonitorRow pills | A Wrap; nv has none (low value) |
+| `live_page.odin:1657` | LIVE bar barrier | Draws nothing: a tap catcher |
+
+## Can move with today's nv (3)
+
+- **`component_page.odin:937`, function block options dialog.** Title, divider, CONFIGURE
+  (Filled) and REMOVE (Outlined), 200 × 40: a Label, a 1 px Container, two Buttons in sized
+  Containers. `button_set_enabled` for the locks.
+- **`pane_host.odin:189`, the pane's app bar.** Back Icon button, centred title Label, actions as
+  Icon or Text buttons, then the markers. A Row inside a Container. The markers stay drawn until
+  the marker pills move (below).
+- **`live_recorder_input.odin:279`, the "Signals" legend dialog.** A Column of Rows (an 18 × 5
+  Container, a Label). Clipped at 20 % of the screen today; with more signals than fit it needs
+  the scroll view.
+
+## Waits for an nv gap (9)
+
+| Site | What | Needs |
+|---|---|---|
+| `editor_dialog.odin:738` (`Ed_List`) | Six dialogs' radio / option / suggestion lists, the device filter | Radio, tap row, scroll |
+| `editor_callable.odin:263` | Callable results | Scroll |
+| `shell.odin:516` | Drawer: headings, tiles, dividers | Tap row (scroll when tall) |
+| `marker_bar.odin:251` | DISCONNECTED device list dialog | Plain icon |
+| `marker_bar.odin:55` | Session marker pills in the bar | Tap row (a pill is a tappable Container) |
+| `device_list.odin:91` | CONNECT / group device list | Scroll, tap row |
+| `config_list.odin:133` | CONFIG topology cards | Scroll, tap row; measure the build on GTK 3 |
+| `nav_bar.odin:44` | Bottom bar / side rail / top strip | Icon over title; the open decision |
+| `config_header.odin:62` | Topology / Overview pill | `Segmented`, if the M2 look may go |
+
+`Ed_List` alone is six dialogs (`editor_scalar` ×3, `editor_callable`, `live_dialogs` ×2,
+`grid_dialogs`), all drawn through one canvas proc.
+
+## The nv gaps, by what they unlock
+
+1. **Scroll view.** A scrolling Column: NSScrollView, UIScrollView, ScrollView, GtkScrolledWindow,
+   `overflow: auto` on the web; Win32 has no scrolling holder, so a core scroller (the one the
+   list-cells spike asked for). The core lays the child out at its natural height and the backend
+   places it at the offset. Tester: `tester_scroll_until` into it. Unlocks the results dialog,
+   the device list, the CONFIG list and the long `Ed_List`s.
+2. **Tap row.** A Container that takes a tap with a pressed ink (Material's InkWell / ListTile),
+   with an automation key. Unlocks the drawer, the marker pills, the device rows, `Ed_List`
+   rows.
+3. **Radio.** `Toggle_Kind.Radio`: NSButton radio, Android RadioButton, GtkCheckButton in a
+   group, `BS_AUTORADIOBUTTON`, `<input type=radio>`; iOS has none (a checkmark, as Settings
+   does). The app keeps the group (one `on` at a time). Unlocks the `Ed_List` radios.
+4. **Plain icon, icon over title.** An `Icon` view, and `Button` with the icon above its title.
+   Unlocks the disconnected list and the nav bar items.
+
+## Proposed order
+
+1. **consumer, no nv change:** the FB options dialog, the pane bar, the legend dialog. Each with its
+   widget tests, `appbuild check` / `test`, `cycle:simulator:3`, a GTK 3 screenshot.
+2. **nv: tap row**, then **consumer: the drawer, the marker pills** (the pane bar's markers go with
+   them).
+3. **nv: scroll view**, then **consumer: the results dialog, the device list**.
+4. **nv: radio**, then **consumer: `Ed_List`** (all six dialogs at once, one proc).
+5. **consumer: the CONFIG list**, measured against the canvas on the AM62 (GTK 3) before it lands:
+   it is the one large, non-virtualised page here.
+6. **nv: plain icon / icon over title**, then **consumer: the disconnected list**; the nav bar and the
+   Topology / Overview pill only after the open decision (M2 look or platform look).
+
+Each nv step follows `native_gaps_plan.md`'s rules: a failing core test first, the mock and the
+headless tester, `nvbuild ci`, a click-through per backend, `docs/notes` updated. The AM62 budget
+(UI thread on LIVE within +5 %, RSS after start within +2 MB) holds at the end.
+
+If all of it lands: 25 → 13 canvases, the 13 that stay drawn above.
