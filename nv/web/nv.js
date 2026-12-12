@@ -14,7 +14,7 @@
 const EV = {
 	BUTTON: 0, INPUT_CHANGE: 1, INPUT_SUBMIT: 2, ACTION: 3, BACK: 4, MENU: 5, FAB: 6, SCRIM: 7,
 	TAB: 8, LIST_SELECT: 9, THEME: 10, DIALOG_SCRIM: 11, TOGGLE: 12, SELECT: 13, SLIDER: 14, SEGMENT: 15,
-	MENU_PICK: 16,
+	MENU_PICK: 16, TAP: 17,
 };
 
 let mem = null; // odin.WasmMemoryInterface
@@ -807,6 +807,12 @@ const imports = {
 		} else if (kind === EV.SLIDER) { // arg: the end of a drag (or a key)
 			el.addEventListener("input", () => event(kind, h, 0));
 			el.addEventListener("change", () => event(kind, h, 1));
+		} else if (kind === EV.TAP) { // a tap row: not what a control or a tap row inside takes
+			const own = (e) => e.target.closest(".nv-tap, button, input, select, textarea, canvas") === el;
+			const up = () => el.classList.remove("nv-pressed");
+			el.addEventListener("pointerdown", (e) => { if (e.button === 0 && own(e)) el.classList.add("nv-pressed"); });
+			for (const t of ["pointerup", "pointerleave", "pointercancel"]) el.addEventListener(t, up);
+			el.addEventListener("click", (e) => { if (own(e)) event(kind, h, 0); });
 		} else if (kind === EV.SEGMENT) {
 			el.addEventListener("click", (e) => {
 				const b = e.target.closest(".nv-segment");

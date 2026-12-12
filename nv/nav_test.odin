@@ -382,6 +382,7 @@ Widget_Page :: struct {
 	canvas: ^Canvas_State,
 	input:  ^Input_State,
 	list:   ^List_State,
+	tap:    ^Container_State,
 	calls:  int,
 }
 
@@ -402,7 +403,8 @@ widget_page_build :: proc(user: rawptr, page: Page_Handle) -> View {
 		on_select = proc(user: rawptr, _: int) { (^Widget_Page)(user).calls += 1 },
 		user      = w,
 	}))
-	return view(column_create({{w.button.root, 0}, {w.canvas.root, 1}, {w.input.root, 0}, {w.list.root, 1}}))
+	w.tap = state(container_create({user = w, on_tap = proc(user: rawptr) { (^Widget_Page)(user).calls += 1 }}))
+	return view(column_create({{w.button.root, 0}, {w.canvas.root, 1}, {w.input.root, 0}, {w.list.root, 1}, {w.tap.root, 0}}))
 }
 
 // Every callback once, the way the backends report them.
@@ -416,6 +418,7 @@ widget_page_poke :: proc(w: ^Widget_Page) {
 	_ = list_count(w.list)
 	_ = list_item(w.list, 0)
 	list_select(w.list, 0)
+	container_tap_notify(w.tap)
 }
 
 // GTK's and iOS's slide: a popped page is still on screen, but its on_pop may have freed what its
@@ -432,7 +435,7 @@ test_popped_page_calls_nothing :: proc(t: ^testing.T) {
 	push({title = "B", build = widget_page_build, user = &w})
 	callback_exit()
 	widget_page_poke(&w)
-	testing.expect_value(t, w.calls, 8)
+	testing.expect_value(t, w.calls, 9)
 
 	callback_enter()
 	pop()

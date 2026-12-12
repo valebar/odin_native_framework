@@ -5,7 +5,10 @@ package nv
 // Windows container backend: an "NVContainer" window that is the border box, its child placed by
 // the core; it paints itself with GDI+ (a rounded rect over the parent's background) into an
 // off-screen bitmap. Its fill is also a GDI brush (Container_State.box, made by container_brush)
-// that background_brush_of hands to every window inside it.
+// that background_brush_of hands to every window inside it. A tap row (on_tap) captures the mouse
+// on a press and is pressed while the mouse is inside; a release inside taps. A label inside lets
+// the click through (a Static answers HTTRANSPARENT), and so do a Row / Column, a plain Container and
+// an image inside one (in_tap_row); a button keeps its own.
 
 import win "core:sys/windows"
 
@@ -20,7 +23,7 @@ _container_init :: proc(h: ^Container_State) {
 // The size is the core's.
 @(private)
 _container_update :: proc(h: ^Container_State, parts: Container_Parts) {
-	if .Color in parts {
+	if parts & {.Color, .Pressed} != {} {
 		container_drop_brush(h)
 		// Every window inside erases with the new brush.
 		win.RedrawWindow(win.HWND(h.root), nil, nil, win.RedrawWindowFlags(u32(win.RedrawWindowFlags.RDW_INVALIDATE) | u32(win.RedrawWindowFlags.RDW_ERASE) | u32(win.RedrawWindowFlags.RDW_ALLCHILDREN)))
@@ -37,7 +40,8 @@ container_drop_brush :: proc "contextless" (h: ^Container_State) {
 // container_paint draws it. Remade when that blend changes (a theme switch, a new parent).
 @(private)
 container_brush :: proc "contextless" (hwnd: win.HWND, h: ^Container_State) -> win.HBRUSH {
-	c := h.container.color
+	context = h.ctx
+	c := container_fill(h)
 	want := colorref(c)
 	if c.a < 1 do want = blend_colorref(c, brush_colorref(background_brush_of(win.GetParent(hwnd))))
 	if h.box != nil && brush_colorref(win.HBRUSH(h.box)) == want do return win.HBRUSH(h.box)
@@ -96,15 +100,16 @@ container_paint :: proc(hwnd: win.HWND, h: ^Container_State) {
 	win.FillRect(mem, &rc, background_brush_of(win.GetParent(hwnd))) // the rounded corners show the parent
 
 	c := &h.container
+	fill := container_fill(h)
 	x, y := f32(0), f32(0)
 	w, hh := f32(rc.right), f32(rc.bottom)
-	if w > 0 && hh > 0 && (c.color.a > 0 || c.border_width > 0) {
+	if w > 0 && hh > 0 && (fill.a > 0 || c.border_width > 0) {
 		g: GpGraphics
 		GdipCreateFromHDC(mem, &g) // in px: no world transform
 		GdipSetSmoothingMode(g, GP_SMOOTHING_ANTIALIAS)
 		r := f32(px(c.radius))
-		if c.color.a > 0 {
-			brush := with_brush(c.color)
+		if fill.a > 0 {
+			brush := with_brush(fill)
 			if r > 0 {
 				path := rounded_rect_path(x, y, w, hh, r)
 				GdipFillPath(g, brush, path)
@@ -155,6 +160,25 @@ container_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPAR
 		return 1 // WM_PAINT covers every pixel
 	case win.WM_CTLCOLORSTATIC:
 		return ctlcolor_static(wparam, lparam)
+	case win.WM_NCHITTEST:
+		if h.container.on_tap == nil && in_tap_row(hwnd) do return win.HTTRANSPARENT
+	case win.WM_LBUTTONDOWN:
+		if h.container.on_tap == nil do break
+		win.SetCapture(hwnd)
+		container_press_notify(h, true)
+		return 0
+	case win.WM_MOUSEMOVE:
+		if win.GetCapture() == hwnd do container_press_notify(h, container_inside(hwnd, lparam))
+		return 0
+	case win.WM_LBUTTONUP:
+		if win.GetCapture() != hwnd do break
+		tap := h.pressed && container_inside(hwnd, lparam)
+		win.ReleaseCapture() // WM_CAPTURECHANGED releases the press
+		if tap do container_tap_notify(h)
+		return 0
+	case win.WM_CAPTURECHANGED:
+		container_press_notify(h, false)
+		return 0
 	case win.WM_NCDESTROY: // a popped page is destroyed with its children
 		container_drop_brush(h)
 		return 0
@@ -162,3 +186,22 @@ container_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPAR
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
+
+@(private = "file")
+container_inside :: proc "contextless" (hwnd: win.HWND, lparam: win.LPARAM) -> bool {
+	rc: win.RECT
+	win.GetClientRect(hwnd, &rc)
+	x, y := win.GET_X_LPARAM(lparam), win.GET_Y_LPARAM(lparam)
+	return x >= 0 && y >= 0 && x < rc.right && y < rc.bottom
+}
+
+// Whether a tap row holds the window: then a window that only holds or shows others lets the
+// click through to it.
+@(private)
+in_tap_row :: proc "contextless" (hwnd: win.HWND) -> bool {
+	for p := win.GetParent(hwnd); p != nil; p = win.GetParent(p) {
+		if !class_is(p, CLASS_CONTAINER) do continue
+		if h := container_handle_of(p); h != nil && h.container.on_tap != nil do return true
+	}
+	return false
+}

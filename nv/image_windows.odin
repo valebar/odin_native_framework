@@ -247,6 +247,8 @@ image_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, 
 	case win.WM_SIZE:
 		win.InvalidateRect(hwnd, nil, false)
 		return 0
+	case win.WM_NCHITTEST:
+		if in_tap_row(hwnd) do return win.HTTRANSPARENT
 	}
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 }

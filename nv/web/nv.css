@@ -59,6 +59,9 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
    child to its rounded box. */
 .nv-row, .nv-col, .nv-container, .nv-overlay, .nv-layout { position: relative; }
 .nv-container, .nv-layout { overflow: hidden; }
+/* A tap row: the ink over the background while pressed (the text colour at 12 % unless set). */
+.nv-tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.nv-tap.nv-pressed { background-image: linear-gradient(var(--nv-ink, color-mix(in srgb, var(--nv-text) 12%, transparent)), var(--nv-ink, color-mix(in srgb, var(--nv-text) 12%, transparent))); }
 
 /* Label, Button, Input */
 .nv-label { display: flex; align-items: center; min-width: 0; }

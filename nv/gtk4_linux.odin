@@ -272,6 +272,10 @@ holder_allocate :: proc "c" (w: ^GtkWidget, width, height, _: i32) {
 // A full-size widget that takes presses (gx_on_press) and draws its CSS background.
 gx_scrim_new :: proc "contextless" () -> ^GtkWidget { return gtk_box_new(.Vertical, 0) }
 
+// GTK 4 delivers presses to any widget: the holder is its own press target.
+gx_tap_box :: proc "contextless" (holder: ^GtkWidget) -> ^GtkWidget { return holder }
+gx_tap_holder :: proc "contextless" (box: ^GtkWidget) -> ^GtkWidget { return box }
+
 // A tab bar button: one of a group (nil for the first), only one active.
 gx_tab_button_new :: proc "contextless" (group: ^GtkWidget) -> ^GtkWidget {
 	b := gtk_toggle_button_new()
@@ -328,6 +332,13 @@ gx_on_press :: proc "contextless" (w: ^GtkWidget, handler: rawptr, data: gpointe
 	if capture do gtk_event_controller_set_propagation_phase(click, .Capture)
 	g_signal_connect(click, "pressed", handler, data)
 	gtk_widget_add_controller(w, click) // takes it
+}
+
+// A drag gesture on `w`, which owns it ("drag-begin", "drag-update", "drag-end", "cancel").
+gx_drag_gesture :: proc "contextless" (w: ^GtkWidget) -> ^GtkEventController {
+	drag := gtk_gesture_drag_new()
+	gtk_widget_add_controller(w, drag) // takes it
+	return drag
 }
 
 // The widget under a capture press at (x, y) of its gesture's widget.

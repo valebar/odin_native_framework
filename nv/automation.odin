@@ -34,7 +34,7 @@ AUTO_BACKEND :: Auto_Backend{
 
 g_auto_backend := AUTO_BACKEND
 
-Auto_Widget_Kind :: enum u8 { Label, Button, Input, Canvas, Toggle, Select, Slider, Segmented }
+Auto_Widget_Kind :: enum u8 { Label, Button, Input, Canvas, Toggle, Select, Slider, Segmented, Container }
 
 Auto_Widget :: struct {
 	kind:        Auto_Widget_Kind,

@@ -28,7 +28,7 @@ test_controls_styles :: proc(t: ^testing.T) {
 	testing.expect(t, !e.disabled)
 
 	// Icon buttons (and the bar's Back): found by key and tooltip, one disabled, one a title glyph.
-	nv.expect_finds(w, nv.find_type("IconButton"), 10)
+	nv.expect_finds(w, nv.find_type("IconButton"), 11)
 	testing.expect(t, nv.tester_tap(w, nv.find_key("star")))
 	testing.expect(t, nv.tester_tap(w, nv.find_tooltip("Star")))
 	disabled := 0
@@ -36,6 +36,13 @@ test_controls_styles :: proc(t: ^testing.T) {
 	testing.expect_value(t, disabled, 1)
 	glyph, _ := nv.tester_element(w, nv.find_text("?"))
 	testing.expect_value(t, glyph.type, "IconButton")
+
+	// The tap rows (test_stock_controls taps one by its label): the Text card's own button doesn't
+	// open the page.
+	nv.expect_finds(w, nv.find_type("InkWell"), 2)
+	nv.expect_finds(w, nv.find_within(nv.find_key("stock-row"), nv.find_text("Stock controls…")))
+	testing.expect(t, nv.tester_tap(w, nv.find_within(nv.find_at(nv.find_type("InkWell"), 1), nv.find_type("IconButton"))))
+	nv.expect_finds(w, nv.find_text("Centred"))
 
 	// The delete dialog's text buttons close it.
 	nv.tester_tap(w, nv.find_text("Delete…"))

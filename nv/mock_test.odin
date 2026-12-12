@@ -409,6 +409,7 @@ mock_container_update :: proc(h: ^Container_State, parts: Container_Parts) {
 	mock_require(parts != {}, "_container_update gets a part")
 	if .Color in parts do mock_log("container_set_color %v", h.container.color)
 	if .Size in parts do mock_log("container_set_size %v %v", h.container.width, h.container.height)
+	if .Pressed in parts do mock_log("container_pressed %v", h.pressed)
 }
 
 mock_layout_init :: proc(h: ^Layout_State) {

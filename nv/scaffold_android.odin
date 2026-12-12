@@ -19,6 +19,7 @@ import "core:sys/posix"
 @(private) TAP_FAB   :: 1
 @(private) TAP_TAB   :: 2 // + the tab index
 @(private) TAP_DIALOG :: -1 // a dialog's scrim; the handle is its global ref (dialog_android.odin)
+@(private) TAP_CONTAINER :: -2 // a tap row (container_android.odin)
 
 @(private)
 _view_set_hidden :: proc(v: View, hidden: bool) {
@@ -257,6 +258,10 @@ jni_on_tap :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, kind: jint) {
 	switch {
 	case kind == TAP_DIALOG:
 		dialog_scrim_notify(rawptr(uintptr(handle)))
+	case kind == TAP_CONTAINER:
+		h := (^Container_State)(uintptr(handle))
+		context = h.ctx
+		container_tap_notify(h)
 	case kind == TAP_SCRIM:
 		h := (^Overlay_Handle)(uintptr(handle))
 		context = h.ctx

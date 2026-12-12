@@ -71,6 +71,24 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	for icon in ([]nv.Icon{.Copy, .Upload, .Save, .Swap, .Lock_Reset}) do append(&more, nv.Flex_Child{icon_box(nv.button_create({kind = .Icon, icon = icon})), 0})
 	icons2 := nv.row_create(more[:], spacing = 4)
 
+	// Tap rows (Flutter's InkWell) open the next pages: a plain one, and a card whose Icon button
+	// keeps its own taps.
+	@(static) card_button := "Text card's button"
+	stock_row := nv.container_create({
+		child = nv.view(nv.label_create({text = "Stock controls…"})), padding = {16, 6, 16, 6},
+		on_tap = proc(_: rawptr) { push_stock_demo() },
+	})
+	nv.view_set_auto(stock_row, "", key = "stock-row")
+	info := nv.button_create({kind = .Icon, icon = .Help, on_click = clicked, user = &card_button})
+	text_card := nv.container_create({
+		child = nv.view(nv.row_create({
+			{nv.view(nv.label_create({text = "Text…"})), 1},
+			{nv.view(nv.container_create({child = nv.view(info), width = 40, height = 40})), 0},
+		})),
+		padding = {16, 0, 0, 0}, radius = 12, color = {0.5, 0.5, 0.5, 0.15}, ink = {0, 0.48, 1, 0.25},
+		on_tap = proc(_: rawptr) { push_text_demo() },
+	})
+
 	ask := nv.button_create({title = "Delete…", kind = .Text, color = {0.8, 0.1, 0.1, 1}, icon = .Delete, on_click = proc(_: rawptr) { controls_ask_delete() }})
 
 	return nv.view(nv.container_create({
@@ -85,8 +103,8 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 			{nv.view(icons), 0},
 			{nv.view(icons2), 0},
 			{nv.view(ask), 0},
-			{nv.view(nv.button_create({title = "Stock controls…", on_click = proc(_: rawptr) { push_stock_demo() }})), 0},
-			{nv.view(nv.button_create({title = "Text…", on_click = proc(_: rawptr) { push_text_demo() }})), 0},
+			{nv.view(stock_row), 0},
+			{nv.view(text_card), 0},
 			{nv.view(nv.container_create({})), 1},
 		}, spacing = 12)),
 	}))

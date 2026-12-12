@@ -146,6 +146,7 @@ foreign gtk3 {
 	gtk_radio_button_new_from_widget  :: proc(group_member: ^GtkWidget) -> ^GtkWidget ---
 	gtk_toggle_button_set_mode        :: proc(button: ^GtkWidget, draw_indicator: gboolean) ---
 	gtk_event_box_new                 :: proc() -> ^GtkWidget ---
+	gtk_event_box_set_visible_window  :: proc(box: ^GtkWidget, visible: gboolean) ---
 
 	gtk_gesture_multi_press_new :: proc(widget: ^GtkWidget) -> ^GtkEventController ---
 	gtk_gesture_single_get_current_sequence :: proc(gesture: ^GtkEventController) -> rawptr ---
@@ -383,6 +384,17 @@ gx_core_overlay_add :: proc "contextless" (overlay, child: ^GtkWidget) {
 // A GtkEventBox: a plain box has no window of its own, so it never sees a press.
 gx_scrim_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk_event_box_new()) }
 
+// A tap row's press target around its holder: a GtkEventBox whose input-only window is under the
+// child's, so a button inside keeps its clicks.
+gx_tap_box :: proc "contextless" (holder: ^GtkWidget) -> ^GtkWidget {
+	box := shown(gtk_event_box_new())
+	gtk_event_box_set_visible_window(box, false)
+	gtk_container_add(box, holder)
+	return box
+}
+
+gx_tap_holder :: proc "contextless" (box: ^GtkWidget) -> ^GtkWidget { return gtk_bin_get_child(box) }
+
 // Radio buttons drawn as buttons (CSS `button.radio`, :checked when active). A lone active radio
 // button refuses to turn off, so the group always has one.
 gx_tab_button_new :: proc "contextless" (group: ^GtkWidget) -> ^GtkWidget {
@@ -463,6 +475,13 @@ gx_on_press :: proc "contextless" (w: ^GtkWidget, handler: rawptr, data: gpointe
 	if capture do gtk_event_controller_set_propagation_phase(press, .Capture)
 	g_signal_connect(press, "pressed", handler, data)
 	g_object_set_data_full(w, capture ? "nv-press-capture" : "nv-press", press, rawptr(g_object_unref))
+}
+
+// A drag gesture on `w`, which owns it ("drag-begin", "drag-update", "drag-end", "cancel").
+gx_drag_gesture :: proc "contextless" (w: ^GtkWidget) -> ^GtkEventController {
+	drag := gtk_gesture_drag_new(w)
+	g_object_set_data_full(w, "nv-drag", drag, rawptr(g_object_unref))
+	return drag
 }
 
 // The widget a capture press went to: its GdkWindow's (an entry has its own).

@@ -23,7 +23,7 @@ foreign import nv_js "nv"
 // The kinds nv.js reports through nv_web_event (EV in nv.js).
 @(private) Web_Event :: enum i32 {
 	Button, Input_Change, Input_Submit, Action, Back, Menu, Fab, Scrim, Tab, List_Select, Theme, Dialog_Scrim,
-	Toggle, Select, Slider, Segment, Menu_Pick,
+	Toggle, Select, Slider, Segment, Menu_Pick, Tap,
 }
 
 // The icon nv.js draws for the bar's back button, after the nv.Icon ones.
@@ -268,6 +268,10 @@ nv_web_event :: proc "c" (kind: Web_Event, h: rawptr, arg: i32) {
 		t := (^Toggle_State)(h)
 		context = t.ctx
 		web_toggle_changed(t, arg != 0)
+	case .Tap:
+		c := (^Container_State)(h)
+		context = c.ctx
+		container_tap_notify(c)
 	case .Select:
 		s := (^Select_State)(h)
 		context = s.ctx

@@ -42,6 +42,8 @@ holder_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		return ctlcolor_button(lparam)
 	case win.WM_ERASEBKGND: // no class brush
 		return erase_background(hwnd, win.HDC(wparam))
+	case win.WM_NCHITTEST:
+		if in_tap_row(hwnd) do return win.HTTRANSPARENT
 	}
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 }

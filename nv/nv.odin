@@ -973,7 +973,9 @@ insets_symmetric :: proc(horizontal, vertical: f64) -> Insets {
 // `width` / `height` are the natural size including the padding and the border but not the margin;
 // 0 takes it from the child. Like Image, the cross axis of a Row / Column still stretches and a
 // flex > 0 child ignores them on the main axis. GTK treats them as a minimum. A negative margin
-// or padding side counts as 0.
+// or padding side counts as 0. With `on_tap` it is Flutter's InkWell: a press tints the border
+// box with `ink`, and a tap anywhere in it calls on_tap, unless a control inside (a button, a
+// field, a canvas) takes it.
 Container :: struct {
 	child:        View,  // optional; the container owns it
 	padding:      Insets,
@@ -986,6 +988,9 @@ Container :: struct {
 	height:       f64,
 	min_width:    f64, // BoxConstraints' minWidth: the natural width at least this, when `width` is 0
 	min_height:   f64,
+	on_tap:       proc(user: rawptr), // optional; set at creation
+	user:         rawptr,
+	ink:          Color, // the pressed tint over `color`; alpha 0 = the theme's text colour at 12 %
 }
 
 Container_Handle :: Handle(Container_State)
@@ -993,13 +998,17 @@ Container_Handle :: Handle(Container_State)
 @(private) Container_State :: struct {
 	slot: Slot_Id,
 	container: Container,
+	scope:      ^Scope,
+	pressed:    bool,
+	press_live: bool, // GTK: a press began and has not ended or been cancelled
 	ctx:       runtime.Context,
 	root:      View,   // embedded by the app: the margin box natively, the border box under the core's layout
 	box:       rawptr, // backend: GradientDrawable global ref / the CSS class + 1 (Linux) / HBRUSH; nil on Apple and the web
 }
 
-// What _container_update re-applies from h.container: the background color, the width / height.
-@(private) Container_Part :: enum u8 {Color, Size}
+// What _container_update re-applies from h.container: the background color, the width / height,
+// the pressed tint (container_fill).
+@(private) Container_Part :: enum u8 {Color, Size, Pressed}
 @(private) Container_Parts :: bit_set[Container_Part; u8]
 
 // Never negative, as Flutter asserts (a debug build warns).
@@ -1014,10 +1023,48 @@ container_create :: proc(c: Container, loc := #caller_location) -> Container_Han
 	h.container = c
 	h.container.margin = insets_clamped(c.margin, "Container.margin", loc)
 	h.container.padding = insets_clamped(c.padding, "Container.padding", loc)
+	h.scope = scope_current()
 	h.ctx = context
 	g_backend.container_init(h)
 	node_new(h.root, Node_Box{&h.container, node_of(c.child)})
+	if c.on_tap != nil do auto_register(.Container, h, h.root)
 	return handle_of(h)
+}
+
+// The background to paint: `color`, with the ink over it while pressed.
+@(private)
+container_fill :: proc(h: ^Container_State) -> Color {
+	c := h.container.color
+	if !h.pressed do return c
+	ink := h.container.ink
+	if ink.a <= 0 {
+		ink = theme_palette().text
+		ink.a = 0.12
+	}
+	a := ink.a + c.a * (1 - ink.a)
+	if a <= 0 do return {}
+	mix :: proc(i, b, ia, ba, a: f32) -> f32 { return (i * ia + b * ba * (1 - ia)) / a }
+	return {mix(ink.r, c.r, ink.a, c.a, a), mix(ink.g, c.g, ink.a, c.a, a), mix(ink.b, c.b, ink.a, c.a, a), a}
+}
+
+// Called by the backends when a press starts or ends (a release, a cancel, the pointer leaving).
+@(private)
+container_press_notify :: proc(h: ^Container_State, down: bool) {
+	if h.pressed == down || (down && h.container.on_tap == nil) do return
+	callback_enter()
+	defer callback_exit()
+	h.pressed = down
+	g_backend.container_update(h, {.Pressed})
+}
+
+// Called by the backends for a tap: a press released inside.
+@(private)
+container_tap_notify :: proc(h: ^Container_State) {
+	if h.container.on_tap == nil || !scope_live(h.scope) do return
+	callback_enter()
+	defer callback_exit()
+	callback_in(h.slot, "on_tap")
+	h.container.on_tap(h.container.user)
 }
 
 @(private)
@@ -3615,6 +3662,10 @@ automation_snapshot :: proc(allocator := context.allocator) -> []Auto_Element {
 			if !scope_live(h.scope) do continue
 			i := h.segmented.selected
 			append(&out, Auto_Element{kind = .Control, type = "SegmentedButton", text = strings.clone(i >= 0 ? h.segmented.options[i] : "", allocator), rect = r, view = w.root, disabled = h.disabled})
+		case .Container:
+			h := (^Container_State)(w.ptr)
+			if !scope_live(h.scope) do continue
+			append(&out, Auto_Element{kind = .Control, type = "InkWell", rect = r, view = w.root})
 		case .Canvas:
 			h := (^Canvas_State)(w.ptr)
 			if !scope_live(h.scope) do continue
@@ -3659,15 +3710,19 @@ automation_contains :: proc(outer, inner: ^Auto_Element) -> bool {
 }
 
 // Taps at a window point as a click would: the canvas under it gets Down and Up there, a button
-// or a bar button its click, an input the focus. False when nothing there takes a tap.
+// or a bar button its click, an input the focus, a Container with on_tap (around a label too)
+// its tap. False when nothing there takes a tap.
 automation_tap :: proc(x, y: f64) -> bool {
 	if !g_auto.on do return false
 	hv := g_auto_backend.hit(x, y, true)
 	if hv == nil do return false
 	if g_auto_backend.chrome_tap(hv) do return true
 	w, ok := auto_widget_above(hv)
+	for ok && w.kind == .Label do w, ok = auto_widget_above(g_auto_backend.parent(w.root)) // a tap row's
 	if !ok do return false
 	switch w.kind {
+	case .Container:
+		container_tap_notify((^Container_State)(w.ptr))
 	case .Canvas:
 		h := (^Canvas_State)(w.ptr)
 		if h.canvas.on_pointer == nil do return false
