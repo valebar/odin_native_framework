@@ -297,7 +297,7 @@ function canvasCreate(h, keys) {
 	const c = document.createElement("canvas");
 	c.width = c.height = 0; // no default 300 × 150 bitmap before the first draw sizes it
 	wrap.append(c);
-	const s = {h, wrap, c, ctx: c.getContext("2d"), w: 0, ht: 0, dpr: 1, queued: false, stale: false, alive: true, down: false, ascent: new Map()};
+	const s = {h, wrap, c, ctx: c.getContext("2d"), w: 0, ht: 0, dpr: 1, queued: false, drawSoon: false, stale: false, alive: true, down: false, ascent: new Map()};
 	wrap.nvCanvas = s;
 	canvases.add(s);
 	resizeObserver.observe(wrap);
@@ -450,7 +450,7 @@ function canvasDraw(s) {
 	if (!s.alive) return;
 	if (!s.wrap.isConnected || !s.wrap.checkVisibility() || s.w <= 0 || s.ht <= 0) {
 		s.stale = true;
-		if (s.wrap.isConnected) canvasRelease(s);
+		canvasRelease(s); // a detached one too (a page below's bar view): its ResizeObserver redraws it when it is back
 		return;
 	}
 	s.stale = false;
@@ -484,8 +484,16 @@ function releaseHidden() {
 	});
 }
 
+// A released canvas is drawn in a microtask, not the next animation frame: shown from inside a frame
+// (an on_draw, an on_layout), it would otherwise paint blank once.
 function redrawStale() {
-	for (const s of canvases) if (s.stale) canvasRedraw(s);
+	for (const s of canvases) {
+		if (!s.stale) continue;
+		if (s.c.width > 0) { canvasRedraw(s); continue; }
+		if (s.drawSoon || !s.alive) continue;
+		s.drawSoon = true;
+		queueMicrotask(() => { s.drawSoon = false; canvasDraw(s); });
+	}
 }
 
 function redrawAll() {
