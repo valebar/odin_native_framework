@@ -311,7 +311,7 @@ background_brush_of :: proc "contextless" (hwnd: win.HWND) -> win.HBRUSH {
 		}
 		if !class_is(p, CLASS_CONTAINER) do continue
 		h := (^Container_State)(uintptr(win.GetWindowLongPtrW(p, win.GWLP_USERDATA)))
-		if h != nil && h.box != nil && h.container.color.a > 0 do return win.HBRUSH(h.box)
+		if h != nil && h.container.color.a > 0 do return container_brush(p, h)
 	}
 	return g_theme_windows.bg
 }

@@ -4,8 +4,8 @@ package nv
 
 // Windows container backend: an "NVContainer" window that is the border box, its child placed by
 // the core; it paints itself with GDI+ (a rounded rect over the parent's background) into an
-// off-screen bitmap. Its fill is also a GDI brush (Container_State.box) that background_brush_of
-// hands to every window inside it.
+// off-screen bitmap. Its fill is also a GDI brush (Container_State.box, made by container_brush)
+// that background_brush_of hands to every window inside it.
 
 import win "core:sys/windows"
 
@@ -14,7 +14,6 @@ _container_init :: proc(h: ^Container_State) {
 	wnd := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_CONTAINER), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
 	h.root = View(wnd)
-	container_make_brush(h)
 	if h.container.child != nil do win.SetParent(win.HWND(h.container.child), wnd)
 }
 
@@ -22,20 +21,42 @@ _container_init :: proc(h: ^Container_State) {
 @(private)
 _container_update :: proc(h: ^Container_State, parts: Container_Parts) {
 	if .Color in parts {
-		container_make_brush(h)
+		container_drop_brush(h)
 		// Every window inside erases with the new brush.
 		win.RedrawWindow(win.HWND(h.root), nil, nil, win.RedrawWindowFlags(u32(win.RedrawWindowFlags.RDW_INVALIDATE) | u32(win.RedrawWindowFlags.RDW_ERASE) | u32(win.RedrawWindowFlags.RDW_ALLCHILDREN)))
 	}
 }
 
-// (Re)creates the solid brush of the fill; nil without a color.
 @(private)
-container_make_brush :: proc "contextless" (h: ^Container_State) {
+container_drop_brush :: proc "contextless" (h: ^Container_State) {
 	if h.box != nil do win.DeleteObject(win.HGDIOBJ(h.box))
 	h.box = nil
-	if h.container.color.a <= 0 do return
-	c := color_argb(h.container.color)
-	h.box = rawptr(win.CreateSolidBrush(win.RGB(c >> 16 & 0xff, c >> 8 & 0xff, c & 0xff)))
+}
+
+// The fill as a solid brush: a translucent one blended over what is behind the container, as
+// container_paint draws it. Remade when that blend changes (a theme switch, a new parent).
+@(private)
+container_brush :: proc "contextless" (hwnd: win.HWND, h: ^Container_State) -> win.HBRUSH {
+	c := h.container.color
+	want := colorref(c)
+	if c.a < 1 do want = blend_colorref(c, brush_colorref(background_brush_of(win.GetParent(hwnd))))
+	if h.box != nil && brush_colorref(win.HBRUSH(h.box)) == want do return win.HBRUSH(h.box)
+	container_drop_brush(h)
+	h.box = rawptr(win.CreateSolidBrush(want))
+	return win.HBRUSH(h.box)
+}
+
+// `c` over the opaque `under`, in 8-bit alpha like GDI+.
+@(private)
+blend_colorref :: proc "contextless" (c: Color, under: win.COLORREF) -> win.COLORREF {
+	a := u32(clamp(c.a, 0, 1) * 255 + 0.5)
+	src, dst := u32(colorref(c)), u32(under)
+	out: u32
+	for shift in ([3]u32{0, 8, 16}) {
+		v := ((src >> shift & 0xff) * a + (dst >> shift & 0xff) * (255 - a) + 127) / 255
+		out |= v << shift
+	}
+	return win.COLORREF(out)
 }
 
 @(private)
@@ -135,8 +156,7 @@ container_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPAR
 	case win.WM_CTLCOLORSTATIC:
 		return ctlcolor_static(wparam, lparam)
 	case win.WM_NCDESTROY: // a popped page is destroyed with its children
-		if h.box != nil do win.DeleteObject(win.HGDIOBJ(h.box))
-		h.box = nil
+		container_drop_brush(h)
 		return 0
 	}
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
