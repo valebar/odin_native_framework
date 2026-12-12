@@ -103,7 +103,12 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    backend; clicked on macOS, the web, GTK 3 and 4, Windows and Android, iOS built only). The
    drawer is native rows on the consumer app `native-part3`: GTK 3 in the VM, opening it adds 0.2–0.3 MB
    of RSS against 7.3–9.3 MB for the drawn one (three runs each); malloc on CONNECT +0.1 MB (its
-   rows are built with the shell).
+   rows are built with the shell). The nav bar is native too (three bars: one rail serves both
+   sides): no memory gain on GTK 3 (RSS on LIVE within noise; the bars' widgets ~170 KB). Its real
+   cost is the icons, 512² bitmaps (1 MB each decoded) shown at 30 pt, the same drawn or native:
+   decoding to the shown size would save ~5 MB. Drawer and bar clicked through in the consumer app on
+   macOS, the web, GTK 3 and 4, Windows, the Android emulator and a Pixel 8a (real input); on the
+   iOS simulator and an iPhone 12 mini driven by smoke steps (no touch injection there).
 4. **nv: scroll view**, then the device list, the results and legend dialogs.
 5. **nv: radio**, then `Ed_List`; the CONFIG list only if it measures no worse than its canvas.
 6. The rest as below, each measured on GTK 3 and the web before it lands.
