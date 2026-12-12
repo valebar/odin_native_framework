@@ -16,6 +16,7 @@ package nv
 // at once and destroyed through WM_NV_DESTROY, like a popped page: the close often runs inside
 // one of the card's own buttons' BN_CLICKED.
 
+import "core:log"
 import win "core:sys/windows"
 
 @(private) DIALOG_BORDER :: 1    // px; the body (padded by its Container) sits inside it
@@ -28,9 +29,13 @@ _dialog_show :: proc(h: ^Dialog_State) {
 	if h.dialog.modal {
 		scrim := win.CreateWindowExW(win.WS_EX_LAYERED, wstr(CLASS_SCRIM), nil,
 			win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPSIBLINGS, 0, 0, 0, 0, host, nil, g_windows.hinstance, nil)
-		alpha := win.BYTE(clamp(dialog_scrim(h).a, 0, 1) * 255 + 0.5)
-		win.SetLayeredWindowAttributes(scrim, 0, alpha, win.LWA_ALPHA)
-		h.scrim = rawptr(scrim)
+		if scrim == nil {
+			log.warnf("nv: the modal dialog's scrim was not created (error %d); a layered child window needs the app manifest's Windows 10 supportedOS", win.GetLastError())
+		} else {
+			alpha := win.BYTE(clamp(dialog_scrim(h).a, 0, 1) * 255 + 0.5)
+			win.SetLayeredWindowAttributes(scrim, 0, alpha, win.LWA_ALPHA)
+			h.scrim = rawptr(scrim)
+		}
 	}
 	card := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_DIALOG), nil,
 		win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN | win.WS_CLIPSIBLINGS, 0, 0, 0, 0, host, nil, g_windows.hinstance, h)

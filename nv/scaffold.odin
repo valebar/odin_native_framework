@@ -229,9 +229,11 @@ scaffold_create :: proc(s: Scaffold, loc := #caller_location) -> Scaffold_Handle
 		h.outer = overlay_new(root)
 		h.outer.on_scrim, h.outer.user = scaffold_scrim_tapped, h
 		g_backend.overlay_scrim_init(h.outer)
-		node_new(h.outer.scrim, Node_Leaf{})
-		node_overlay_place(h.outer.node, h.outer.scrim, {h = .Fill, v = .Fill}, true) // the backend added it
-		view_hide(h.outer.scrim, true)
+		if h.outer.scrim != nil { // nil when the backend couldn't make one (it logs why)
+			node_new(h.outer.scrim, Node_Leaf{})
+			node_overlay_place(h.outer.node, h.outer.scrim, {h = .Fill, v = .Fill}, true) // the backend added it
+			view_hide(h.outer.scrim, true)
+		}
 		h.panel = state(container_create({child = s.drawer, color = theme_palette().background}))
 		overlay_put(h.outer, h.panel.root, {h = .Start, v = .Fill, width = DRAWER_WIDTH}, true)
 		view_hide(h.panel.root, true)

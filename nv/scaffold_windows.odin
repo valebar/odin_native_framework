@@ -11,6 +11,7 @@ package nv
 // timer is SetTimer on the main window, whose WM_TIMER (app_windows.odin) fires it.
 
 import "core:fmt"
+import "core:log"
 import "core:strings"
 import "core:time"
 import win "core:sys/windows"
@@ -64,6 +65,10 @@ _overlay_place :: proc(h: ^Overlay_Handle, child: View, _: Overlay_Place, add: b
 _overlay_scrim_init :: proc(h: ^Overlay_Handle) {
 	scrim := win.CreateWindowExW(win.WS_EX_LAYERED, wstr(CLASS_SCRIM), nil,
 		win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPSIBLINGS, 0, 0, 0, 0, win.HWND(h.root), nil, g_windows.hinstance, nil)
+	if scrim == nil { // the drawer then opens without one (scaffold_create skips a nil scrim)
+		log.warnf("nv: the drawer's scrim was not created (error %d); a layered child window needs the app manifest's Windows 10 supportedOS", win.GetLastError())
+		return
+	}
 	win.SetLayeredWindowAttributes(scrim, 0, SCRIM_ALPHA, win.LWA_ALPHA)
 	win.SetWindowLongPtrW(scrim, win.GWLP_USERDATA, win.LONG_PTR(uintptr(h))) // scrim_proc reports the click
 	win.SetWindowPos(scrim, nil, 0, 0, 0, 0, win.SWP_NOMOVE | win.SWP_NOSIZE | win.SWP_NOACTIVATE) // a new child starts at the bottom
