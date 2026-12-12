@@ -116,6 +116,47 @@ test_scroll_to :: proc(t: ^testing.T) {
 	expect_log(t, "scroll_to 120")
 	scroll_to(p.scroll, -5)
 	expect_log(t, "scroll_to 0")
+
+	// In a callback that grows the content, it clamps to the content after the layout.
+	callback_enter()
+	view_set_hidden(p.rows[9], true)
+	callback_exit()
+	mock_log_clear()
+	callback_enter()
+	view_set_hidden(p.rows[9], false)
+	scroll_to(p.scroll, 1000)
+	callback_exit()
+	testing.expect_value(t, mock.log[1], "scroll_content 400 200 in 400 80")
+	testing.expect_value(t, mock.log[2], "scroll_to 120")
+}
+
+// A tap inside a Scroll reaches the tap row around it.
+@(test)
+test_tester_tap_through_scroll :: proc(t: ^testing.T) {
+	tapped: int
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, {title = "T", user = &tapped, build = proc(user: rawptr, _: Page_Handle) -> View {
+		return view(container_create({user = user, on_tap = proc(user: rawptr) { (^int)(user)^ += 1 },
+			child = view(scroll_create({child = view(label_create({text = "inside"}))}))}))
+	}})
+	testing.expect(t, tester_tap(w, find_text("inside")))
+	testing.expect_value(t, tapped, 1)
+}
+
+// The wheel over a canvas with on_pointer but no on_scroll scrolls the Scroll around it.
+@(test)
+test_tester_wheel_through_canvas :: proc(t: ^testing.T) {
+	s: Scroll_Handle
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, {title = "T", user = &s, build = proc(user: rawptr, _: Page_Handle) -> View {
+		c := canvas_create({on_draw = proc(_: rawptr, _: ^Painter, _, _: f64) {}, on_pointer = proc(_: rawptr, _: Pointer, _, _: f64) {}})
+		(^Scroll_Handle)(user)^ = scroll_create({child = view(container_create({child = view(c), height = 5000}))})
+		return view((^Scroll_Handle)(user)^)
+	}})
+	testing.expect(t, tester_scroll(w, find_type("SingleChildScrollView"), 0, 50))
+	testing.expect_value(t, scroll_offset(s), 50)
 }
 
 // A handle kept past its page does nothing.

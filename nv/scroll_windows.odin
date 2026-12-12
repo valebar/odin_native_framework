@@ -17,6 +17,7 @@ _scroll_init :: proc(h: ^Scroll_State) {
 	wnd := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_SCROLL), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN | win.WS_VSCROLL,
 		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, nil)
 	win.ShowScrollBar(wnd, win.SB_VERT, false)
+	theme_control(wnd) // a dark bar in dark mode
 	content := win.CreateWindowExW(win.WS_EX_CONTROLPARENT, wstr(CLASS_FLEX), nil, win.WS_CHILD | win.WS_VISIBLE | win.WS_CLIPCHILDREN,
 		0, 0, 0, 0, wnd, nil, g_windows.hinstance, nil)
 	win.SetParent(win.HWND(h.scroll.child), content)
@@ -53,8 +54,9 @@ scroll_pos :: proc "contextless" (wnd: win.HWND) -> i32 {
 scroll_sync :: proc(wnd: win.HWND, h: ^Scroll_State, want: i32) {
 	cw, ch := px(h.content.x), px(h.content.y)
 	vh := window_size(wnd).y
-	pos := clamp(want, 0, max(ch - vh, 0))
-	si := win.SCROLLINFO{cbSize = size_of(win.SCROLLINFO), fMask = win.SIF_RANGE | win.SIF_PAGE | win.SIF_POS, nMax = max(ch - 1, 0), nPage = u32(max(vh, 0)), nPos = pos}
+	fits := h.content.y <= h.viewport.y // the core's call, not the px one: it narrowed the child only for a bar
+	pos := fits ? 0 : clamp(want, 0, max(ch - vh, 0))
+	si := win.SCROLLINFO{cbSize = size_of(win.SCROLLINFO), fMask = win.SIF_RANGE | win.SIF_PAGE | win.SIF_POS, nMax = fits ? 0 : max(ch - 1, 0), nPage = fits ? 1 : u32(max(vh, 0)), nPos = pos}
 	win.SetScrollInfo(wnd, win.SB_VERT, &si, true) // shows the bar only while the page is less than the range
 	win.SetWindowPos(win.HWND(h.native), nil, 0, -pos, cw, ch, win.SWP_NOZORDER | win.SWP_NOACTIVATE)
 }

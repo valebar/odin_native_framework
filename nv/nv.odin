@@ -1227,7 +1227,7 @@ scroll_to :: proc(handle: Scroll_Handle, y: f64, loc := #caller_location) {
 	h, ok := handle_get(handle, "scroll_to", loc)
 	if !ok do return
 	h.offset = y
-	h.pending = h.viewport.y <= 0
+	h.pending = h.viewport.y <= 0 || g_layout_dirty // the content may change before the next layout
 	if !h.pending do scroll_apply_offset(h)
 }
 
@@ -3803,7 +3803,7 @@ automation_tap :: proc(x, y: f64) -> bool {
 	if hv == nil do return false
 	if g_auto_backend.chrome_tap(hv) do return true
 	w, ok := auto_widget_above(hv)
-	for ok && w.kind == .Label do w, ok = auto_widget_above(g_auto_backend.parent(w.root)) // a tap row's
+	for ok && (w.kind == .Label || w.kind == .Scroll) do w, ok = auto_widget_above(g_auto_backend.parent(w.root)) // a tap row's
 	if !ok do return false
 	switch w.kind {
 	case .Container:

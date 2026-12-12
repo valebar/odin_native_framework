@@ -570,13 +570,12 @@ tester_scroll_at :: proc(w: ^Tester, x, y, dx, dy: f64, touchpad := false, loc :
 	headless_sync()
 	hv := headless_hit(x, y, true)
 	taken := false
-	if aw, ok := auto_widget_above(hv); ok && aw.kind == .Canvas {
+	// A canvas without on_scroll passes the wheel on, as on every platform (to a Scroll around it).
+	if aw, ok := auto_widget_above(hv); ok && aw.kind == .Canvas && (^Canvas_State)(aw.ptr).canvas.on_scroll != nil {
 		h := (^Canvas_State)(aw.ptr)
-		if h.canvas.on_scroll != nil {
-			l := finger_local(h, {x, y})
-			canvas_scroll_notify(h, dx, dy, {l.x, l.y, true, touchpad})
-			taken = true
-		}
+		l := finger_local(h, {x, y})
+		canvas_scroll_notify(h, dx, dy, {l.x, l.y, true, touchpad})
+		taken = true
 	} else {
 		for t := tv_of(hv); t != nil; t = t.parent do if t.kind == .List || t.kind == .Scroll {
 			if t.kind == .Scroll {

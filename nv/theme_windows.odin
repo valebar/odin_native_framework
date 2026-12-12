@@ -108,7 +108,7 @@ theme_control :: proc(hwnd: win.HWND) {
 	dark := g_dark && !in_light_dialog(hwnd)
 	theme: string
 	switch class_name(hwnd) {
-	case "Button":        theme = dark ? "DarkMode_Explorer" : ""
+	case "Button", CLASS_SCROLL: theme = dark ? "DarkMode_Explorer" : "" // a Scroll: its WS_VSCROLL bar
 	case "Edit", "ComboBox": theme = dark ? "DarkMode_CFD" : ""
 	case win.WC_LISTVIEW:
 		theme = dark ? "DarkMode_Explorer" : "Explorer"
