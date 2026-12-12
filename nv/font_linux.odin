@@ -43,8 +43,11 @@ _font_free :: proc(f: ^Font) {
 		break
 	}
 	if bytes := (^[]u8)(f.extra); bytes != nil {
-		delete(bytes^)
-		free(bytes)
 		f.extra = nil
+		if bytes in g_gl_font_bytes do g_gl_font_freed[bytes] = {} // a gpu canvas still reads them
+		else {
+			delete(bytes^)
+			free(bytes)
+		}
 	}
 }

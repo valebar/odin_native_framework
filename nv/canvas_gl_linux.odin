@@ -111,7 +111,7 @@ Gl_Canvas :: struct {
 // and fonts for every canvas drawing in it.
 Gl_Vg :: struct {
 	vg:          ^nvg.Context,
-	fonts:       map[^Font]int,  // fontstash ids of loaded fonts
+	fonts:       map[u64]int,    // fontstash ids of loaded fonts, by Font.id
 	sys_fonts:   map[string]int, // and of fontconfig's faces, by "sans-serif:bold:italic"
 	em:          map[int]f32,    // per fontstash id: its line height per em (fontstash sizes by line height)
 	images:      map[Gl_Image_Key]Gl_Image, // the bitmaps drawn, per canvas
@@ -120,6 +120,7 @@ Gl_Vg :: struct {
 	users:       int,           // canvases drawing with it
 	dead_images: [dynamic]int,  // a disposed canvas's, deleted at the next frame (no context current then)
 	dead_vbos:   [dynamic]u32,
+	font_bytes:  [dynamic]^[]u8, // loaded Fonts' bytes fontstash reads (gl_font_bytes_put)
 }
 
 // stroke_trace's program (a position and the distance from the line in pixels), made at the first one.
@@ -357,6 +358,8 @@ gl_vg_destroy :: proc(g: ^Gl_Vg) {
 		gl.DeleteVertexArrays(1, &g.trace.vao)
 	}
 	delete(g.fonts)
+	for b in g.font_bytes do gl_font_bytes_put(b)
+	delete(g.font_bytes)
 	for k in g.sys_fonts do delete(k)
 	delete(g.sys_fonts)
 	delete(g.images)
@@ -744,20 +747,43 @@ gl_font :: proc(c: ^Gl_Canvas, style: Text_Style) -> bool {
 
 @(private = "file")
 gl_font_id :: proc(c: ^Gl_Canvas, f: ^Font) -> int {
-	if id, ok := c.g.fonts[f]; ok do return id
+	if id, ok := c.g.fonts[f.id]; ok do return id
 	bytes := (^[]u8)(f.extra)
 	id := -1
 	if bytes != nil {
 		name := strings.concatenate({f.family, f.italic ? ":i" : "", f.weight >= 600 ? ":b" : ""}, context.temp_allocator)
 		id = nvg.CreateFontMem(c.vg, name, bytes^, false)
-		if id >= 0 do c.g.em[id] = font_em_factor(bytes^)
+		if id >= 0 {
+			c.g.em[id] = font_em_factor(bytes^)
+			g_gl_font_bytes[bytes] += 1
+			append(&c.g.font_bytes, bytes)
+		}
 	}
-	c.g.fonts[f] = id
+	c.g.fonts[f.id] = id
 	return id
 }
 
 // fontconfig's files, read once for every nanovg context (fontstash keeps the bytes, no copy).
 @(private = "file") g_gl_font_files: map[string][]u8
+
+// A Font's bytes, per nanovg context reading them: a freed Font's stay until the last one goes,
+// since fontstash has no way to drop a font.
+g_gl_font_bytes: map[^[]u8]int
+g_gl_font_freed: map[^[]u8]struct{}
+
+gl_font_bytes_put :: proc(b: ^[]u8) {
+	n := g_gl_font_bytes[b] - 1
+	if n > 0 {
+		g_gl_font_bytes[b] = n
+		return
+	}
+	delete_key(&g_gl_font_bytes, b)
+	if _, freed := g_gl_font_freed[b]; freed {
+		delete_key(&g_gl_font_freed, b)
+		delete(b^)
+		free(b)
+	}
+}
 
 // fontconfig's sans-serif face for the weight and slant, by file.
 @(private = "file")
