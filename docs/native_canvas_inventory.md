@@ -99,7 +99,11 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    GL canvas past the first. GtkGLArea (GTK 4, GTK 3 on X11) keeps a context per area: GDK makes
    them, and nanovg_gl's VAO can't be shared across contexts.
 3. **nv: tap row**, then **consumer: the nav bar** (a GL canvas on every tab) **and the drawer**, then
-   the marker pills with the pane bar.
+   the marker pills with the pane bar. The tap row is done on `tap-row` (`Container.on_tap`, every
+   backend; clicked on macOS, the web, GTK 3 and 4, Windows and Android, iOS built only). The
+   drawer is native rows on the consumer app `native-part3`: GTK 3 in the VM, opening it adds 0.2–0.3 MB
+   of RSS against 7.3–9.3 MB for the drawn one (three runs each); malloc on CONNECT +0.1 MB (its
+   rows are built with the shell).
 4. **nv: scroll view**, then the device list, the results and legend dialogs.
 5. **nv: radio**, then `Ed_List`; the CONFIG list only if it measures no worse than its canvas.
 6. The rest as below, each measured on GTK 3 and the web before it lands.
