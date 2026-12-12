@@ -295,6 +295,7 @@ function canvasCreate(h, keys) {
 	const wrap = document.createElement("div");
 	wrap.className = "nv-canvas";
 	const c = document.createElement("canvas");
+	c.width = c.height = 0; // no default 300 × 150 bitmap before the first draw sizes it
 	wrap.append(c);
 	const s = {h, wrap, c, ctx: c.getContext("2d"), w: 0, ht: 0, dpr: 1, queued: false, stale: false, alive: true, down: false, ascent: new Map()};
 	wrap.nvCanvas = s;
@@ -447,7 +448,11 @@ function canvasRedraw(s) {
 // Progress stops by itself, as on the other platforms); it is drawn once it shows again.
 function canvasDraw(s) {
 	if (!s.alive) return;
-	if (!s.wrap.isConnected || !s.wrap.checkVisibility() || s.w <= 0 || s.ht <= 0) { s.stale = true; return; }
+	if (!s.wrap.isConnected || !s.wrap.checkVisibility() || s.w <= 0 || s.ht <= 0) {
+		s.stale = true;
+		if (s.wrap.isConnected) canvasRelease(s);
+		return;
+	}
 	s.stale = false;
 	const dpr = window.devicePixelRatio || 1;
 	const bw = Math.round(s.w * dpr), bh = Math.round(s.ht * dpr);
@@ -458,6 +463,25 @@ function canvasDraw(s) {
 	s.fill = s.stroke = s.font = s.lw = s.spacing = undefined; // what the context was last set to
 	cur = s;
 	try { ex.nv_web_draw(s.h, s.w, s.ht); } finally { cur = null; }
+}
+
+// A hidden canvas gives back its bitmap (width × height × 4 bytes, kept while hidden otherwise) and
+// is drawn again by redrawStale when it shows, in the animation frame before it is painted.
+function canvasRelease(s) {
+	if (s.c.width === 0 && s.c.height === 0) return;
+	s.c.width = s.c.height = 0;
+	s.stale = true;
+}
+
+// After a view hid or a page went below: every canvas in the document that no longer shows.
+let releaseQueued = false;
+function releaseHidden() {
+	if (releaseQueued) return;
+	releaseQueued = true;
+	requestAnimationFrame(() => {
+		releaseQueued = false;
+		for (const s of canvases) if (s.alive && s.wrap.isConnected && !s.wrap.checkVisibility()) canvasRelease(s);
+	});
 }
 
 function redrawStale() {
@@ -720,10 +744,15 @@ const imports = {
 	js_text: (id, p, n) => { (els[id].nvText || els[id]).textContent = S(p, n); },
 	js_style: (id, kp, kn, vp, vn) => els[id].style.setProperty(S(kp, kn), S(vp, vn)),
 	js_attr: (id, kp, kn, vp, vn) => els[id].setAttribute(S(kp, kn), S(vp, vn)),
-	js_class: (id, cp, cn, on) => els[id].classList.toggle(S(cp, cn), !!on),
+	js_class: (id, cp, cn, on) => {
+		const name = S(cp, cn);
+		els[id].classList.toggle(name, !!on);
+		if (on && name === "nv-below") releaseHidden(); // a pushed page covers this one
+	},
 	js_hidden: (id, on) => {
 		els[id].classList.toggle("nv-hidden", !!on);
-		if (!on) redrawStale();
+		if (on) releaseHidden();
+		else redrawStale();
 	},
 	js_inert: (id, on) => { els[id].inert = !!on; },
 	// A group without `disabled` of its own (a segmented control) disables its buttons.
