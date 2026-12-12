@@ -24,6 +24,8 @@ and `video_smoke.odin` are test and smoke tools and are left out.
 
 ## Can move with today's nv (3)
 
+The function block options dialog moved first (the consumer app `native-part3`, `60a7331`).
+
 - **`component_page.odin:937`, function block options dialog.** Title, divider, CONFIGURE
   (Filled) and REMOVE (Outlined), 200 × 40: a Label, a 1 px Container, two Buttons in sized
   Containers. `button_set_enabled` for the locks.
@@ -67,7 +69,38 @@ and `video_smoke.odin` are test and smoke tools and are left out.
 4. **Plain icon, icon over title.** An `Icon` view, and `Button` with the icon above its title.
    Unlocks the disconnected list and the nav bar items.
 
-## Proposed order
+## Measurements (2026-12-12): what a canvas costs
+
+Speed and memory decide the order. A canvas that stays a canvas is fine where it costs nothing.
+
+- **Linux, a GL canvas (`gpu`):** about 2 MB of malloc while shown (its own GL context, nanovg
+  context and font uploads). GTK 3 in the VM, `cycle:simulator:3:live:8`, the nav bar as GL vs
+  cairo, two runs each: 143.90 / 143.86 MB against 141.85 / 141.87 MB after cycle 1; consumer's pool
+  29.47 against 29.16 MB. Before the connect (no nav bar shown) equal. RSS too noisy to tell. A
+  cairo canvas costs next to nothing on GTK 3. Shown GL canvases: the nav bar on every tab,
+  LIVE's canvas and MonitorRow on LIVE, the pane and SETUP lists, the Overview grid, the drawer's
+  menu while open.
+- **Web, any canvas:** a bitmap of width × height × 4 at the device pixel ratio, which a hidden
+  canvas kept. Headless Chrome, 1280 × 800 at 2×, the simulator through the gateway:
+  SETUP 23.6 MB of bitmaps (12.8 shown), CONFIG 35.2 MB (12.9 shown): CONNECT's device list
+  (7.9 MB) stayed for the whole session, SETUP's list (12.1 MB) after a switch to CONFIG.
+  nv's `web-canvas-release` gives a hidden canvas's bitmap back: SETUP 12.8, CONFIG 12.9 MB; a
+  pushed page leaves none below it. A native widget instead of a canvas saves its bitmap too
+  (the nav rail 0.7 MB, the drawer's menu 2.8 MB while open).
+- **macOS, iOS, Android, Windows:** not measured; a plain canvas there is a view that draws.
+
+## Order by speed and memory
+
+1. **nv web: hidden canvases give their bitmaps back.** Done on `web-canvas-release`.
+2. **nv Linux: one GL context and nanovg context for every GL canvas** (GTK 3 and 4), so a
+   second shown GL canvas costs its framebuffer, not ~2 MB. No app change; measured as above.
+3. **nv: tap row**, then **consumer: the nav bar** (a GL canvas on every tab) **and the drawer**, then
+   the marker pills with the pane bar.
+4. **nv: scroll view**, then the device list, the results and legend dialogs.
+5. **nv: radio**, then `Ed_List`; the CONFIG list only if it measures no worse than its canvas.
+6. The rest as below, each measured on GTK 3 and the web before it lands.
+
+## Proposed order (before the measurements)
 
 1. **consumer, no nv change:** the FB options dialog, the pane bar, the legend dialog. Each with its
    widget tests, `appbuild check` / `test`, `cycle:simulator:3`, a GTK 3 screenshot.
