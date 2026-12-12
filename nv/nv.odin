@@ -36,6 +36,7 @@ import "core:fmt"
 import "core:log"
 import "core:slice"
 import "core:strings"
+import "core:sync"
 import "core:time"
 
 // Opaque native view: NSView* on macOS, UIView* on iOS, global jobject on Android, GtkWidget* on Linux,
@@ -259,6 +260,7 @@ run :: proc(p: Page, loc := #caller_location) {
 	kept_assert := context.assertion_failure_proc == nil || context.assertion_failure_proc == runtime.default_assertion_failure_proc
 	context.assertion_failure_proc = kept_assert ? log_assertion_failure : context.assertion_failure_proc
 	g_main_ctx = context
+	when ODIN_OS == .Windows || ODIN_PLATFORM_SUBTARGET == .Android do g_main_thread = sync.current_thread_id()
 	append(&g_nav, nav_page_new(p, loc))
 	g_backend.run()
 }
@@ -385,7 +387,11 @@ post_after_as :: proc(ms: int, fn: proc(user: rawptr), user: rawptr, noun: strin
 	t := new(Timer, nv_heap())
 	t^ = {fn = fn, user = user, ctx = g_main_ctx, noun = noun}
 	when ODIN_OS == .Windows || ODIN_PLATFORM_SUBTARGET == .Android {
-		// SetTimer and the JNI timer want the main thread: started from there.
+		// SetTimer and the JNI timer want the main thread: started from there (at once when on it).
+		if sync.current_thread_id() == g_main_thread {
+			g_backend.post_delayed(ms, t)
+			return
+		}
 		d := new(Post_After, nv_heap())
 		d^ = {ms, t}
 		hop := new(Timer, nv_heap())
@@ -410,6 +416,8 @@ post_after_start :: proc(user: rawptr) {
 
 // The context `run` was called with, on the main thread; post_main's callbacks run with it.
 @(private) g_main_ctx: runtime.Context
+@(private) g_main_thread: int // run's thread, where post_after starts its timer without a hop
+_ :: sync // only Windows and Android use it
 
 // The title shown in the page's bar; "" for a dead handle. Valid until the next page_set_title or
 // the pop: clone it to keep it.

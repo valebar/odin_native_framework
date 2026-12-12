@@ -320,6 +320,27 @@ Tt_Async :: struct {
 	body:   string,
 }
 
+// settle waits for no timer ahead, a 16 ms chain included (Windows' post_after hop was due at once).
+@(test)
+test_tester_settle_leaves_timers_ahead :: proc(t: ^testing.T) {
+	ticks := 0
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, {title = "Ticks", user = &ticks, build = proc(user: rawptr, _: Page_Handle) -> View {
+		tick :: proc(user: rawptr) {
+			n := (^int)(user)
+			n^ += 1
+			if n^ < 3 do post_after(16, tick, user)
+		}
+		post_after(16, tick, user)
+		return view(label_create({text = "ticks"}))
+	}})
+	testing.expect(t, tester_settle(w))
+	testing.expect_value(t, ticks, 0)
+	tester_pump(w, 100)
+	testing.expect_value(t, ticks, 3)
+}
+
 @(test)
 test_tester_timers_and_http :: proc(t: ^testing.T) {
 	a: Tt_Async

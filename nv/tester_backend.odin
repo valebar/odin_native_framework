@@ -1154,7 +1154,7 @@ core_reset :: proc() {
 	g_nav_building, g_callback_depth, g_cb_depth = 0, 0, 0
 	g_nav_pop_waiting, g_nav_pop_root, g_nav_popping, g_nav_done_inside = nil, false, false, false
 	g_lifecycle, g_quit, g_modifiers = {}, {}, {}
-	g_main_ctx = {}
+	g_main_ctx, g_main_thread = {}, 0
 	g_scope_override, g_scopes_retired = nil, {}
 	g_progress, g_scaffolds, g_canvas_lists = nil, nil, nil
 	g_slots, g_slot_free = {}, 0
