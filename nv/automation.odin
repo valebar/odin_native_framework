@@ -45,7 +45,7 @@ Auto_Widget :: struct {
 
 Auto_Tag :: struct {
 	view:                View,
-	type, key, tooltip:  string, // in its page's scope
+	type, key, tooltip:  string, // nv_heap: a later view_set_auto replaces them from any scope
 }
 
 // What a canvas's last draw recorded: the items and their strings, reused by the next draw.
@@ -125,10 +125,20 @@ auto_canvas_free :: proc(h: ^Canvas_State) {
 }
 
 auto_tag_dispose :: proc(data: rawptr) {
-	#reverse for t, i in g_auto.tags do if t == data {
+	t := (^Auto_Tag)(data)
+	delete(t.type, nv_heap())
+	delete(t.key, nv_heap())
+	delete(t.tooltip, nv_heap())
+	#reverse for x, i in g_auto.tags do if x == t {
 		ordered_remove(&g_auto.tags, i)
 		return
 	}
+}
+
+auto_tag_set :: proc(dst: ^string, s: string) {
+	if dst^ == s do return
+	delete(dst^, nv_heap())
+	dst^ = strings.clone(s, nv_heap())
 }
 
 auto_widget_of :: proc(v: View) -> (Auto_Widget, bool) {

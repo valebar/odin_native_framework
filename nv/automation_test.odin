@@ -174,3 +174,34 @@ test_automation_registry :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(g_auto.widgets), 1)
 	testing.expect_value(t, len(g_auto.tags), 0)
 }
+
+// A second view_set_auto for a view replaces its tag (a tooltip only when given), from any page.
+@(test)
+test_automation_tag_replaced :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	f: Auto_Fixture
+	defer auto_test_end(&f)
+	auto_test_begin(&f)
+	g_auto_backend.rect = proc(v: View) -> ([4]f64, bool) { return {0, 0, 100, 20}, true } // no fixture page
+	g_auto_backend.hit = proc(x, y: f64, click: bool) -> View { return nil }
+	@(static) kept: Label_Handle
+	run({title = "Root", build = proc(_: rawptr, _: Page_Handle) -> View {
+		kept = label_create({text = "pill"})
+		view_set_auto(kept, "", key = "k", tooltip = "Old")
+		return view(kept)
+	}})
+	push({title = "A", build = proc(_: rawptr, _: Page_Handle) -> View { return view(label_create({text = "a"})) }})
+	view_set_auto(kept, "Pill", tooltip = "New") // while A is the current scope
+	view_set_auto(kept, "Pill", key = "k2")
+	testing.expect_value(t, len(g_auto.tags), 1)
+	pop()
+	mock_retire_parked()
+	els := automation_snapshot(context.temp_allocator)
+	testing.expect(t, auto_find(els, "Old") == nil)
+	e := auto_find(els, "New")
+	if testing.expect(t, e != nil) {
+		testing.expect_value(t, e.type, "Pill")
+		testing.expect_value(t, e.key, "k2")
+	}
+}

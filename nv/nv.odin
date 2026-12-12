@@ -3601,15 +3601,24 @@ auto_region :: proc(p: ^Painter, kind: Auto_Kind, x, y, w, h: f64, type := "", k
 // Tags a view for automation_snapshot, as a type (a page's body: "LivePage"), a key or a tooltip.
 // Call it while the page the view belongs to is the one being built (or the top page): the tag
 // goes with that page's widgets. A `tooltip` is also the view's native tooltip, automation or not
-// (hover on the desktops, a long press on Android; none on iOS).
+// (hover on the desktops, a long press on Android; none on iOS). Called again for the same view, it
+// replaces the tag's type and key, and its tooltip when one is given (a native one stays).
 view_set_auto :: proc(handle: Handle($T), type: string, key := "", tooltip := "", loc := #caller_location) {
 	v := view_of(handle, "view_set_auto", loc)
 	if v == nil do return
 	if tooltip != "" do g_backend.view_set_tooltip(v, tooltip)
 	if !g_auto.on do return
-	a := scope_allocator(scope_current())
+	#reverse for t in g_auto.tags do if t.view == v {
+		auto_tag_set(&t.type, type)
+		auto_tag_set(&t.key, key)
+		if tooltip != "" do auto_tag_set(&t.tooltip, tooltip)
+		return
+	}
 	t := scope_new_in(Auto_Tag)
-	t^ = {v, strings.clone(type, a), strings.clone(key, a), strings.clone(tooltip, a)}
+	t^ = {view = v}
+	auto_tag_set(&t.type, type)
+	auto_tag_set(&t.key, key)
+	auto_tag_set(&t.tooltip, tooltip)
 	append_auto(&g_auto.tags, t)
 	scope_on_dispose(auto_tag_dispose, t)
 }
