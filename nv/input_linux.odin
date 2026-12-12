@@ -84,6 +84,7 @@ input_multi_init :: proc(h: ^Input_State) {
 	gx_scrolled_window_set_child(sw, tv)
 	if !h.input.plain do gx_scrolled_window_set_frame(sw)
 	// `lines` lines of the view's font: the natural height, which the content never grows.
+	theme_css_flush() // the style class's font
 	layout := gtk_widget_create_pango_layout(tv, "Ag")
 	lw, lh: i32
 	pango_layout_get_pixel_size(layout, &lw, &lh)

@@ -26,6 +26,7 @@ import "core:strings"
 	styles:    map[Style_Key]int, // class index by style
 	rules:     strings.Builder,    // the rules of those classes
 	gsettings: gpointer,           // GSettings for org.gnome.desktop.interface; nil without the schema
+	css_dirty: bool,               // a reload is due (theme_css_flush)
 }
 
 @(private)
@@ -101,10 +102,27 @@ style_widget :: proc(w: ^GtkWidget, s: Text_Style) {
 	gx_add_css_class(w, fmt.ctprintf("nv-s%d", index))
 }
 
-// NV_CSS (app_linux.odin), the accent and the style classes. The provider is replaced as a whole.
+// NV_CSS (app_linux.odin), the accent and the style classes. The provider is replaced as a whole,
+// once for a batch of changes (each reload parses the whole sheet and restyles the window): before
+// GTK next measures a widget (a style class sets its font), else in an idle ahead of the resize
+// and the paint.
 @(private)
 theme_css_reload :: proc() {
-	if g_theme_linux.css == nil do return
+	if g_theme_linux.css == nil || g_theme_linux.css_dirty do return
+	g_theme_linux.css_dirty = true
+	g_idle_add_full(G_PRIORITY_HIGH_IDLE, proc "c" (_: gpointer) -> gboolean {
+		context = g_linux.ctx
+		callback_enter()
+		defer callback_exit()
+		theme_css_flush()
+		return G_SOURCE_REMOVE
+	}, nil, nil)
+}
+
+@(private)
+theme_css_flush :: proc() {
+	if !g_theme_linux.css_dirty do return
+	g_theme_linux.css_dirty = false
 	b: strings.Builder
 	strings.builder_init(&b, context.temp_allocator)
 	strings.write_string(&b, NV_CSS)

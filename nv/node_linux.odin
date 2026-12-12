@@ -18,6 +18,7 @@ _view_place :: proc(v: View, r: Rect) {
 
 // The natural size, without a size request the backend set (a bar view's).
 _view_measure :: proc(v: View) -> [2]f64 {
+	theme_css_flush() // a new style class may set the font
 	w := (^GtkWidget)(v)
 	rw, rh: i32
 	gtk_widget_get_size_request(w, &rw, &rh)

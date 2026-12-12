@@ -136,6 +136,7 @@ PANGO_WRAP_WORD_CHAR :: i32(2)
 G_APPLICATION_DEFAULT_FLAGS :: i32(0)
 G_APPLICATION_NON_UNIQUE    :: i32(1 << 5)
 G_SOURCE_REMOVE             :: gboolean(false)
+G_PRIORITY_HIGH_IDLE        :: 100 // ahead of GTK's resize (+10) and paint (+20)
 // GDK_PRIORITY_REDRAW (G_PRIORITY_HIGH_IDLE + 20): the frame clock's paint.
 GDK_PRIORITY_REDRAW         :: 120
 GTK_INVALID_LIST_POSITION   :: guint(0xffffffff)

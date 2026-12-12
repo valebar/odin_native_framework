@@ -59,8 +59,10 @@ g_tip: struct {
 	press:        ^Canvas_State,
 	px, py:       f64,
 	press_gen:    uintptr,
-	// The bubble: its canvas, and whether its press still holds it.
+	// The bubble: its canvas (or the native view whose own tooltip it shows), and whether its
+	// press still holds it.
 	bubble:       ^Canvas_State,
+	bubble_view:  View,
 	bubble_held:  bool,
 	bubble_gen:   uintptr,
 }
@@ -284,13 +286,29 @@ tip_long_press :: proc(data: rawptr) {
 	g_backend.tip_bubble(h, text, rect)
 }
 
+// A native view's own tooltip held by touch (iOS's long press; Android's is the platform's): on
+// `began` the backend shows the bubble after this; the press's end lets it go TIP_HIDE_MS later.
+tip_view_press :: proc(v: View, began: bool) {
+	if began {
+		tip_bubble_hide()
+		g_tip.press = nil
+		g_tip.bubble_view, g_tip.bubble_held = v, true
+		g_tip.bubble_gen += 1
+		return
+	}
+	if g_tip.bubble_view == v && g_tip.bubble_held {
+		g_tip.bubble_held = false
+		post_after_as(TIP_HIDE_MS, tip_bubble_expire, rawptr(g_tip.bubble_gen), "")
+	}
+}
+
 tip_bubble_expire :: proc(data: rawptr) {
 	if uintptr(data) == g_tip.bubble_gen do tip_bubble_hide()
 }
 
 tip_bubble_hide :: proc() {
-	if g_tip.bubble == nil do return
-	g_tip.bubble, g_tip.bubble_held = nil, false
+	if g_tip.bubble == nil && g_tip.bubble_view == nil do return
+	g_tip.bubble, g_tip.bubble_view, g_tip.bubble_held = nil, nil, false
 	g_tip.bubble_gen += 1
 	g_backend.tip_bubble(nil, "", {})
 }

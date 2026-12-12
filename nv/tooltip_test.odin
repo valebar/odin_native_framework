@@ -127,6 +127,36 @@ test_tooltip_long_press :: proc(t: ^testing.T) {
 	expect_log(t, "post_delayed 500", "tip_bubble_show Over [30, 30, 40, 40]", "post_delayed 1500", "tip_bubble_hide")
 }
 
+// A native view's own tooltip held by touch (iOS): its end lets the bubble go TIP_HIDE_MS later; a
+// canvas's press or another view's takes it away at once, and a stale timer does nothing.
+@(test)
+test_tooltip_view_press :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	mt := Mock_Tips{tips = true}
+	defer delete(mt.kinds)
+	run({title = "T", build = mock_tips_page, user = &mt})
+	h := mt.canvas
+	canvas_draw_notify(h, nil, 200, 200)
+	mock_log_clear()
+	a, b := View(uintptr(1)), View(uintptr(2)) // tip_view_press only compares them
+
+	tip_view_press(a, true)
+	tip_view_press(b, false) // not its press
+	tip_view_press(a, false)
+	mock_fire_timers()
+	expect_log(t, "post_delayed 1500", "tip_bubble_hide")
+
+	tip_view_press(a, true)
+	tip_view_press(a, false)
+	tip_view_press(b, true) // hides a's at once
+	mock_fire_timers()      // a's timer is stale
+	canvas_pointer_notify(h, .Down, 150, 150, touch = true) // hides b's
+	canvas_pointer_notify(h, .Up, 150, 150, touch = true)
+	expect_log(t, "post_delayed 1500", "tip_bubble_hide", "tip_bubble_hide")
+	testing.expect(t, g_tip.bubble_view == nil, "none left")
+}
+
 // Hover arms the native tooltip per area; a press or a scroll takes it away until the pointer
 // leaves the area; a redraw that moves the area away takes it away too.
 @(test)

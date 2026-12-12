@@ -54,6 +54,7 @@ label_spacing_attrs :: proc(label: ^GtkWidget, s: Text_Style, wrap: bool) {
 	if s.line_height > 0 && line_height_new != nil {
 		size := s.size
 		if size <= 0 {
+			theme_css_flush() // the classes' font (GTK 3's .title-4)
 			ctx := gtk_widget_get_pango_context(label)
 			desc := pango_context_get_font_description(ctx)
 			size = f64(pango_font_description_get_size(desc)) / PANGO_SCALE
@@ -76,6 +77,7 @@ _label_update :: proc(h: ^Label_State, parts: Label_Parts) {
 // Whole px, rounded down: the lines never break wider than the frame GTK allocates.
 @(private)
 _label_measure_wrapped :: proc(h: ^Label_State, width: f64) -> f64 {
+	theme_css_flush()
 	_, natural := gx_measure((^GtkWidget)(h.root), .Vertical, max(i32(math.floor(width + 1e-6)), 1))
 	return f64(natural)
 }
