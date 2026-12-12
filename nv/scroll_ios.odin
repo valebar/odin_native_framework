@@ -20,7 +20,7 @@ _scroll_init :: proc(h: ^Scroll_State) {
 _scroll_update :: proc(h: ^Scroll_State, parts: Scroll_Parts) {
 	sv := (^NS.Object)(h.root)
 	if .Content in parts {
-		send(nil, sv, "setContentSize:", NS.Size{NS.Float(h.content.x), NS.Float(h.content.y)})
+		send(nil, sv, "setContentSize:", NS.Size{0, NS.Float(h.content.y)}) // no width: a frame rounded narrower would pan sideways
 		limit := max(h.content.y - h.viewport.y, 0) // UIKit leaves the offset past a shrunk content
 		if _scroll_offset(h) > limit do send(nil, sv, "setContentOffset:animated:", NS.Point{0, NS.Float(limit)}, NS.BOOL(false))
 	}

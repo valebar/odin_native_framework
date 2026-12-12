@@ -53,6 +53,7 @@ content_view_new :: proc(frame: NS.Rect) -> ^AK.View {
 		cls = OBJC.objc_allocateClassPair(intrinsics.objc_find_class("NSView"), "NVContentView", 0)
 		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("viewDidChangeEffectiveAppearance"), auto_cast content_appearance_changed, "v@:")
 		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("nvWindowDidResize:"), auto_cast content_window_resized, "v@:@")
+		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("nvScrollerStyleChanged:"), auto_cast content_scroller_style_changed, "v@:@")
 		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("isFlipped"), auto_cast canvas_yes, "B@:")
 		OBJC.class_addMethod(cls, intrinsics.objc_find_selector("setFrameSize:"), auto_cast content_set_frame_size, "v@:{CGSize=dd}")
 		OBJC.objc_registerClassPair(cls)
@@ -67,6 +68,16 @@ content_window_resized :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
 	context = g_macos.ctx
 	frame := send(NS.Rect, (^NS.Object)(self), "frame")
 	window_size_notify(f64(frame.size.width), f64(frame.size.height))
+}
+
+// Legacy and overlay scrollers swapped (a mouse plugged in): a Scroll's child takes the bar's width
+// again (_scroll_bar_width).
+@(private)
+content_scroller_style_changed :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
+	context = g_macos.ctx
+	callback_enter()
+	defer callback_exit()
+	g_layout_dirty = true
 }
 
 // The pages take the content view's size; the dialog cards stay centred.

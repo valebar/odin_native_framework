@@ -66,6 +66,7 @@ _run :: proc() {
 	// NSWindowDidResizeNotification: zooms and full screen too.
 	center := send(^NS.Object, objc_class_object("NSNotificationCenter"), "defaultCenter")
 	send(nil, center, "addObserver:selector:name:object:", content, intrinsics.objc_find_selector("nvWindowDidResize:"), ns_string("NSWindowDidResizeNotification"), wnd)
+	send(nil, center, "addObserver:selector:name:object:", content, intrinsics.objc_find_selector("nvScrollerStyleChanged:"), ns_string("NSPreferredScrollerStyleDidChangeNotification"), NS.id(nil))
 	content->release() // the window owns it
 	g_macos.content = content
 	nav_install_back_button()

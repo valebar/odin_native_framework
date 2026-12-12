@@ -25,6 +25,7 @@ const S = (p, n) => mem.loadString(p, n);
 // ---- elements ----
 
 const els = [null]; // id -> element; 0 is nil
+const keptScroll = new WeakMap(); // a Scroll's scrollTop while it is under a hidden view (js_hidden)
 const freeIds = [];
 
 function put(el) {
@@ -758,7 +759,16 @@ const imports = {
 		if (on && name === "nv-below") releaseHidden(); // a pushed page covers this one
 	},
 	js_hidden: (id, on) => {
-		els[id].classList.toggle("nv-hidden", !!on);
+		const el = els[id];
+		// display: none drops a scroller's offset: a Scroll inside keeps it (once it renders again).
+		const scrolls = [el, ...el.querySelectorAll(".nv-scroll")].filter((s) => s.classList.contains("nv-scroll"));
+		if (on) for (const s of scrolls) if (s.scrollTop > 0) keptScroll.set(s, s.scrollTop);
+		el.classList.toggle("nv-hidden", !!on);
+		if (!on) for (const s of scrolls) {
+			if (!keptScroll.has(s) || s.getClientRects().length === 0) continue; // still under a hidden one
+			s.scrollTop = keptScroll.get(s);
+			keptScroll.delete(s);
+		}
 		if (on) releaseHidden();
 		else redrawStale();
 	},

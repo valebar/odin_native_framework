@@ -14,6 +14,7 @@ _scroll_init :: proc(h: ^Scroll_State) {
 	send(nil, sv, "setAutohidesScrollers:", NS.BOOL(true))
 	send(nil, sv, "setDrawsBackground:", NS.BOOL(false))
 	send(nil, sv, "setAutomaticallyAdjustsContentInsets:", NS.BOOL(false))
+	send(nil, sv, "setHorizontalScrollElasticity:", NS.Integer(1)) // none: a frame rounded narrower than the content must not bounce sideways
 	doc := objc_own(flipped_view_new())
 	send(nil, doc, "addSubview:", (^NS.Object)(h.scroll.child)) // retains it; the child's +1 belongs to its creator's scope
 	scroll_view_set_document_view(sv, (^AK.View)(doc))

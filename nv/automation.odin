@@ -182,12 +182,15 @@ auto_drag_step :: proc(data: rawptr) {
 	free(d, nv_heap())
 }
 
-// The view's rect cut to the window, and uncut; shown when it is on screen and some of it is in
-// the window.
+// The view's rect cut to the window and to every Scroll around it, and uncut; shown when it is on
+// screen and some of it is in view (native views don't clip to the Scroll's viewport here).
 auto_shown :: proc(v: View, win: [4]f64) -> (cut, whole: [4]f64, shown: bool) {
 	r, on := g_auto_backend.rect(v)
 	if !on do return {}, {}, false
 	cut = auto_intersect(r, win)
+	for w in g_auto.widgets do if w.kind == .Scroll && w.root != v && g_auto_backend.within(v, w.root) {
+		if sr, ok := g_auto_backend.rect(w.root); ok do cut = auto_intersect(cut, sr)
+	}
 	return cut, r, cut[2] > 0 && cut[3] > 0
 }
 
