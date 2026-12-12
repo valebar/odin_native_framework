@@ -7,7 +7,9 @@ package nv
 // area clears its rectangle so the GL shows through; GTK's widgets over it stay on top. Limits: the
 // GL clears to the window's background, not what lies under the canvas (a canvas without input,
 // an overlay, draws with cairo instead: canvas_linux.odin), and the subsurface isn't clipped by a
-// scrolled parent. Without libwayland-egl or EGL GLES 3 the canvas is a GtkGLArea.
+// scrolled parent. Without libwayland-egl or EGL GLES 3 the canvas is a GtkGLArea. Every canvas
+// draws with one EGL context and one nanovg context (its fonts, atlas and shaders once): a context of
+// its own cost ~2 MB of malloc per shown canvas on GTK 3 in a VM.
 
 import "core:dynlib"
 import "core:log"
@@ -19,11 +21,10 @@ _ :: dynlib // GTK 3 only
 _ :: log
 _ :: gl
 
-// A canvas's subsurface; its surfaces exist while the area is mapped, the context until disposal.
+// A canvas's subsurface; its surfaces exist while the area is mapped.
 Wl_Gl :: struct {
 	surface, subsurface, egl_window: rawptr,
 	egl_surface:     egl.Surface,
-	ctx:             egl.Context,
 	parent:          rawptr, // the toplevel's wl_surface it lies under
 	x, y, w, h, scale: i32,
 	bg:              Color,  // the window's background: what a transparent pixel would show
@@ -85,6 +86,10 @@ Wl_Lib :: struct {
 	dpy:             egl.Display,
 	config:          egl.Config,
 	state:           enum {Untried, Ready, Failed},
+	ctx:             egl.Context, // every canvas's, made at the first one's first frame
+	canvases:        int,         // not yet disposed; the last one takes ctx and vg along
+	vg:              Gl_Vg,       // ctx's nanovg state, as long as ctx
+	vg_failed:       bool,
 }
 
 @(private = "file") g_wl: Wl_Lib
@@ -202,6 +207,7 @@ wl_gl_init :: proc(h: ^Canvas_State) -> bool {
 	c := (^Gl_Canvas)(h.extra)
 	c.wl = scope_new_in(Wl_Gl)
 	c.direct = true
+	g_wl.canvases += 1
 	area := gtk_drawing_area_new()
 	gtk_widget_show(area)
 	gtk_widget_set_hexpand(area, true)
@@ -288,20 +294,23 @@ wl_place :: proc(h: ^Canvas_State, area: ^GtkWidget) -> bool {
 	if w.egl_window == nil {
 		w.egl_window = g_wl.egl_create(w.surface, aw * s, ah * s)
 		w.egl_surface = egl.CreateWindowSurface(g_wl.dpy, g_wl.config, egl.NativeWindowType(w.egl_window), nil)
-		if w.ctx == nil {
+		if g_wl.ctx == egl.NO_CONTEXT {
 			attrs := [?]i32{egl.CONTEXT_CLIENT_VERSION, 3, egl.NONE}
-			w.ctx = egl.CreateContext(g_wl.dpy, g_wl.config, egl.NO_CONTEXT, &attrs[0])
+			g_wl.ctx = egl.CreateContext(g_wl.dpy, g_wl.config, egl.NO_CONTEXT, &attrs[0])
 		}
-		if w.egl_surface == egl.NO_SURFACE || w.ctx == egl.NO_CONTEXT {
+		if w.egl_surface == egl.NO_SURFACE || g_wl.ctx == egl.NO_CONTEXT {
 			gl_warn_once("nv: no EGL GLES 3 surface or context for a GPU canvas; it stays empty")
 			return false
 		}
-		egl.MakeCurrent(g_wl.dpy, w.egl_surface, w.egl_surface, w.ctx)
+		egl.MakeCurrent(g_wl.dpy, w.egl_surface, w.egl_surface, g_wl.ctx)
 		egl.SwapInterval(g_wl.dpy, 0) // paced by the frame clock: a swap never waits for the compositor
 		if c.vg == nil {
-			gl_load()
-			gl_vg_make(c, {.ANTI_ALIAS, .GLES})
-			c.gles = true
+			if g_wl.vg.vg == nil && !g_wl.vg_failed {
+				gl_load()
+				gl_vg_make(&g_wl.vg, {.ANTI_ALIAS, .GLES})
+				g_wl.vg_failed = g_wl.vg.vg == nil
+			}
+			gl_attach(c, &g_wl.vg)
 		}
 	} else {
 		g_wl.egl_resize(w.egl_window, aw * s, ah * s, 0, 0)
@@ -330,8 +339,8 @@ on_wl_top_changed :: proc "c" (top: ^GtkWidget) {
 wl_gl_render :: proc(h: ^Canvas_State) {
 	c := (^Gl_Canvas)(h.extra)
 	w := c.wl
-	if w == nil || w.egl_surface == egl.NO_SURFACE || w.ctx == egl.NO_CONTEXT do return
-	if !egl.MakeCurrent(g_wl.dpy, w.egl_surface, w.egl_surface, w.ctx) do return
+	if w == nil || w.egl_surface == egl.NO_SURFACE || g_wl.ctx == egl.NO_CONTEXT do return
+	if !egl.MakeCurrent(g_wl.dpy, w.egl_surface, w.egl_surface, g_wl.ctx) do return
 	fb_w, fb_h := w.w * w.scale, w.h * w.scale
 	gl.Viewport(0, 0, fb_w, fb_h)
 	gl_frame(h, c, w.w, w.h, fb_w, fb_h, w.bg)
@@ -357,18 +366,22 @@ wl_gl_dispose :: proc(h: ^Canvas_State) {
 	w := c.wl
 	if w == nil do return
 	w.gone = true
-	if w.ctx != egl.NO_CONTEXT {
-		// nanovg's GL objects go in their context: with the surface, else surfaceless. Without
-		// surfaceless support none is current, so no other canvas's objects go (DestroyContext
-		// frees them).
-		if !egl.MakeCurrent(g_wl.dpy, w.egl_surface, w.egl_surface, w.ctx) {
+	g_wl.canvases -= 1
+	if c.g != nil do gl_release(c, later = true) // at another canvas's next frame, or just below
+	if g_wl.canvases == 0 && g_wl.ctx != egl.NO_CONTEXT {
+		// nanovg's GL objects go in the context, with the surface, else surfaceless. Without
+		// surfaceless support none is current (DestroyContext frees them).
+		if !egl.MakeCurrent(g_wl.dpy, w.egl_surface, w.egl_surface, g_wl.ctx) {
 			egl.MakeCurrent(g_wl.dpy, egl.NO_SURFACE, egl.NO_SURFACE, egl.NO_CONTEXT)
 		}
-		gl_release(c)
+		gl_vg_destroy(&g_wl.vg)
+		wl_drop_surfaces(w)
+		egl.DestroyContext(g_wl.dpy, g_wl.ctx)
+		g_wl.ctx = egl.NO_CONTEXT
+		g_wl.vg_failed = false
+	} else {
+		wl_drop_surfaces(w)
 	}
-	wl_drop_surfaces(w)
-	if w.ctx != egl.NO_CONTEXT do egl.DestroyContext(g_wl.dpy, w.ctx)
-	w.ctx = egl.NO_CONTEXT
 }
 
 } else {

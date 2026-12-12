@@ -10,7 +10,8 @@ package nv
 // without a font the face fontconfig matches for sans-serif. A canvas that takes no pointer or
 // wheel is not a pointer target, so an overlaid chart lets the page under it scroll and tap.
 // Every GL area has its own context: its nanovg context is made at realize and goes at
-// unrealize, with the fonts and images it uploaded. The area takes desktop GL (3.2 core) or GLES
+// unrealize, with the fonts and images it uploaded. GTK 3's Wayland subsurfaces
+// (canvas_wl_gtk3_linux.odin) share one EGL context and one nanovg context. The area takes desktop GL (3.2 core) or GLES
 // (3.0), whichever GDK makes: embedded GPUs such as the AM62's PowerVR have only GLES, and GDK
 // prefers it on some desktops too (GDK_DISABLE=gles-api turns it off). GTK 3 makes GLES only when
 // GDK_GL=gles is in the environment at startup (a process-wide choice: its area's use-es setting
@@ -90,34 +91,50 @@ foreign fc_gl {
 // Per-canvas GL state (Canvas_State.extra for a gpu canvas); Painter.native points at it.
 Gl_Canvas :: struct {
 	using base: Linux_Canvas,
-	vg:         ^nvg.Context,
-	fonts:      map[^Font]int,  // the context's fontstash ids of loaded fonts
-	sys_fonts:  map[string]int, // and of fontconfig's faces, by "sans-serif:bold:italic"
-	images:     map[rawptr]Gl_Image, // the context's images of the bitmaps drawn (by their cairo surface)
-	em:         map[int]f32,    // per fontstash id: its line height per em (fontstash sizes by line height)
-	gen:        int,            // draws; an image not drawn in the last one is deleted
-	gles:       bool,
-	view:       [2]f32,         // this draw's size in points, its pixel ratio and framebuffer height
+	g:          ^Gl_Vg,       // its GL context's nanovg state: &own, or the subsurfaces' shared one
+	vg:         ^nvg.Context, // g.vg, nil until made
+	own:        Gl_Vg,        // a GtkGLArea's (GDK makes a context per area)
+	gen:        int,          // draws; an image of its own not drawn in the last one is deleted
+	view:       [2]f32,       // this draw's size in points, its pixel ratio and framebuffer height
 	ratio:      f32,
 	fb_h:       i32,
-	trace:      Gl_Trace,
+	// stroke_trace's buffers, one per trace of the draw: the PowerVR draws at the frame's end, and a
+	// buffer refilled in between lost the earlier traces' vertices.
+	vbos:       [dynamic]u32,
+	used:       int,
 	target:     i32, // GTK 4: the texture the last render drew into (gl_retarget)
 	scratch:    [2]u32, // gl_retarget's 1×1 texture and framebuffer, made at its first use
 	wl:         ^Wl_Gl, // GTK 3 on Wayland: the subsurface it draws into (canvas_wl_gtk3_linux.odin), else nil
 }
 
-// stroke_trace's quads: a program of its own (a position and the distance from the line in pixels),
-// created at the first one.
+// A nanovg context in one GL context and what it uploaded: one font atlas, one copy of the shaders
+// and fonts for every canvas drawing in it.
+Gl_Vg :: struct {
+	vg:          ^nvg.Context,
+	fonts:       map[^Font]int,  // fontstash ids of loaded fonts
+	sys_fonts:   map[string]int, // and of fontconfig's faces, by "sans-serif:bold:italic"
+	em:          map[int]f32,    // per fontstash id: its line height per em (fontstash sizes by line height)
+	images:      map[Gl_Image_Key]Gl_Image, // the bitmaps drawn, per canvas
+	gles:        bool,
+	trace:       Gl_Trace,
+	users:       int,           // canvases drawing with it
+	dead_images: [dynamic]int,  // a disposed canvas's, deleted at the next frame (no context current then)
+	dead_vbos:   [dynamic]u32,
+}
+
+// stroke_trace's program (a position and the distance from the line in pixels), made at the first one.
 Gl_Trace :: struct {
 	tried:          bool,
 	prog, vao:      u32,
-	// A buffer per trace of the draw: the PowerVR draws at the frame's end, and a buffer refilled
-	// in between lost the earlier traces' vertices.
-	vbos:           [dynamic]u32,
-	used:           int,
 	u_view:         i32,
 	u_color:        i32,
 	u_half:         i32,
+}
+
+// A bitmap's texture is its canvas's: it goes when that canvas stops drawing it.
+Gl_Image_Key :: struct {
+	owner: ^Gl_Canvas,
+	surf:  rawptr, // its cairo surface, + 1 for nearest sampling
 }
 
 // A bitmap's texture: the bitmap's version and size it was uploaded with, the draw it was last in.
@@ -212,12 +229,12 @@ on_gl_realize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 			return
 		}
 		flags += {.GLES}
-		c.gles = true
 	} else if gdk_gl_context_is_legacy(glc) {
 		gl_warn_once("a GPU canvas needs an OpenGL 3.2 core context (the driver gave a legacy one); it stays empty")
 		return
 	}
-	gl_vg_make(c, flags)
+	gl_vg_make(&c.own, flags)
+	gl_attach(c, &c.own)
 }
 
 gl_load :: proc() {
@@ -226,14 +243,22 @@ gl_load :: proc() {
 	g_gl_loaded = true
 }
 
-// The canvas's nanovg context, in the current GL context.
-gl_vg_make :: proc(c: ^Gl_Canvas, flags: nvgl.CreateFlags) {
-	c.vg = nvgl.Create(flags)
-	if c.vg == nil {
+// g's nanovg context, in the current GL context.
+gl_vg_make :: proc(g: ^Gl_Vg, flags: nvgl.CreateFlags) {
+	g.gles = .GLES in flags
+	g.vg = nvgl.Create(flags)
+	if g.vg == nil {
 		gl_warn_once("nanovg's shaders didn't build for a GPU canvas (the log is above); it stays empty")
 		return
 	}
-	c.vg.fs.callbackResize = gl_atlas_resized
+	g.vg.fs.callbackResize = gl_atlas_resized
+}
+
+// c draws with g's nanovg context from now on (none when it didn't build).
+gl_attach :: proc(c: ^Gl_Canvas, g: ^Gl_Vg) {
+	if c.g != nil || g.vg == nil do return
+	c.g, c.vg = g, g.vg
+	g.users += 1
 }
 
 // GTK 3 reads GDK_GL once, as GTK starts: "gles" among its comma-separated flags makes GLES.
@@ -289,28 +314,56 @@ on_gl_unrealize :: proc "c" (area: ^GtkWidget, user: gpointer) {
 	gl_release((^Gl_Canvas)(h.extra))
 }
 
-gl_release :: proc(c: ^Gl_Canvas) {
-	if c.vg != nil {
-		for _, im in c.images do nvg.DeleteImage(c.vg, im.id)
-		nvgl.Destroy(c.vg)
-		c.vg = nil
-	}
-	if c.trace.prog != 0 {
-		gl.DeleteProgram(c.trace.prog)
-		gl.DeleteVertexArrays(1, &c.trace.vao)
-	}
-	if len(c.trace.vbos) > 0 do gl.DeleteBuffers(i32(len(c.trace.vbos)), raw_data(c.trace.vbos))
+// c stops drawing with its nanovg context. Its textures and buffers go now, in the current GL
+// context, and the last canvas takes the nanovg context along; with `later` they go at that
+// context's next frame, and the nanovg context stays (gl_vg_destroy).
+gl_release :: proc(c: ^Gl_Canvas, later := false) {
 	if c.scratch[1] != 0 do gl.DeleteFramebuffers(1, &c.scratch[1])
 	if c.scratch[0] != 0 do gl.DeleteTextures(1, &c.scratch[0])
 	c.scratch, c.target = {}, 0
-	delete(c.trace.vbos)
-	c.trace = {}
-	delete(c.fonts)
-	for k in c.sys_fonts do delete(k)
-	delete(c.sys_fonts)
-	delete(c.images)
-	delete(c.em)
-	c.fonts, c.sys_fonts, c.images, c.em = {}, {}, {}, {}
+	if g := c.g; g != nil {
+		for key, im in g.images do if key.owner == c {
+			if later do append(&g.dead_images, im.id)
+			else do nvg.DeleteImage(g.vg, im.id)
+			delete_key(&g.images, key)
+		}
+		if later do append(&g.dead_vbos, ..c.vbos[:])
+		else if len(c.vbos) > 0 do gl.DeleteBuffers(i32(len(c.vbos)), raw_data(c.vbos))
+		c.g, c.vg = nil, nil
+		g.users -= 1
+		if g.users == 0 && !later do gl_vg_destroy(g)
+	}
+	delete(c.vbos)
+	c.vbos, c.used = {}, 0
+}
+
+// Disposed canvases' textures and buffers, in g's GL context (current).
+gl_flush_dead :: proc(g: ^Gl_Vg) {
+	for id in g.dead_images do nvg.DeleteImage(g.vg, id)
+	if len(g.dead_vbos) > 0 do gl.DeleteBuffers(i32(len(g.dead_vbos)), raw_data(g.dead_vbos))
+	clear(&g.dead_images)
+	clear(&g.dead_vbos)
+}
+
+// g's GL context current.
+gl_vg_destroy :: proc(g: ^Gl_Vg) {
+	if g.vg != nil {
+		gl_flush_dead(g)
+		for _, im in g.images do nvg.DeleteImage(g.vg, im.id)
+		nvgl.Destroy(g.vg)
+	}
+	if g.trace.prog != 0 {
+		gl.DeleteProgram(g.trace.prog)
+		gl.DeleteVertexArrays(1, &g.trace.vao)
+	}
+	delete(g.fonts)
+	for k in g.sys_fonts do delete(k)
+	delete(g.sys_fonts)
+	delete(g.images)
+	delete(g.em)
+	delete(g.dead_images)
+	delete(g.dead_vbos)
+	g^ = {}
 }
 
 @(private = "file")
@@ -367,19 +420,21 @@ gl_frame :: proc(h: ^Canvas_State, c: ^Gl_Canvas, w, ht, fb_w, fb_h: i32, clear:
 	gl.ClearColor(clear.r, clear.g, clear.b, clear.a)
 	gl.Clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
 	if c.vg == nil || w <= 0 || ht <= 0 do return
+	g := c.g
+	if len(g.dead_images) > 0 || len(g.dead_vbos) > 0 do gl_flush_dead(g)
 	ratio := f32(fb_w) / f32(w)
 	nvg.BeginFrame(c.vg, f32(w), f32(ht), ratio)
 	c.view, c.ratio, c.fb_h = {f32(w), f32(ht)}, ratio, fb_h
-	c.trace.used = 0
+	c.used = 0
 	c.drawing = true
 	c.gen += 1
 	canvas_draw_notify(h, c, f64(w), f64(ht))
 	c.drawing = false
 	nvg.EndFrame(c.vg)
-	// Images not drawn this time go.
-	for key, im in c.images do if im.gen != c.gen {
+	// Its images not drawn this time go.
+	for key, im in g.images do if key.owner == c && im.gen != c.gen {
 		nvg.DeleteImage(c.vg, im.id)
-		delete_key(&c.images, key)
+		delete_key(&g.images, key)
 	}
 }
 
@@ -537,7 +592,7 @@ gl_stroke_trace :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64)
 	}
 	vg.params.renderFlush(vg.params.userPtr)
 
-	t := &c.trace
+	t := &c.g.trace
 	gl.UseProgram(t.prog)
 	gl.Uniform2f(t.u_view, c.view.x, c.view.y)
 	gl.Uniform4f(t.u_color, color.r, color.g, color.b, color.a)
@@ -550,14 +605,14 @@ gl_stroke_trace :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64)
 		gl.Enable(gl.SCISSOR_TEST)
 		gl.Scissor(i32((m[4] - hw) * r), c.fb_h - i32((m[5] + hh) * r), i32(2 * hw * r + 0.5), i32(2 * hh * r + 0.5))
 	}
-	if t.used == len(t.vbos) {
+	if c.used == len(c.vbos) {
 		vbo: u32
 		gl.GenBuffers(1, &vbo)
-		append(&t.vbos, vbo)
+		append(&c.vbos, vbo)
 	}
 	gl.BindVertexArray(t.vao)
-	gl.BindBuffer(gl.ARRAY_BUFFER, t.vbos[t.used])
-	t.used += 1
+	gl.BindBuffer(gl.ARRAY_BUFFER, c.vbos[c.used])
+	c.used += 1
 	gl.BufferData(gl.ARRAY_BUFFER, len(verts) * size_of(f32), raw_data(verts), gl.STREAM_DRAW)
 	gl.EnableVertexAttribArray(0)
 	gl.EnableVertexAttribArray(1)
@@ -570,13 +625,13 @@ gl_stroke_trace :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64)
 	gl.UseProgram(0)
 }
 
-// The trace program, made once per canvas; false: it didn't build (nanovg strokes instead).
+// The trace program, made once per GL context; false: it didn't build (nanovg strokes instead).
 @(private = "file")
 gl_trace_ready :: proc(c: ^Gl_Canvas) -> bool {
-	t := &c.trace
+	t := &c.g.trace
 	if t.tried do return t.prog != 0
 	t.tried = true
-	head := c.gles ? "#version 300 es\nprecision highp float;\n" : "#version 150\n"
+	head := c.g.gles ? "#version 300 es\nprecision highp float;\n" : "#version 150\n"
 	vs := strings.concatenate({head, `uniform vec2 view;
 in vec2 pos;
 in float dist;
@@ -681,7 +736,7 @@ gl_font :: proc(c: ^Gl_Canvas, style: Text_Style) -> bool {
 	if id < 0 do return false
 	nvg.FontFaceId(vg, id)
 	// cairo's size is the em; fontstash's is ascent - descent (stbtt_ScaleForPixelHeight).
-	nvg.FontSize(vg, f32(style.size) * c.em[id])
+	nvg.FontSize(vg, f32(style.size) * c.g.em[id])
 	nvg.TextLetterSpacing(vg, f32(style.letter_spacing)) // after every glyph, as the advance counts it
 	nvg.TextAlign(vg, .LEFT, .BASELINE)
 	return true
@@ -689,23 +744,26 @@ gl_font :: proc(c: ^Gl_Canvas, style: Text_Style) -> bool {
 
 @(private = "file")
 gl_font_id :: proc(c: ^Gl_Canvas, f: ^Font) -> int {
-	if id, ok := c.fonts[f]; ok do return id
+	if id, ok := c.g.fonts[f]; ok do return id
 	bytes := (^[]u8)(f.extra)
 	id := -1
 	if bytes != nil {
 		name := strings.concatenate({f.family, f.italic ? ":i" : "", f.weight >= 600 ? ":b" : ""}, context.temp_allocator)
 		id = nvg.CreateFontMem(c.vg, name, bytes^, false)
-		if id >= 0 do c.em[id] = font_em_factor(bytes^)
+		if id >= 0 do c.g.em[id] = font_em_factor(bytes^)
 	}
-	c.fonts[f] = id
+	c.g.fonts[f] = id
 	return id
 }
+
+// fontconfig's files, read once for every nanovg context (fontstash keeps the bytes, no copy).
+@(private = "file") g_gl_font_files: map[string][]u8
 
 // fontconfig's sans-serif face for the weight and slant, by file.
 @(private = "file")
 gl_sys_font :: proc(c: ^Gl_Canvas, bold, italic: bool) -> int {
 	key := strings.concatenate({"sans-serif", bold ? ":bold" : "", italic ? ":italic" : ""}, context.temp_allocator)
-	if id, ok := c.sys_fonts[key]; ok do return id
+	if id, ok := c.g.sys_fonts[key]; ok do return id
 	id := -1
 	pat := FcNameParse(strings.clone_to_cstring(key, context.temp_allocator))
 	if pat != nil {
@@ -715,16 +773,23 @@ gl_sys_font :: proc(c: ^Gl_Canvas, bold, italic: bool) -> int {
 		if m := FcFontMatch(nil, pat, &res); m != nil {
 			file: cstring
 			if FcPatternGetString(m, "file", 0, &file) == 0 {
-				id = nvg.CreateFont(c.vg, key, string(file))
-				if data, err := os.read_entire_file(string(file), context.temp_allocator); id >= 0 && err == nil {
-					c.em[id] = font_em_factor(data)
+				data, have := g_gl_font_files[string(file)]
+				if !have {
+					if bytes, err := os.read_entire_file(string(file), context.allocator); err == nil {
+						data = bytes
+						g_gl_font_files[strings.clone(string(file))] = data
+					}
+				}
+				if data != nil {
+					id = nvg.CreateFontMem(c.vg, key, data, false)
+					if id >= 0 do c.g.em[id] = font_em_factor(data)
 				}
 			}
 			FcPatternDestroy(m)
 		}
 		FcPatternDestroy(pat)
 	}
-	c.sys_fonts[strings.clone(key)] = id
+	c.g.sys_fonts[strings.clone(key)] = id
 	return id
 }
 
@@ -764,8 +829,8 @@ gl_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, al
 	c := (^Gl_Canvas)(p.native)
 	surf := (^cairo_surface_t)(b.native)
 	if surf == nil do return
-	key := smooth ? rawptr(surf) : rawptr(uintptr(surf) + 1)
-	im, ok := c.images[key]
+	key := Gl_Image_Key{c, smooth ? rawptr(surf) : rawptr(uintptr(surf) + 1)}
+	im, ok := c.g.images[key]
 	if !ok || im.version != b.version || im.w != b.width || im.h != b.height {
 		cairo_surface_flush(surf)
 		stride := int(cairo_image_surface_get_stride(surf))
@@ -791,7 +856,7 @@ gl_draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, al
 		im.version = b.version
 	}
 	im.gen = c.gen
-	c.images[key] = im
+	c.g.images[key] = im
 	id := im.id
 	paint := nvg.ImagePattern(f32(x), f32(y), f32(w), f32(h), 0, id, alpha)
 	nvg.BeginPath(c.vg)

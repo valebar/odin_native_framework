@@ -92,8 +92,12 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
 ## Order by speed and memory
 
 1. **nv web: hidden canvases give their bitmaps back.** Done on `web-canvas-release`.
-2. **nv Linux: one GL context and nanovg context for every GL canvas** (GTK 3 and 4), so a
-   second shown GL canvas costs its framebuffer, not ~2 MB. No app change; measured as above.
+2. **nv Linux: one GL context and nanovg context for every GL canvas.** Done on
+   `gl-shared-context` for GTK 3 on Wayland (the AM62's EGL subsurfaces). The consumer app in the VM,
+   three runs each: malloc on LIVE 147.6–147.7 → 145.5–145.7 MB, back on CONNECT 143.9–144.5 →
+   141.7–141.8 MB; RSS 4–5 MB lower. LIVE shows two GL canvases (chart, nav rail), so ~2 MB per
+   GL canvas past the first. GtkGLArea (GTK 4, GTK 3 on X11) keeps a context per area: GDK makes
+   them, and nanovg_gl's VAO can't be shared across contexts.
 3. **nv: tap row**, then **consumer: the nav bar** (a GL canvas on every tab) **and the drawer**, then
    the marker pills with the pane bar.
 4. **nv: scroll view**, then the device list, the results and legend dialogs.
