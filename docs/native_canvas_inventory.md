@@ -37,11 +37,10 @@ The function block options dialog moved first (the consumer app `native-part3`, 
   Container, a Label). Clipped at 20 % of the screen today; with more signals than fit it needs
   the scroll view.
 
-## Waits for an nv gap (8)
+## Waits for an nv gap (7)
 
 | Site | What | Needs |
 |---|---|---|
-| `editor_dialog.odin:738` (`Ed_List`) | Six dialogs' radio / option / suggestion lists, the device filter | Radio, tap row, scroll |
 | `shell.odin:516` | Drawer: headings, tiles, dividers | Tap row (scroll when tall) |
 | `marker_bar.odin:251` | DISCONNECTED device list dialog | Plain icon |
 | `marker_bar.odin:55` | Session marker pills in the bar | Tap row (a pill is a tappable Container) |
@@ -132,7 +131,13 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    Clicked through on macOS (AX: the radios' native values, a repeat click, no AppKit grouping with
    the app's group logic off), GTK 4 and 3 in the VM, Windows in the VM, the web (headless Chrome)
    and the Android emulator (taps, the checked state from uiautomator); the iOS simulator by a
-   screenshot only (no touch injection). `Ed_List` is next.
+   screenshot only (no touch injection). `Ed_List` is native on the consumer app `native-edlist`: one
+   proc still serves the six dialogs (seven lists), each tile a tap row in a `Scroll`, a native
+   radio (`ed_radio_item`) or checkbox (`ed_check_item`) where the dialog has one; every tile is
+   built (a property's options, an enum's names, the grid's devices: tens, not thousands). Tests:
+   consumer's existing dialog tests unchanged, plus `test_enum_options_are_radios` and
+   `test_grid_devices_checkboxes`. macOS smoke (`options=12`) and GTK 3 in the VM (a real click on
+   a radio picks it); GTK's light card drew unchecked radios dark, fixed in NV_CSS.
 6. The rest as below, each measured on GTK 3 and the web before it lands.
 
 ## Proposed order (before the measurements)

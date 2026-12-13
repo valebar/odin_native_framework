@@ -161,6 +161,7 @@ radio_tapped :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
 	callback_enter()
 	defer callback_exit()
 	toggle_notify(h, true)
+	radio_update(h, {.On}) // the row has no state of its own
 }
 
 // ---- Select ----

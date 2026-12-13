@@ -53,7 +53,7 @@ entry.nv-plain { outline: none; border: none; box-shadow: none; background: none
 .nv-dialog.nv-light button:not(.nv-accent):not(.nv-kind):hover { background-color: #e6e6e6; }
 .nv-dialog.nv-light textview, .nv-dialog.nv-light textview text { background-color: #ffffff; color: #000000; }
 .nv-dialog.nv-light scrolledwindow { border-color: #c0bfbc; }
-.nv-dialog.nv-light check:not(:checked):not(:indeterminate) { background-image: none; background-color: #ffffff;
+.nv-dialog.nv-light check:not(:checked):not(:indeterminate), .nv-dialog.nv-light radio:not(:checked) { background-image: none; background-color: #ffffff;
              border: 1px solid #8a8a8a; }
 .nv-dialog.nv-light popover > contents, .nv-dialog.nv-light popover > arrow { background-color: #ffffff; color: #000000; }
 .nv-dialog.nv-light popover listview { background: none; color: #000000; }
