@@ -66,6 +66,7 @@ test_scroll_refresh_pull :: proc(t: ^testing.T) {
 	h, _ := handle_get(p.scroll, "test", #location())
 	testing.expect(t, view(p.scroll) == h.outer && h.outer != h.root)
 	testing.expect(t, canvas_hidden(&p))
+	testing.expect(t, state(h.pull_canvas).canvas.see_through) // Windows: its corners show the Scroll
 
 	mock_log_clear()
 	pull(&p, .Move, 0.05) // the box still above the top

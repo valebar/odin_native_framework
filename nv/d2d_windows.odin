@@ -42,6 +42,9 @@ DXGI_FORMAT_UNKNOWN        :: 0
 DXGI_FORMAT_B8G8R8A8_UNORM :: 87
 D2D1_ALPHA_MODE_PREMULTIPLIED :: 1
 D2D1_ALPHA_MODE_IGNORE        :: 3
+D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE :: 2
+D2D1_PRIMITIVE_BLEND_SOURCE_OVER   :: 0
+D2D1_PRIMITIVE_BLEND_COPY          :: 1
 D2D1_CAP_STYLE_FLAT  :: 0
 D2D1_CAP_STYLE_ROUND :: 2
 D2D1_LINE_JOIN_MITER :: 0
@@ -165,7 +168,9 @@ ID2D1RenderTarget_VTable :: struct {
 	DrawGlyphRun: rawptr,
 	SetTransform: proc "system" (this: ^ID2D1RenderTarget, m: ^D2D1_MATRIX_3X2_F),
 	GetTransform: proc "system" (this: ^ID2D1RenderTarget, m: ^D2D1_MATRIX_3X2_F),
-	SetAntialiasMode, GetAntialiasMode, SetTextAntialiasMode, GetTextAntialiasMode,
+	SetAntialiasMode, GetAntialiasMode: rawptr,
+	SetTextAntialiasMode: proc "system" (this: ^ID2D1RenderTarget, mode: u32),
+	GetTextAntialiasMode: rawptr,
 	SetTextRenderingParams, GetTextRenderingParams, SetTags, GetTags: rawptr,
 	PushLayer: proc "system" (this: ^ID2D1RenderTarget, params: ^D2D1_LAYER_PARAMETERS, layer: rawptr),
 	PopLayer: proc "system" (this: ^ID2D1RenderTarget),
@@ -212,8 +217,9 @@ ID2D1DeviceContext_VTable :: struct {
 	CreateGradientStopCollection1, CreateImageBrush, CreateBitmapBrush1, CreateCommandList,
 	IsDxgiFormatSupported, IsBufferPrecisionSupported, GetImageLocalBounds, GetImageWorldBounds,
 	GetGlyphRunWorldBounds, GetDevice, SetTarget, GetTarget, SetRenderingControls,
-	GetRenderingControls, SetPrimitiveBlend, GetPrimitiveBlend, SetUnitMode, GetUnitMode,
-	DrawGlyphRun1, DrawImage, DrawGdiMetafile: rawptr,
+	GetRenderingControls: rawptr,
+	SetPrimitiveBlend: proc "system" (this: ^ID2D1DeviceContext, blend: u32),
+	GetPrimitiveBlend, SetUnitMode, GetUnitMode, DrawGlyphRun1, DrawImage, DrawGdiMetafile: rawptr,
 	DrawBitmap1: proc "system" (this: ^ID2D1DeviceContext, bitmap: ^ID2D1Bitmap, dest: ^D2D1_RECT_F, opacity: f32, interpolation: u32, src: ^D2D1_RECT_F, perspective: rawptr),
 	PushLayer1, InvalidateEffectInputRectangle, GetEffectInvalidRectangleCount,
 	GetEffectInvalidRectangles, GetEffectRequiredInputRectangles, FillOpacityMask1: rawptr,

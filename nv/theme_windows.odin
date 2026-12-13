@@ -77,6 +77,9 @@ _theme_recolor :: proc() {
 	win.EnumChildWindows(g_windows.parking, proc "system" (hwnd: win.HWND, _: win.LPARAM) -> win.BOOL {
 		context = g_windows.ctx
 		theme_control(hwnd)
+		if class_is(hwnd, CLASS_CANVAS) { // a see-through one gets no WM_PAINT from RedrawWindow
+			if h := (^Canvas_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA))); h != nil do canvas_invalidate(hwnd, h)
+		}
 		return true
 	}, 0)
 	win.RedrawWindow(g_windows.parking, nil, nil, .RDW_ERASE | .RDW_INVALIDATE | .RDW_ALLCHILDREN | .RDW_FRAME)

@@ -16,7 +16,7 @@ test_controls_styles :: proc(t: ^testing.T) {
 	nv.tester_tap(w, nv.find_tooltip("Controls"))
 	nv.expect_finds(w, nv.find_text("Centred"))
 	nv.expect_finds(w, nv.find_type("FilledButton"), 2)
-	nv.expect_finds(w, nv.find_type("TextButton"), 4)
+	nv.expect_finds(w, nv.find_type("TextButton"), 5)
 	nv.expect_finds(w, nv.find_type("OutlinedButton"), 2)
 
 	// The disabled button turns on with the Enable button.
@@ -141,4 +141,22 @@ test_controls_rebuild :: proc(t: ^testing.T) {
 	testing.expect(t, nv.tester_drag(w, nv.find_type("SingleChildScrollView"), 0, 300))
 	nv.tester_pump(w, 1000)
 	nv.expect_finds(w, nv.find_text("Built 3 times"))
+}
+
+// The Tint button shows a see-through canvas over the page; a tap on it hides it again.
+@(test)
+test_controls_tint :: proc(t: ^testing.T) {
+	s := test_state()
+	defer test_state_free(s)
+	w := nv.tester_begin(t, {assets = ASSETS})
+	defer nv.tester_end(w)
+	nv.tester_run(w, app.home_page(s))
+	nv.tester_tap(w, nv.find_tooltip("Controls"))
+	nv.expect_finds_nothing(w, nv.find_key("tint"))
+	testing.expect(t, nv.tester_tap(w, nv.find_text("Tint")))
+	nv.expect_finds(w, nv.find_key("tint"))
+	nv.expect_finds(w, nv.find_hit(nv.find_text("Centred")), 0) // under the tint
+	testing.expect(t, nv.tester_tap(w, nv.find_key("tint")))
+	nv.expect_finds_nothing(w, nv.find_key("tint"))
+	nv.expect_finds(w, nv.find_hit(nv.find_text("Centred")))
 }

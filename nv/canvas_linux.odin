@@ -15,6 +15,7 @@ import "core:strings"
 _canvas_init :: proc(h: ^Canvas_State) {
 	// GTK 3's Wayland GL canvas can't show what lies under it: an overlay (no input) draws with cairo.
 	if h.canvas.gpu && h.canvas.on_pointer == nil && h.canvas.on_scroll == nil && h.canvas.on_key == nil && wl_gl_active() do h.canvas.gpu = false
+	if h.canvas.see_through do h.canvas.gpu = false // the GL area has no alpha: opaque
 	if h.canvas.gpu {
 		gl_canvas_init(h)
 		return

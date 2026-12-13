@@ -11,7 +11,7 @@ _ :: os
 _ :: strings
 _ :: nv
 
-// Debug builds: NV_DEMO=controls | controls-dialog | controls-pick | controls-pick-end | stock | stock-menu | stock-form | stock-form-menu | scaffold | text in the environment opens that page
+// Debug builds: NV_DEMO=controls | controls-tint | controls-dialog | controls-pick | controls-pick-end | stock | stock-menu | stock-form | stock-form-menu | scaffold | text in the environment opens that page
 // at start, for click-throughs without input (iOS: SIMCTL_CHILD_NV_DEMO). With automation (macOS
 // and Windows), NV_TAP=<key or text> taps that element at 1.2 s and NV_SHOT=<path> writes the
 // window as a PNG at 1.8 s, where screen capture is not allowed.
@@ -57,6 +57,7 @@ demo_from_env :: proc(s: ^State) {
 		nv.post_after(300, proc(user: rawptr) {
 			switch (^string)(user)^ {
 			case "controls", "controls-dialog", "controls-pick", "controls-pick-end": push_controls_demo()
+			case "controls-tint": controls_show_tint(push_controls_demo())
 			case "stock", "stock-menu", "stock-form", "stock-form-menu": push_stock_demo()
 			case "scaffold": push_scaffold_demo()
 			case "text": push_text_demo()

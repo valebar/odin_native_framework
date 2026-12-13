@@ -10,6 +10,7 @@ import nv "../nv"
 
 Controls_Demo :: struct {
 	scroll:   nv.Scroll_Handle,
+	tint:     nv.Canvas_Handle, // a see-through overlay: a blue tint and a card over the page
 	builds:   int,
 	disabled: nv.Button_Handle,
 	enabled:  bool,
@@ -17,10 +18,12 @@ Controls_Demo :: struct {
 	starred:  bool,
 }
 
-push_controls_demo :: proc() {
-	nv.push({title = "Controls", build = controls_build, user = new(Controls_Demo), on_pop = proc(user: rawptr) {
+push_controls_demo :: proc() -> ^Controls_Demo {
+	d := new(Controls_Demo)
+	nv.push({title = "Controls", build = controls_build, user = d, on_pop = proc(user: rawptr) {
 		free((^Controls_Demo)(user))
 	}})
+	return d
 }
 
 controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
@@ -29,7 +32,37 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		log.info("refreshed")
 		nv.scroll_rebuild((^Controls_Demo)(user).scroll)
 	}})
-	return nv.view(d.scroll)
+	// The walkthrough's look: the page shows through a 30 % blue tint, a card on it; a tap hides it.
+	d.tint = nv.canvas_create({see_through = true, user = d, on_draw = proc(_: rawptr, p: ^nv.Painter, w, h: f64) {
+		nv.fill_rect(p, 0, 0, w, h, {0.13, 0.59, 0.95, 0.3})
+		cw := min(w - 32, 280)
+		x, y := (w - cw) / 2, h / 3
+		fill_round_rect(p, x, y, cw, 80, 10, {1, 1, 1, 1})
+		nv.draw_text(p, "Seen through", x + 16, y + 16, {size = 17, weight = .Bold, color = {0, 0, 0, 1}})
+		nv.draw_text(p, "Tap to hide", x + 16, y + 46, {color = {0.4, 0.4, 0.4, 1}})
+	}, on_pointer = proc(user: rawptr, kind: nv.Pointer, _, _: f64) {
+		if kind != .Up do return
+		log.info("tint hidden")
+		nv.view_set_hidden((^Controls_Demo)(user).tint, true)
+	}})
+	nv.view_set_auto(d.tint, "", key = "tint")
+	nv.view_set_hidden(d.tint, true)
+	return nv.view(nv.stack_create({{view = nv.view(d.scroll), h = .Fill, v = .Fill}, {view = nv.view(d.tint), h = .Fill, v = .Fill}}))
+}
+
+// A rounded rectangle from two rects and four quarter circles.
+@(private = "file")
+fill_round_rect :: proc(p: ^nv.Painter, x, y, w, h, r: f64, c: nv.Color) {
+	nv.fill_rect(p, x + r, y, w - 2 * r, h, c)
+	nv.fill_rect(p, x, y + r, w, h - 2 * r, c)
+	for corner in ([4][2]f64{{x, y}, {x + w - 2 * r, y}, {x, y + h - 2 * r}, {x + w - 2 * r, y + h - 2 * r}}) {
+		nv.fill_ellipse(p, corner.x, corner.y, 2 * r, 2 * r, c)
+	}
+}
+
+controls_show_tint :: proc(d: ^Controls_Demo) {
+	log.info("tint shown")
+	nv.view_set_hidden(d.tint, false)
 }
 
 // The Scroll's content, built again on a pull or by its Rebuild button.
@@ -38,6 +71,7 @@ controls_content :: proc(user: rawptr, _: nv.Scroll_Handle) -> nv.View {
 	d.builds += 1
 	built := nv.row_create({
 		{nv.view(nv.label_create({text = fmt.tprintf("Built %d times", d.builds)})), 1},
+		{nv.view(nv.button_create({title = "Tint", kind = .Text, user = d, on_click = proc(user: rawptr) { controls_show_tint((^Controls_Demo)(user)) }})), 0},
 		{nv.view(nv.button_create({title = "Rebuild", kind = .Text, user = d, on_click = proc(user: rawptr) {
 			log.info("rebuild")
 			nv.scroll_rebuild((^Controls_Demo)(user).scroll)

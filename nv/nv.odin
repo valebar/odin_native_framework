@@ -1246,7 +1246,7 @@ scroll_create :: proc(s: Scroll, loc := #caller_location) -> Scroll_Handle {
 	}
 	auto_register(.Scroll, h, h.outer != nil ? h.outer : h.root) // view(h), so find_widget matches it
 	if s.on_refresh != nil {
-		h.pull_canvas = canvas_create({user = h, on_draw = scroll_pull_draw})
+		h.pull_canvas = canvas_create({user = h, on_draw = scroll_pull_draw, see_through = true})
 		c := view(h.pull_canvas)
 		overlay_put(h.pull_overlay, c, {h = .Center, width = PULL_BOX, height = PULL_BOX}, true)
 		view_hide(c, true)
@@ -1750,6 +1750,10 @@ Canvas :: struct {
 	// A held key repeats as downs; every down gets its up, a lost focus sends the ups. True: handled,
 	// so the platform doesn't act on it too (focus moves, scrolling, the browser's keys).
 	on_key:     proc(user: rawptr, key: Key, down: bool) -> bool,
+	// Where it paints nothing or translucently, what is under it shows through (an overlay over
+	// native views). Every backend but Windows draws every canvas so; there this one is a layered
+	// window: a copy of its pixels per frame and grayscale text, so set it only on an overlay.
+	see_through: bool,
 }
 
 // Where on_scroll's scroll comes from: the pointer's place over the canvas, when the platform

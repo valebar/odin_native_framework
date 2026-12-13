@@ -17,7 +17,9 @@ package nv
 // bar, the scaffold, the Image widget).
 // The left mouse button is captured while pressed, so a drag keeps reporting outside the window.
 
+import "core:log"
 import "core:math"
+import "core:mem"
 import win "core:sys/windows"
 
 foreign import gdiplus "system:gdiplus.lib"
@@ -55,6 +57,15 @@ foreign import gdiplus "system:gdiplus.lib"
 
 // Per-canvas state (Canvas_State.extra, in the page's arena): the back buffer, kept across paints
 // and made again when the client size changes.
+@(private) D2d_Target :: struct {
+	target:     ^ID2D1DCRenderTarget,
+	dc:         ^ID2D1DeviceContext, // the same target, for DrawBitmap's cubic filter; nil before Windows 8
+	brush:      ^ID2D1SolidColorBrush,
+	brush_argb: u32,
+	dpi:        u32,
+	bitmaps:    map[u64]Canvas_Bitmap, // by bitmap id (image_windows.odin)
+}
+
 @(private) Windows_Canvas :: struct {
 	mem:      win.HDC, // nil until the first paint
 	bmp:      win.HBITMAP,
@@ -65,7 +76,12 @@ foreign import gdiplus "system:gdiplus.lib"
 	turned:   int,
 	layered:  u64, // bit i: alpha level i pushed a layer (none without a device context)
 	leave:    bool, // TrackMouseEvent asked for this hover's WM_MOUSELEAVE
+	bits:     rawptr, // the back buffer's pixels
+	see:      bool, // Canvas.see_through: a layered window UpdateLayeredWindow shows (no WM_PAINT)
+	queued:   bool, // its WM_NV_SEE_PAINT is posted
 }
+
+@(private) WM_NV_SEE_PAINT :: win.WM_APP + 5
 
 // A bitmap uploaded to the shared target, as of its Bitmap.version, last drawn at paint `used`.
 @(private) Canvas_Bitmap :: struct {
@@ -154,13 +170,10 @@ gdiplus_init :: proc() {
 	formats:    map[Text_Key]Text_Format,
 	system:     [32]u16, // the theme's font family (the message font's face name), NUL-terminated
 	tried:      bool,
-	// The target every canvas draws through (bound to its back buffer per paint) and what lives on it.
-	target:     ^ID2D1DCRenderTarget,
-	dc:         ^ID2D1DeviceContext, // the same target, for DrawBitmap's cubic filter; nil before Windows 8
-	brush:      ^ID2D1SolidColorBrush,
-	brush_argb: u32,
-	dpi:        u32,
-	bitmaps:    map[u64]Canvas_Bitmap, // by bitmap id (image_windows.odin)
+	// The target every canvas draws through (bound to its back buffer per paint) and what lives on
+	// it; `see` is the see-through canvases' (premultiplied alpha), swapped in while one paints.
+	using cur:  D2d_Target,
+	see:        D2d_Target,
 	paints:     u64,
 	drawing:    bool, // between BeginDraw and EndDraw: a paint inside a paint waits for the next
 }
@@ -287,13 +300,22 @@ text_formats_drop :: proc(f: ^Font) {
 
 @(private)
 _canvas_init :: proc(h: ^Canvas_State) {
-	wnd := win.CreateWindowExW(0, wstr(CLASS_CANVAS), nil, win.WS_CHILD | win.WS_VISIBLE,
-		0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
+	c := scope_new_in(Windows_Canvas)
+	h.extra = c // before the window: its first messages read it
+	wnd: win.HWND
+	if h.canvas.see_through {
+		wnd = win.CreateWindowExW(win.WS_EX_LAYERED, wstr(CLASS_CANVAS), nil, win.WS_CHILD | win.WS_VISIBLE,
+			0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
+		c.see = wnd != nil
+		if wnd == nil do log.warnf("nv: a see-through canvas was not created (error %d); a layered child window needs the app manifest's Windows 10 supportedOS", win.GetLastError())
+	}
+	if wnd == nil {
+		wnd = win.CreateWindowExW(0, wstr(CLASS_CANVAS), nil, win.WS_CHILD | win.WS_VISIBLE,
+			0, 0, 0, 0, g_windows.parking, nil, g_windows.hinstance, h)
+	}
 	h.root = View(wnd)
 	h.view = rawptr(wnd)
 
-	c := scope_new_in(Windows_Canvas)
-	h.extra = c
 	scope_on_dispose(canvas_dispose, h)
 	d2d_start()
 	if h.canvas.on_scale != nil { // the rotation is off by default
@@ -347,10 +369,10 @@ canvas_buffer_free :: proc "contextless" (c: ^Windows_Canvas) {
 	win.SelectObject(c.mem, c.old)
 	win.DeleteObject(win.HGDIOBJ(c.bmp))
 	win.DeleteDC(c.mem)
-	c.mem, c.bmp, c.old, c.size = nil, nil, nil, {}
+	c.mem, c.bmp, c.old, c.size, c.bits = nil, nil, nil, {}, nil
 }
 
-// The shared target and what was made on it.
+// The current shared target and what was made on it.
 @(private)
 d2d_target_free :: proc() {
 	for _, b in g_d2d.bitmaps do com_release(b.bitmap)
@@ -361,16 +383,18 @@ d2d_target_free :: proc() {
 	g_d2d.brush, g_d2d.dc, g_d2d.target = nil, nil, nil
 }
 
-// The shared target, made at the first paint and after a device loss: the GPU where there is one.
+// The current shared target, made at the first paint and after a device loss: the GPU where there
+// is one. `see`: premultiplied alpha, grayscale text (ClearType needs an opaque target).
 @(private)
-d2d_target :: proc() -> ^ID2D1DCRenderTarget {
+d2d_target :: proc(see := false) -> ^ID2D1DCRenderTarget {
 	if g_d2d.target != nil do return g_d2d.target
 	if !d2d_start() do return nil
 	props := D2D1_RENDER_TARGET_PROPERTIES{
-		pixel_format = {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE}, // opaque: ClearType text
+		pixel_format = {DXGI_FORMAT_B8G8R8A8_UNORM, see ? D2D1_ALPHA_MODE_PREMULTIPLIED : D2D1_ALPHA_MODE_IGNORE}, // opaque: ClearType text
 		dpi_x = f32(g_windows.dpi), dpi_y = f32(g_windows.dpi),
 	}
 	if g_d2d.factory->CreateDCRenderTarget(&props, &g_d2d.target) < 0 do return nil
+	if see do (^ID2D1RenderTarget)(g_d2d.target)->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE)
 	white := D2D1_COLOR_F{1, 1, 1, 1}
 	if (^ID2D1RenderTarget)(g_d2d.target)->CreateSolidColorBrush(&white, nil, &g_d2d.brush) < 0 {
 		d2d_target_free()
@@ -410,7 +434,19 @@ _canvas_redraw :: proc(h: ^Canvas_State) {
 		hires_add(16, {canvas = win.HWND(h.view)}) // SetTimer alone comes every 33 ms
 		return
 	}
-	win.InvalidateRect(win.HWND(h.view), nil, false)
+	canvas_invalidate(win.HWND(h.view), h)
+}
+
+// A paint soon: WM_PAINT, or for a see-through canvas a posted WM_NV_SEE_PAINT (once).
+@(private)
+canvas_invalidate :: proc "contextless" (hwnd: win.HWND, h: ^Canvas_State) {
+	c := (^Windows_Canvas)(h.extra)
+	if c == nil || !c.see {
+		win.InvalidateRect(hwnd, nil, false)
+	} else if !c.queued {
+		c.queued = true
+		win.PostMessageW(hwnd, WM_NV_SEE_PAINT, 0, 0)
+	}
 }
 
 // A throwaway brush / pen for a single use (the container's paint); the caller deletes it.
@@ -775,7 +811,8 @@ canvas_background :: proc(hwnd: win.HWND) -> D2D1_COLOR_F {
 }
 
 // Child windows aren't clipped to a rounded container: the canvas paints the corners of the
-// nearest coloured container around it that fall on it in the colour outside that container.
+// nearest coloured container around it that fall on it in the colour outside that container
+// (a see-through one clears them).
 @(private)
 canvas_round_corners :: proc(hwnd: win.HWND, h: ^Canvas_State) {
 	box: win.HWND
@@ -799,10 +836,17 @@ canvas_round_corners :: proc(hwnd: win.HWND, h: ^Canvas_State) {
 	x0, y0, x1, y1 := dp(pts[0].x), dp(pts[0].y), dp(pts[1].x), dp(pts[1].y)
 	r := min(ch.container.radius, (x1 - x0) / 2, (y1 - y0) / 2)
 	if r <= 0 do return
-	lb: win.LOGBRUSH
-	win.GetObjectW(win.HANDLE(background_brush_of(win.GetParent(box))), size_of(lb), &lb)
-	cr := u32(lb.lbColor)
-	outside := Color{f32(cr & 0xff) / 255, f32(cr >> 8 & 0xff) / 255, f32(cr >> 16 & 0xff) / 255, 1}
+	outside: Color
+	see := (^Windows_Canvas)(h.extra).see // cleared to transparent: what is under the window shows
+	if see && g_d2d.dc == nil do return
+	if see do g_d2d.dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY)
+	defer if see do g_d2d.dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER)
+	if !see {
+		lb: win.LOGBRUSH
+		win.GetObjectW(win.HANDLE(background_brush_of(win.GetParent(box))), size_of(lb), &lb)
+		cr := u32(lb.lbColor)
+		outside = {f32(cr & 0xff) / 255, f32(cr >> 8 & 0xff) / 255, f32(cr >> 16 & 0xff) / 255, 1}
+	}
 	p := Painter{h = h, native = g_d2d.target}
 	N :: 12
 	// Each corner: the square's outer point, then the quarter circle inside it.
@@ -826,21 +870,58 @@ canvas_paint :: proc(hwnd: win.HWND, h: ^Canvas_State) {
 	ps: win.PAINTSTRUCT
 	dc := win.BeginPaint(hwnd, &ps)
 	defer win.EndPaint(hwnd, &ps)
-	rc: win.RECT
-	win.GetClientRect(hwnd, &rc)
-	if rc.right <= 0 || rc.bottom <= 0 do return
-	if g_d2d.drawing { // a paint from inside another's on_draw: the shared target is busy
-		win.InvalidateRect(hwnd, nil, false)
+	c := (^Windows_Canvas)(h.extra)
+	if c.see {
+		canvas_invalidate(hwnd, h)
 		return
 	}
-	rt := (^ID2D1RenderTarget)(d2d_target())
-	if rt == nil do return
+	if canvas_render(hwnd, h, dc) do win.BitBlt(dc, 0, 0, c.size.x, c.size.y, c.mem, 0, 0, win.SRCCOPY)
+}
 
+// A see-through canvas: drawn over transparent pixels with the `see` target, then handed to the
+// compositor, which blends it over what is under the window.
+@(private)
+canvas_see_paint :: proc(hwnd: win.HWND, h: ^Canvas_State) {
 	c := (^Windows_Canvas)(h.extra)
+	c.queued = false
+	if !c.see do return // fell back to opaque since it was posted
+	opaque := g_d2d.cur
+	g_d2d.cur = g_d2d.see
+	ok := canvas_render(hwnd, h, nil)
+	g_d2d.see = g_d2d.cur
+	g_d2d.cur = opaque
+	if !ok do return
+	size := win.SIZE{c.size.x, c.size.y}
+	at: win.POINT
+	blend := win.BLENDFUNCTION{win.AC_SRC_OVER, 0, 255, win.AC_SRC_ALPHA}
+	if !UpdateLayeredWindow(hwnd, nil, nil, &size, c.mem, &at, 0, &blend, ULW_ALPHA) {
+		// Not really layered (an old Windows, no manifest): drawn opaque from now on.
+		log.warnf("nv: UpdateLayeredWindow failed (error %d); the see-through canvas draws opaque", win.GetLastError())
+		c.see = false
+		win.SetWindowLongPtrW(hwnd, win.GWL_EXSTYLE, win.GetWindowLongPtrW(hwnd, win.GWL_EXSTYLE) &~ win.LONG_PTR(win.WS_EX_LAYERED))
+		win.InvalidateRect(hwnd, nil, false)
+	}
+}
+
+// on_draw into the canvas's back buffer through the current target; false when nothing was drawn
+// (no size, the target busy or lost: a paint is queued again).
+@(private)
+canvas_render :: proc(hwnd: win.HWND, h: ^Canvas_State, dc: win.HDC) -> bool {
+	rc: win.RECT
+	win.GetClientRect(hwnd, &rc)
+	if rc.right <= 0 || rc.bottom <= 0 do return false
+	if g_d2d.drawing { // a paint from inside another's on_draw: the shared target is busy
+		canvas_invalidate(hwnd, h)
+		return false
+	}
+	c := (^Windows_Canvas)(h.extra)
+	rt := (^ID2D1RenderTarget)(d2d_target(c.see))
+	if rt == nil do return false
+
 	if c.mem == nil || c.size != {rc.right, rc.bottom} {
 		canvas_buffer_free(c)
 		c.mem = win.CreateCompatibleDC(dc)
-		c.bmp = dib_section(rc.right, rc.bottom)
+		c.bmp = dib_section(rc.right, rc.bottom, &c.bits)
 		c.old = win.SelectObject(c.mem, win.HGDIOBJ(c.bmp))
 		c.size = {rc.right, rc.bottom}
 	}
@@ -848,10 +929,11 @@ canvas_paint :: proc(hwnd: win.HWND, h: ^Canvas_State) {
 		rt->SetDpi(f32(g_windows.dpi), f32(g_windows.dpi))
 		g_d2d.dpi = g_windows.dpi
 	}
-	if g_d2d.target->BindDC(c.mem, &rc) < 0 do return
+	if g_d2d.target->BindDC(c.mem, &rc) < 0 do return false
 	g_d2d.drawing = true
 	rt->BeginDraw()
-	bg := canvas_background(hwnd)
+	// A layered window's alpha-0 pixels let clicks through: one that takes input keeps alpha 1/255.
+	bg := !c.see ? canvas_background(hwnd) : (h.canvas.on_pointer != nil || h.canvas.on_scroll != nil ? D2D1_COLOR_F{0, 0, 0, 1.0 / 255} : D2D1_COLOR_F{})
 	rt->Clear(&bg)
 	g_d2d.paints += 1
 	c.painting = true
@@ -862,10 +944,9 @@ canvas_paint :: proc(hwnd: win.HWND, h: ^Canvas_State) {
 	g_d2d.drawing = false
 	if hr == D2DERR_RECREATE_TARGET {
 		d2d_target_free()
-		win.InvalidateRect(hwnd, nil, false)
-		return
+		canvas_invalidate(hwnd, h)
+		return false
 	}
-	win.BitBlt(dc, 0, 0, rc.right, rc.bottom, c.mem, 0, 0, win.SRCCOPY)
 	// Bitmaps not drawn for a while, or freed, go.
 	gone := make([dynamic]u64, context.temp_allocator)
 	for id, b in g_d2d.bitmaps {
@@ -874,6 +955,7 @@ canvas_paint :: proc(hwnd: win.HWND, h: ^Canvas_State) {
 		append(&gone, id)
 	}
 	for id in gone do delete_key(&g_d2d.bitmaps, id)
+	return true
 }
 
 @(private)
@@ -891,17 +973,31 @@ canvas_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 	case win.WM_PAINT:
 		canvas_paint(hwnd, h)
 		return 0
+	case WM_NV_SEE_PAINT:
+		canvas_see_paint(hwnd, h)
+		return 0
+	case win.WM_SHOWWINDOW: // a layered window shows its last bitmap: empty it, a paint follows the layout
+		if c := (^Windows_Canvas)(h.extra); wparam != 0 && c != nil && c.see {
+			if c.mem != nil && c.bits != nil {
+				mem.zero(c.bits, int(c.size.x) * int(c.size.y) * 4)
+				size := win.SIZE{c.size.x, c.size.y}
+				at: win.POINT
+				blend := win.BLENDFUNCTION{win.AC_SRC_OVER, 0, 255, win.AC_SRC_ALPHA}
+				UpdateLayeredWindow(hwnd, nil, nil, &size, c.mem, &at, 0, &blend, ULW_ALPHA)
+			}
+			canvas_invalidate(hwnd, h)
+		}
 	case win.WM_ERASEBKGND:
 		return 1 // WM_PAINT covers every pixel
 	case win.WM_TIMER:
 		if wparam == CANVAS_FRAME_TIMER {
 			win.KillTimer(hwnd, CANVAS_FRAME_TIMER)
 			hires_drop_canvas(hwnd)
-			win.InvalidateRect(hwnd, nil, false)
+			canvas_invalidate(hwnd, h)
 			return 0
 		}
 	case win.WM_SIZE:
-		win.InvalidateRect(hwnd, nil, false)
+		canvas_invalidate(hwnd, h)
 		return 0
 	case win.WM_LBUTTONDOWN:
 		win_tip_relay(hwnd, msg, wparam, lparam)

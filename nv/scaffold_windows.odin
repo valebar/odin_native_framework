@@ -522,7 +522,8 @@ hires_fire :: proc() {
 	#reverse for d in ready {
 		if d.canvas != nil {
 			win.KillTimer(d.canvas, CANVAS_FRAME_TIMER)
-			if win.IsWindow(d.canvas) do win.InvalidateRect(d.canvas, nil, false)
+			if !win.IsWindow(d.canvas) do continue
+			if h := (^Canvas_State)(uintptr(win.GetWindowLongPtrW(d.canvas, win.GWLP_USERDATA))); h != nil do canvas_invalidate(d.canvas, h)
 		} else {
 			timer_fire_id(d.id)
 		}

@@ -67,7 +67,9 @@ foreign user32 {
 	DrawFocusRect :: proc(hDC: win.HDC, lprc: ^win.RECT) -> win.BOOL ---
 	TrackPopupMenuEx :: proc(hMenu: win.HMENU, uFlags: win.UINT, x, y: i32, hwnd: win.HWND, lptpm: ^TPMPARAMS) -> i32 --- // TPM_RETURNCMD: the item id, 0 for none
 	EndMenu :: proc() -> win.BOOL ---
+	UpdateLayeredWindow :: proc(hwnd: win.HWND, hdcDst: win.HDC, pptDst: ^win.POINT, psize: ^win.SIZE, hdcSrc: win.HDC, pptSrc: ^win.POINT, crKey: win.COLORREF, pblend: ^win.BLENDFUNCTION, dwFlags: win.DWORD) -> win.BOOL ---
 }
+@(private) ULW_ALPHA :: 2
 
 @(private) TPMPARAMS :: struct {
 	cbSize:    win.UINT,
