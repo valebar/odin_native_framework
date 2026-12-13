@@ -79,6 +79,8 @@ g_auto: struct {
 
 Auto_Drag :: struct {
 	h:              ^Canvas_State,
+	sh:             ^Scroll_State, // instead of h: its offset follows the finger, from `from`
+	from:           f64,
 	serial:         int, // its Auto_Widget's
 	x, y, dx, dy:   f64,
 	steps, done:    int,
@@ -155,20 +157,32 @@ auto_widget_above :: proc(v: View) -> (Auto_Widget, bool) {
 	return {}, false
 }
 
-auto_registered :: proc(h: ^Canvas_State, serial: int) -> bool {
-	for w in g_auto.widgets do if w.ptr == h && w.serial == serial do return true
+// The nearest Scroll around a native view (or the view itself).
+auto_scroll_above :: proc(v: View) -> (Auto_Widget, bool) {
+	for v := v; v != nil; v = g_auto_backend.parent(v) {
+		if w, ok := auto_widget_of(v); ok && w.kind == .Scroll do return w, true
+	}
+	return {}, false
+}
+
+auto_registered :: proc(ptr: rawptr, serial: int) -> bool {
+	for w in g_auto.widgets do if w.ptr == ptr && w.serial == serial do return true
 	return false
 }
 
 auto_drag_step :: proc(data: rawptr) {
 	d := (^Auto_Drag)(data)
-	if !auto_registered(d.h, d.serial) { // its page went meanwhile
+	if !auto_registered(d.sh != nil ? rawptr(d.sh) : rawptr(d.h), d.serial) || (d.sh != nil && !scope_live(d.sh.scope)) { // its page went meanwhile
 		free(d, nv_heap())
 		return
 	}
 	sx, sy := d.dx / f64(d.steps), d.dy / f64(d.steps)
 	d.done += 1
-	if d.scroll {
+	if d.sh != nil {
+		// A drag upwards shows what is below.
+		d.sh.offset = d.from - sy * f64(d.done)
+		scroll_apply_offset(d.sh)
+	} else if d.scroll {
 		// The content follows the finger: a drag upwards shows what is below.
 		canvas_scroll_notify(d.h, -sx, -sy, {d.x, d.y, true, true})
 	} else {
@@ -178,7 +192,7 @@ auto_drag_step :: proc(data: rawptr) {
 		post_after_as(d.interval, auto_drag_step, d, "")
 		return
 	}
-	if !d.scroll do canvas_pointer_notify(d.h, .Up, d.x + d.dx, d.y + d.dy)
+	if d.sh == nil && !d.scroll do canvas_pointer_notify(d.h, .Up, d.x + d.dx, d.y + d.dy)
 	free(d, nv_heap())
 }
 

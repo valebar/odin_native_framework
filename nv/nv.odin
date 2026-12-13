@@ -4003,16 +4003,28 @@ automation_tap :: proc(x, y: f64) -> bool {
 }
 
 // A drag of (dx, dy) points from a window point over `ms`, as a finger moves: a canvas that
-// scrolls takes it as touchpad scrolling (the content follows the finger), any other canvas as
-// Down, Moves and Up. The steps run on timers (about 60 a second); it returns at once, false when
-// no canvas is there.
+// scrolls takes it as touchpad scrolling (the content follows the finger), one with on_pointer as
+// Down, Moves and Up; elsewhere the nearest Scroll around the point follows it vertically. The
+// steps run on timers (about 60 a second); it returns at once, false when nothing there takes it.
 automation_drag :: proc(x, y, dx, dy: f64, ms: int) -> bool {
 	if !g_auto.on do return false
-	w, ok := auto_widget_above(g_auto_backend.hit(x, y, true))
-	if !ok || w.kind != .Canvas do return false
+	hit := g_auto_backend.hit(x, y, true)
+	w, ok := auto_widget_above(hit)
+	if !ok do return false
+	steps := max(1, ms * 60 / 1000)
+	// A canvas that takes no pointer or scroll passes it on, as on every platform.
+	passive := w.kind == .Canvas && (^Canvas_State)(w.ptr).canvas.on_pointer == nil && (^Canvas_State)(w.ptr).canvas.on_scroll == nil
+	if w.kind != .Canvas || passive {
+		s, found := auto_scroll_above(hit)
+		if !found do return false
+		sh := (^Scroll_State)(s.ptr)
+		d := new(Auto_Drag, nv_heap())
+		d^ = {sh = sh, serial = s.serial, from = g_backend.scroll_offset(sh), dx = dx, dy = dy, steps = steps, interval = max(1, ms / steps)}
+		post_after_as(d.interval, auto_drag_step, d, "")
+		return true
+	}
 	h := (^Canvas_State)(w.ptr)
 	r, _ := g_auto_backend.rect(w.root)
-	steps := max(1, ms * 60 / 1000)
 	d := new(Auto_Drag, nv_heap())
 	d^ = {h = h, serial = w.serial, x = x - r[0], y = y - r[1], dx = dx, dy = dy, steps = steps, interval = max(1, ms / steps), scroll = h.canvas.on_scroll != nil}
 	if !d.scroll do canvas_pointer_notify(h, .Down, d.x, d.y)

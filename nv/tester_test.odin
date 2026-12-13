@@ -1046,6 +1046,62 @@ test_tester_scroll :: proc(t: ^testing.T) {
 	testing.expect(t, !tester_scroll_at(w, 200, 20, 0, 40), "the bar does not scroll")
 }
 
+// automation_drag over native views moves the nearest Scroll, the content following the finger;
+// outside one nothing takes it.
+@(test)
+test_tester_automation_drag_scroll :: proc(t: ^testing.T) {
+	S :: struct {
+		scroll: Scroll_Handle,
+	}
+	s: S
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, {title = "S", user = &s, build = proc(user: rawptr, _: Page_Handle) -> View {
+		s := (^S)(user)
+		rows: [40]Flex_Child
+		for &r, i in rows do r = {view(label_create({text = fmt.tprintf("r%d", i)})), 0}
+		s.scroll = scroll_create({child = view(column_create(rows[:]))})
+		return view(column_create({{view(label_create({text = "Head"})), 0}, {view(s.scroll), 1}}))
+	}})
+	row, _ := tester_element(w, find_text("r2"))
+	testing.expect(t, automation_drag(row.rect[0] + 5, row.rect[1] + 5, 0, -100, 100))
+	tester_pump(w, 200)
+	testing.expect_value(t, scroll_offset(s.scroll), 100)
+	head, _ := tester_element(w, find_text("Head"))
+	testing.expect(t, !automation_drag(head.rect[0] + 5, head.rect[1] + 5, 0, -100, 100), "no Scroll around the header")
+}
+
+// A drag on a canvas with no on_pointer and no on_scroll moves the Scroll around it. A key-only
+// canvas is hit (it takes focus by a press), so the headless hit test reaches it too.
+@(test)
+test_tester_automation_drag_passive_canvas :: proc(t: ^testing.T) {
+	S :: struct {
+		scroll: Scroll_Handle,
+		canvas: Canvas_Handle,
+	}
+	s: S
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, {title = "S", user = &s, build = proc(user: rawptr, _: Page_Handle) -> View {
+		s := (^S)(user)
+		rows: [41]Flex_Child
+		s.canvas = canvas_create({
+			on_draw = proc(user: rawptr, p: ^Painter, width, height: f64) {},
+			on_key = proc(user: rawptr, key: Key, down: bool) -> bool { return false },
+		})
+		rows[0] = {view(container_create({child = view(s.canvas), height = 60})), 0}
+		for i in 1 ..< len(rows) do rows[i] = {view(label_create({text = fmt.tprintf("r%d", i)})), 0}
+		s.scroll = scroll_create({child = view(column_create(rows[:]))})
+		return view(s.scroll)
+	}})
+	c, _ := tester_element(w, find_widget(s.canvas))
+	x, y := c.rect[0] + c.rect[2] / 2, c.rect[1] + c.rect[3] / 2
+	testing.expect(t, c.hit, "the canvas is the hit target")
+	testing.expect(t, automation_drag(x, y, 0, -50, 100))
+	tester_pump(w, 200)
+	testing.expect_value(t, scroll_offset(s.scroll), 50)
+}
+
 // By touch a press held still on a tooltip area shows the bubble (the press ends with Cancel),
 // which goes 1500 ms after the finger lifts.
 @(test)
