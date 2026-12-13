@@ -97,6 +97,7 @@ foreign gtk3 {
 	gtk_bin_get_type             :: proc() -> GType ---
 	gtk_box_get_type             :: proc() -> GType ---
 	gtk_overlay_get_type         :: proc() -> GType ---
+	gtk_label_get_type           :: proc() -> GType ---
 	gtk_drawing_area_get_type    :: proc() -> GType ---
 	gtk_fixed_get_type           :: proc() -> GType ---
 	gtk_overlay_set_overlay_pass_through :: proc(overlay, widget: ^GtkWidget, pass_through: gboolean) ---
@@ -379,9 +380,12 @@ gx_core_overlay_new :: proc "contextless" (base: ^GtkWidget) -> ^GtkWidget {
 	return o
 }
 
+// A label lets the pointer through, as GTK 4's windowless one does (a tap row's).
 gx_core_overlay_add :: proc "contextless" (overlay, child: ^GtkWidget) {
 	gtk_overlay_add_overlay(overlay, child)
-	if g_object_get_data(child, NV_NO_TARGET) != nil do gtk_overlay_set_overlay_pass_through(overlay, child, true)
+	if g_object_get_data(child, NV_NO_TARGET) != nil || bool(g_type_check_instance_is_a(child, gtk_label_get_type())) {
+		gtk_overlay_set_overlay_pass_through(overlay, child, true)
+	}
 }
 
 // A GtkEventBox: a plain box has no window of its own, so it never sees a press.

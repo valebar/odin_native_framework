@@ -45,12 +45,13 @@ _overlay_init :: proc(h: ^Overlay_Handle) {
 	h.root = View(root)
 }
 
-// An added child goes above the earlier ones; the place is the core's.
+// An added child goes above the earlier ones and takes the touches under it; a label lets them
+// through, as on iOS and Windows (a tap row's). The place is the core's.
 @(private)
 _overlay_place :: proc(h: ^Overlay_Handle, child: View, place: Overlay_Place, add: bool) {
 	if !add do return
 	env := g_android.env
-	view_set_clickable(env, jobject(child), true)
+	if !jni_is_instance_of(env, jobject(child), jni_class_ref(env, &jc_text_view)) do view_set_clickable(env, jobject(child), true)
 	view_group_add_view_simple(env, jobject(h.root), jobject(child))
 }
 

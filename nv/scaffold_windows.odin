@@ -97,6 +97,8 @@ overlay_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM
 		return ctlcolor_button(lparam)
 	case win.WM_ERASEBKGND:
 		return erase_background(hwnd, win.HDC(wparam))
+	case win.WM_NCHITTEST: // a Stack in a tap row: the row's, as a Row / Column is
+		if in_tap_row(hwnd) do return win.HTTRANSPARENT
 	}
 	return win.DefWindowProcW(hwnd, msg, wparam, lparam)
 }

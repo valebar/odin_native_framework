@@ -148,6 +148,7 @@ foreign gobj {
 	g_object_new                 :: proc(type: GType, first_property_name: cstring, #c_vararg args: ..any) -> ^GObject ---
 	g_object_unref               :: proc(object: gpointer) ---
 	g_type_query                 :: proc(type: GType, query: ^GTypeQuery) ---
+	g_type_check_instance_is_a   :: proc(instance: gpointer, iface_type: GType) -> gboolean ---
 	g_type_register_static_simple :: proc(parent: GType, name: cstring, class_size: guint, class_init: rawptr, instance_size: guint, instance_init: rawptr, flags: i32) -> GType ---
 	g_type_add_interface_static  :: proc(instance_type, interface_type: GType, info: ^GInterfaceInfo) ---
 	g_signal_connect_data        :: proc(instance: gpointer, detailed_signal: cstring, c_handler: rawptr, data: gpointer, destroy_data: rawptr, connect_flags: i32) -> gulong ---
