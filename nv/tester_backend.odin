@@ -72,6 +72,7 @@ g_headless: struct {
 	accent:     Color,
 	assets:     string, // nv_heap
 	http:       proc(user: rawptr, url: string) -> (status: int, body: []u8),
+	http_request: proc(user: rawptr, r: Tester_Request) -> (status: int, body: []u8),
 	http_user:  rawptr,
 	retire:     Tester_Retire,
 	retire_ms:  int,
@@ -221,7 +222,7 @@ HEADLESS_AUTO :: Auto_Backend{
 headless_draw :: proc(format: string, args: ..any) {}
 
 headless_begin :: proc(size: [2]f64, o: Tester_Options) {
-	g_headless = {size = size, dark = o.system_dark, accent = o.system_accent, http = o.http, http_user = o.http_user,
+	g_headless = {size = size, dark = o.system_dark, accent = o.system_accent, http = o.http, http_request = o.http_request, http_user = o.http_user,
 		retire = o.retire, retire_ms = max(o.retire_ms, 0), overflow = o.allow_overflow, mouse = o.mouse}
 	g_headless.assets = strings.clone(o.assets, nv_heap())
 	bar := tv_heap(.Bar, nil)
@@ -1135,11 +1136,15 @@ headless_advance :: proc(to: i64) {
 			timer_fire(w.timer)
 		case w.fetch != nil:
 			f := w.fetch
-			if g_headless.http != nil {
-				status, body := g_headless.http(g_headless.http_user, f.url)
-				f.status = status
-				if body != nil do f.data = slice.clone(body, nv_heap())
+			status: int
+			body: []u8
+			if g_headless.http_request != nil {
+				status, body = g_headless.http_request(g_headless.http_user, {method = f.method != "" ? f.method : "GET", url = f.url, headers = f.headers, body = f.body})
+			} else if g_headless.http != nil {
+				status, body = g_headless.http(g_headless.http_user, f.url)
 			}
+			f.status = status
+			if body != nil do f.data = slice.clone(body, nv_heap())
 			fetch_notify(f)
 		case w.publish != nil:
 			callback_enter()

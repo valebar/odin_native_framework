@@ -1420,14 +1420,20 @@ nv_fetch_read_asset :: proc (env: JNI_Env, ctx: jobject, name: string) -> jobjec
 	return jni_call_object(env, nil, &jm_nv_fetch_read_asset, jv_obj(ctx), jv_obj(name_))
 }
 
-// static nv.NvFetch.start(long, java.lang.String, java.lang.String, int)
-jm_nv_fetch_start := Jni_Method{cls = &jc_nv_fetch, name = "start", sig = "(JLjava/lang/String;Ljava/lang/String;I)V", static = true}
-nv_fetch_start :: proc (env: JNI_Env, req: i64, url: string, userAgent: string, timeoutMs: int) {
+// static nv.NvFetch.start(long, java.lang.String, java.lang.String, int, java.lang.String, java.lang.String, byte[])
+jm_nv_fetch_start := Jni_Method{cls = &jc_nv_fetch, name = "start", sig = "(JLjava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;[B)V", static = true}
+nv_fetch_start :: proc (env: JNI_Env, req: i64, url: string, userAgent: string, timeoutMs: int, method: string, headers: string, body: []u8) {
 	url_ := jni_string(env, strings.clone_to_cstring(url, context.temp_allocator))
 	defer jni_delete_local_ref(env, url_)
 	userAgent_ := jni_string(env, strings.clone_to_cstring(userAgent, context.temp_allocator))
 	defer jni_delete_local_ref(env, userAgent_)
-	jni_call_void(env, nil, &jm_nv_fetch_start, jv_long(req), jv_obj(url_), jv_obj(userAgent_), jv_int(timeoutMs))
+	method_ := jni_string(env, strings.clone_to_cstring(method, context.temp_allocator))
+	defer jni_delete_local_ref(env, method_)
+	headers_ := jni_string(env, strings.clone_to_cstring(headers, context.temp_allocator))
+	defer jni_delete_local_ref(env, headers_)
+	body_ := jni_byte_array(env, body)
+	defer jni_delete_local_ref(env, body_)
+	jni_call_void(env, nil, &jm_nv_fetch_start, jv_long(req), jv_obj(url_), jv_obj(userAgent_), jv_int(timeoutMs), jv_obj(method_), jv_obj(headers_), jv_obj(body_))
 }
 
 // static nv.NvFetch.openUrl(android.app.Activity, java.lang.String)

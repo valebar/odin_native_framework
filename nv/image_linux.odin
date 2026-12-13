@@ -17,10 +17,15 @@ foreign import curl "system:curl"
 @(private) CURLOPT_URL            :: i32(10002)
 @(private) CURLOPT_USERAGENT      :: i32(10018)
 @(private) CURLOPT_WRITEFUNCTION  :: i32(20011)
+@(private) CURLOPT_NOBODY         :: i32(44)
 @(private) CURLOPT_FOLLOWLOCATION :: i32(52)
 @(private) CURLOPT_NOSIGNAL       :: i32(99)
 @(private) CURLOPT_TIMEOUT_MS     :: i32(155)
 @(private) CURLOPT_CONNECTTIMEOUT_MS :: i32(156)
+@(private) CURLOPT_POSTFIELDS     :: i32(10015)
+@(private) CURLOPT_HTTPHEADER     :: i32(10023)
+@(private) CURLOPT_CUSTOMREQUEST  :: i32(10036)
+@(private) CURLOPT_POSTFIELDSIZE_LARGE :: i32(30120)
 @(private) CURLINFO_RESPONSE_CODE :: i32(0x200002)
 
 @(default_calling_convention="c", private)
@@ -31,6 +36,8 @@ foreign curl {
 	curl_easy_perform :: proc(handle: rawptr) -> i32 ---
 	curl_easy_getinfo :: proc(handle: rawptr, info: i32, #c_vararg args: ..any) -> i32 ---
 	curl_easy_cleanup :: proc(handle: rawptr) ---
+	curl_slist_append :: proc(list: rawptr, s: cstring) -> rawptr ---
+	curl_slist_free_all :: proc(list: rawptr) ---
 }
 
 @(private)
@@ -81,7 +88,8 @@ _draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alph
 
 
 // Runs on the worker thread, with its own context: allocates with nv_heap only. The body of any
-// status (no FAILONERROR) and the status from CURLINFO_RESPONSE_CODE.
+// status (no FAILONERROR) and the status from CURLINFO_RESPONSE_CODE. The method, headers and body
+// as http_request gave them.
 @(private)
 _http_get :: proc(f: ^Fetch) {
 	heap := nv_heap()
@@ -102,6 +110,27 @@ _http_get :: proc(f: ^Fetch) {
 	if f.timeout_ms > 0 do curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, i64(f.timeout_ms))
 	curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, rawptr(curl_write))
 	curl_easy_setopt(c, CURLOPT_WRITEDATA, rawptr(&out))
+	method := strings.clone_to_cstring(f.method, heap)
+	defer delete(method, heap)
+	// HEAD as NOBODY: a custom HEAD would wait for the body its Content-Length announces.
+	if f.method == "HEAD" do curl_easy_setopt(c, CURLOPT_NOBODY, i64(1))
+	else if f.method != "" && f.method != "GET" do curl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, method)
+	// A body, or a method that has one even when empty: curl then sends a Content-Length.
+	if len(f.body) > 0 || f.method == "POST" || f.method == "PUT" || f.method == "PATCH" {
+		curl_easy_setopt(c, CURLOPT_POSTFIELDS, len(f.body) > 0 ? rawptr(raw_data(f.body)) : rawptr(raw_data(string(""))))
+		curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE_LARGE, i64(len(f.body)))
+	}
+	headers: rawptr
+	defer if headers != nil do curl_slist_free_all(headers)
+	rest := f.headers
+	for name, value in http_header_next(&rest) {
+		joined := strings.concatenate({name, ": ", value}, heap)
+		line := strings.clone_to_cstring(joined, heap)
+		headers = curl_slist_append(headers, line) // copies the line
+		delete(line, heap)
+		delete(joined, heap)
+	}
+	if headers != nil do curl_easy_setopt(c, CURLOPT_HTTPHEADER, headers)
 	if curl_easy_perform(c) != 0 {
 		delete(out)
 		return

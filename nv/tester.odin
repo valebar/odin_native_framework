@@ -61,13 +61,31 @@ Tester_Options :: struct {
 	// Answers http_get, bitmap_fetch and Image.url on the next pump; `body` is copied. nil: no
 	// network (status 0).
 	http:          proc(user: rawptr, url: string) -> (status: int, body: []u8),
-	http_user:     rawptr,
+	// Instead of `http`, for http_request's method, headers and body: answers every download.
+	http_request:  proc(user: rawptr, r: Tester_Request) -> (status: int, body: []u8),
+	http_user:     rawptr, // both hooks'
+
 	retire:        Tester_Retire,
 	retire_ms:     int,  // .Later: how long after the pop or close; 0 = the next pump
 	// No layout check: a Row / Column that overflows or a label or button cut short passes.
 	allow_overflow: bool,
 	// Presses are a mouse's, as on the desktops: no long-press tooltips. Else a finger's.
 	mouse:          bool,
+}
+
+// A download as Tester_Options.http_request sees it; valid only during the call.
+Tester_Request :: struct {
+	method:  string, // "GET" for http_get, bitmap_fetch and Image.url
+	url:     string,
+	headers: string, // "Name: value" lines, each ended by "\n" (tester_request_header reads one)
+	body:    []u8,
+}
+
+// The value of the request's header `name` (case-insensitive), "" when it has none.
+tester_request_header :: proc(r: Tester_Request, name: string) -> string {
+	rest := r.headers
+	for n, v in http_header_next(&rest) do if strings.equal_fold(n, name) do return v
+	return ""
 }
 
 // When a popped page's or a closed dialog's widgets are gone, which differs by platform. Before,

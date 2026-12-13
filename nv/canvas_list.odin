@@ -42,6 +42,7 @@ Canvas_List :: struct {
 	// Optional; a sideways drag (`start`: from (x, y)) or wheel over a row of the owner's that
 	// scrolls horizontally: true takes it, the drag then gets each move's dx.
 	hdrag:       proc(user: rawptr, x, y, dx: f64, start: bool) -> bool,
+	hdrag_end:   proc(user: rawptr, cancelled: bool), // optional; that sideways drag let go
 	hwheel:      proc(user: rawptr, x, y, dx: f64) -> bool,
 	// Optional; whether a pull at view y may start now, and where the indicator's list begins
 	// (view y), then the refresh itself.
@@ -253,10 +254,11 @@ canvas_list_pointer :: proc(user: rawptr, kind: Pointer, x, y: f64) {
 		h.last_y, h.last_x = y, x
 	case .Up, .Cancel:
 		press := h.press
-		inner, long := h.inner, h.long
+		inner, long, horiz := h.inner, h.long, h.horiz
 		h.down, h.dragging, h.press, h.inner, h.horiz, h.long = false, false, {}, false, false, false
 		canvas_redraw(redraw)
 		if (inner || long) && o.drag_end != nil do o.drag_end(o.user, kind == .Cancel) // a long press may have lifted something
+		if horiz && o.hdrag_end != nil do o.hdrag_end(o.user, kind == .Cancel)
 		if kind == .Cancel do h.pull.armed = false // a cancelled pull slides back
 		if pulled, refresh := refresh_indicator_release(&h.pull); pulled {
 			if refresh && o.refresh != nil do o.refresh(o.user) // Flutter's comes after the 150 ms snap
@@ -318,9 +320,14 @@ list_pill :: proc(p: ^Painter, x, y, w, h: f64, color: Color) {
 		fill_ellipse(p, x, y, w, h, color)
 		return
 	}
+	// Each cap only outside the rect: a translucent overlap would draw darker.
 	fill_rect(p, x, y + r, w, h - 2 * r, color)
+	clip_push(p, x, y, w, r)
 	fill_ellipse(p, x, y, w, w, color)
+	clip_pop(p)
+	clip_push(p, x, y + h - r, w, r)
 	fill_ellipse(p, x, y + h - w, w, w, color)
+	clip_pop(p)
 }
 
 // Flutter's RefreshIndicator (Material 2) over a list. `pos` is its position controller: the drag

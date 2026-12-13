@@ -112,7 +112,7 @@ foreign nv_js {
 	js_font_release   :: proc(font: i32) ---
 	js_asset_size     :: proc(path: string) -> int --- // -1 when missing
 	js_asset_copy     :: proc(path: string, buf: []u8) ---
-	js_fetch          :: proc(url: string, f: ^Fetch, timeout_ms: i32) ---
+	js_fetch          :: proc(url: string, f: ^Fetch, timeout_ms: i32, method: string, headers: string, body: []u8) ---
 	js_fetch_image    :: proc(url: string, f: ^Fetch) ---
 	js_open_url       :: proc(url: string) -> b32 ---
 	js_clipboard_set  :: proc(text: string) ---

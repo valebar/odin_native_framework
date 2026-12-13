@@ -156,6 +156,68 @@ test_http_get_status :: proc(t: ^testing.T) {
 	expect_log(t, "fetch_start a", "fetch_start b")
 }
 
+// http_request hands the backend its method, headers and body (copied); http_get is a GET without them.
+@(test)
+test_http_request_fields :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root := Mock_Page{name = "Root"}
+	mock_launch(&root)
+	status := 0
+	callback_enter()
+	body := []u8{'{', '}'}
+	http_request({method = "PUT", url = "https://h/x", body = body, user = &status,
+		headers = {{"Accept", "application/json"}, {"Authorization", "Bearer t"}},
+		on_done = proc(user: rawptr, s: int, data: []u8) { (^int)(user)^ = s }})
+	body[0] = 'x' // the request kept its own copy
+	http_get({url = "g"})
+	f := mock.fetches[0]
+	testing.expect_value(t, f.method, "PUT")
+	testing.expect_value(t, f.headers, "Accept: application/json\nAuthorization: Bearer t\n")
+	testing.expect_value(t, string(f.body), "{}")
+	testing.expect_value(t, mock.fetches[1].method, "GET")
+	testing.expect_value(t, mock.fetches[1].headers, "")
+	testing.expect(t, mock.fetches[1].body == nil)
+	callback_exit()
+	mock_fetch_finish(0, nil, 204)
+	testing.expect_value(t, status, 204)
+	mock_fetch_finish(1, nil)
+	expect_log(t, "fetch_start https://h/x", "fetch_start g")
+}
+
+@(test)
+test_http_header_lines :: proc(t: ^testing.T) {
+	text := http_headers_text({{"A", "1"}, {"B-C", "x: y"}}, context.allocator)
+	defer delete(text)
+	rest := text
+	name, value, ok := http_header_next(&rest)
+	testing.expect(t, ok && name == "A" && value == "1")
+	name, value, ok = http_header_next(&rest)
+	testing.expect(t, ok && name == "B-C" && value == "x: y")
+	_, _, ok = http_header_next(&rest)
+	testing.expect(t, !ok)
+}
+
+@(test)
+test_url_split :: proc(t: ^testing.T) {
+	Case :: struct { url: string, secure: bool, host: string, port: u16, object: string, ok: bool }
+	for c in ([]Case{
+		{"https://staging.deska.si/api/v1/users/7?x=1", true, "staging.deska.si", 443, "/api/v1/users/7?x=1", true},
+		{"http://h:8080", false, "h", 8080, "/", true},
+		{"https://h?q", true, "h", 443, "/?q", true},
+		{"https://h/p#frag", true, "h", 443, "/p", true},
+		{"ftp://h/p", false, "", 0, "", false},
+		{"https://h:99999/", true, "h", 443, "", false},
+	}) {
+		secure, host, port, object, ok := url_split(c.url)
+		testing.expectf(t, ok == c.ok, "%s: ok %v", c.url, ok)
+		if !c.ok do continue
+		testing.expectf(t, secure == c.secure && host == c.host && port == c.port && object == c.object,
+			"%s: %v %s %d %s", c.url, secure, host, port, object)
+	}
+	free_all(context.temp_allocator)
+}
+
 // A download that lost the race to image_set_bitmap is dropped, and so is one that lands after its
 // image's page is gone.
 @(test)

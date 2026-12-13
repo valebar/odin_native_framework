@@ -35,6 +35,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:log"
 import "core:slice"
+import "core:strconv"
 import "core:strings"
 import "core:sync"
 import "core:time"
@@ -44,7 +45,7 @@ import "core:time"
 View :: distinct rawptr
 
 // A widget's view, to embed in a Row / Column / Stack / Container / Dialog / Scaffold.
-view :: proc{list_view, label_view, input_view, button_view, toggle_view, select_view, slider_view, segmented_view, canvas_view, canvas_list_view, image_view, progress_view, container_view, layout_view, scroll_view, stack_view, scaffold_view, flex_view, widget_view}
+view :: proc{list_view, label_view, input_view, button_view, toggle_view, select_view, slider_view, segmented_view, canvas_view, canvas_list_view, image_view, native_view, progress_view, container_view, layout_view, scroll_view, stack_view, scaffold_view, flex_view, widget_view}
 
 // A widget, page or dialog, as the app holds it: an index into a table and the generation it was made
 // in, so a handle kept past its page or dialog is told apart from whatever took its slot. Every proc
@@ -1714,7 +1715,8 @@ Modifiers :: bit_set[Modifier; u8]
 // The core's clock for its animations and press timing; the widget tester sets g_clock to its fake one.
 @(private) g_clock: proc() -> time.Tick
 
-@(private)
+// The clock for animations: the real one, or the widget tester's fake one (an app's canvas
+// animation follows tester_pump with it).
 clock_tick :: proc() -> time.Tick {
 	return g_clock != nil ? g_clock() : time.tick_now()
 }
@@ -2451,10 +2453,86 @@ Http_Get :: struct {
 }
 
 http_get :: proc(r: Http_Get, loc := #caller_location) {
-	f := new(Fetch, nv_heap())
-	f^ = {url = strings.clone(r.url, nv_heap()), user_agent = strings.clone(r.user_agent, nv_heap()), timeout_ms = r.timeout_ms,
+	http_request({url = r.url, user_agent = r.user_agent, timeout_ms = r.timeout_ms, on_done = r.on_done, user = r.user}, loc)
+}
+
+// One request header.
+Http_Header :: struct {
+	name, value: string,
+}
+
+// Any HTTP(S) request, as http_get runs it: `method` ("" = GET), `headers` and `body` are sent
+// as given (copied). A header's name or value must not hold a line break.
+Http_Request :: struct {
+	method:     string,
+	url:        string,
+	headers:    []Http_Header,
+	body:       []u8,
+	user_agent: string, // as Http_Get's
+	timeout_ms: int,
+	on_done:    proc(user: rawptr, status: int, data: []u8),
+	user:       rawptr,
+}
+
+http_request :: proc(r: Http_Request, loc := #caller_location) {
+	heap := nv_heap()
+	f := new(Fetch, heap)
+	f^ = {url = strings.clone(r.url, heap), user_agent = strings.clone(r.user_agent, heap), timeout_ms = r.timeout_ms,
+		method = strings.clone(r.method != "" ? r.method : "GET", heap), headers = http_headers_text(r.headers, heap),
+		body = len(r.body) > 0 ? slice.clone(r.body, heap) : nil,
 		on_done = r.on_done, user = r.user, ctx = context, site = app_site(loc)}
 	g_backend.fetch_start(f)
+}
+
+// The headers as "Name: value" lines, each ended by "\n" (the backends split them there).
+@(private)
+http_headers_text :: proc(headers: []Http_Header, allocator: runtime.Allocator) -> string {
+	b := strings.builder_make(allocator)
+	for h in headers {
+		assert(strings.index_any(h.name, "\r\n:") < 0 && strings.index_any(h.value, "\r\n") < 0, "nv.http_request: a header with a line break")
+		strings.write_string(&b, h.name)
+		strings.write_string(&b, ": ")
+		strings.write_string(&b, h.value)
+		strings.write_byte(&b, '\n')
+	}
+	return strings.to_string(b)
+}
+
+// An http(s) URL's parts for InternetConnect / HttpOpenRequest: the host, the port (the scheme's
+// unless given) and the path with its query ("/" when none).
+@(private)
+url_split :: proc(url: string) -> (secure: bool, host: string, port: u16, object: string, ok: bool) {
+	rest: string
+	switch {
+	case strings.has_prefix(url, "https://"):
+		secure, rest, port = true, url[len("https://"):], 443
+	case strings.has_prefix(url, "http://"):
+		rest, port = url[len("http://"):], 80
+	case:
+		return
+	}
+	end := strings.index_any(rest, "/?#")
+	authority := end < 0 ? rest : rest[:end]
+	object = end < 0 ? "/" : rest[end:]
+	if strings.has_prefix(object, "?") do object = strings.concatenate({"/", object}, context.temp_allocator)
+	if i := strings.index_byte(object, '#'); i >= 0 do object = object[:i]
+	host = authority
+	if i := strings.last_index_byte(authority, ':'); i >= 0 && !strings.has_suffix(authority, "]") {
+		n, n_ok := strconv.parse_uint(authority[i + 1:], 10)
+		if !n_ok || n == 0 || n > 65535 do return
+		host, port = authority[:i], u16(n)
+	}
+	return secure, host, port, object, host != ""
+}
+
+// The next "Name: value" line of `Fetch.headers` (`for name, value in http_header_next(&rest)`).
+@(private)
+http_header_next :: proc(rest: ^string) -> (name, value: string, ok: bool) {
+	line, _, after := strings.partition(rest^, "\n")
+	if line == "" do return "", "", false
+	rest^ = after
+	n, _, v := strings.partition(line, ": ")
+	return n, v, true
 }
 
 // Opens `url` in the system's browser (or the app registered for it). False when the platform
@@ -2740,12 +2818,15 @@ font_retain :: proc(f: ^Font) -> ^Font {
 }
 
 // A download in flight (bitmap_fetch's or http_get's). Heap-allocated, since the worker thread
-// has its own context: only `url`, `user_agent`, `timeout_ms`, `status` and `data` are touched
+// has its own context: only `url`, `user_agent`, `timeout_ms`, the request, `status` and `data` are touched
 // off the UI thread.
 @(private) Fetch :: struct {
 	url:        string,
 	user_agent: string, // "" the platform's
 	timeout_ms: int,    // 0 the platform's
+	method:     string, // "" = GET (bitmap_fetch)
+	headers:    string, // http_headers_text's lines
+	body:       []u8,   // heap; nil for none
 	status:     int,    // the HTTP status, 0 without a response
 	data:       []u8,   // heap; nil without a response
 	on_load:    proc(user: rawptr, b: ^Bitmap),           // bitmap_fetch
@@ -2756,16 +2837,25 @@ font_retain :: proc(f: ^Font) -> ^Font {
 	site:       runtime.Source_Code_Location, // the app's call, for the log
 }
 
+@(private)
+fetch_free :: proc(f: ^Fetch) {
+	heap := nv_heap()
+	delete(f.data, heap)
+	delete(f.url, heap)
+	delete(f.user_agent, heap)
+	delete(f.method, heap)
+	delete(f.headers, heap)
+	delete(f.body, heap)
+	free(f, heap)
+}
+
 // The web's bitmap_fetch: the <img> made the bitmap (nil if it failed).
 @(private)
 fetch_notify_bitmap :: proc(f: ^Fetch, b: ^Bitmap) {
 	callback_enter()
 	defer callback_exit()
 	on_load, user := f.on_load, f.user
-	delete(f.data, nv_heap())
-	delete(f.url, nv_heap())
-	delete(f.user_agent, nv_heap())
-	free(f, nv_heap())
+	fetch_free(f)
 	if on_load != nil do on_load(user, b)
 	else do bitmap_free(b)
 }
@@ -2776,12 +2866,7 @@ fetch_notify_bitmap :: proc(f: ^Fetch, b: ^Bitmap) {
 fetch_notify :: proc(f: ^Fetch) {
 	callback_enter()
 	defer callback_exit()
-	defer {
-		delete(f.data, nv_heap())
-		delete(f.url, nv_heap())
-		delete(f.user_agent, nv_heap())
-		free(f, nv_heap())
-	}
+	defer fetch_free(f)
 	callback_in_other(f.on_done != nil ? "http_get" : "bitmap_fetch", f.on_done != nil ? "on_done" : "on_load", f.url, f.site)
 	if f.on_done != nil {
 		f.on_done(f.user, f.status, f.data)

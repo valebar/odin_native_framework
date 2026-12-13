@@ -254,7 +254,7 @@ _draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alph
 // Downloads: runs on the worker thread (fetch_darwin.odin), which has no autorelease pool of its
 // own; allocates on the heap only. NSURLConnection's synchronous send, on that thread: the body
 // (an error status's too) and the NSHTTPURLResponse's status; a response that isn't HTTP's (a
-// file: URL) counts as 200.
+// file: URL) counts as 200. The method, headers and body as http_request gave them.
 @(private)
 _http_get :: proc(f: ^Fetch) {
 	NS.scoped_autoreleasepool()
@@ -263,6 +263,15 @@ _http_get :: proc(f: ^Fetch) {
 	timeout := NS.TimeInterval(f.timeout_ms > 0 ? f64(f.timeout_ms) / 1000 : 60)
 	req := send(^NS.Object, objc_class_object("NSMutableURLRequest"), "requestWithURL:cachePolicy:timeoutInterval:", ns_url, NS.UInteger(0), timeout)
 	if f.user_agent != "" do send(nil, req, "setValue:forHTTPHeaderField:", ns_string(f.user_agent), ns_string("User-Agent"))
+	if f.method != "" do send(nil, req, "setHTTPMethod:", ns_string(f.method))
+	rest := f.headers
+	for name, value in http_header_next(&rest) {
+		send(nil, req, "setValue:forHTTPHeaderField:", ns_string(value), ns_string(name))
+	}
+	if len(f.body) > 0 {
+		body := send(^NS.Object, objc_class_object("NSData"), "dataWithBytes:length:", raw_data(f.body), NS.UInteger(len(f.body)))
+		send(nil, req, "setHTTPBody:", body)
+	}
 	response: ^NS.Object
 	err: ^NS.Object
 	data := send(^NS.Data, objc_class_object("NSURLConnection"), "sendSynchronousRequest:returningResponse:error:", req, &response, &err)
@@ -584,8 +593,10 @@ apple_line :: proc(p: ^Painter, text: string, style: Text_Style) -> ^Apple_Line 
 	send(nil, str, "release")
 	if line == nil do return nil
 	if e.line != nil do CFRelease(rawptr(e.line))
-	asc: NS.Float
-	w := CTLineGetTypographicBounds(line, &asc, nil, nil)
+	// The font's ascent, not the line's: a fallback (an emoji) would lower this run's baseline
+	// below its neighbours'.
+	w := CTLineGetTypographicBounds(line, nil, nil, nil)
+	asc := send(NS.Float, apple_font(style, style.size, false), "ascender")
 	e^ = {k, line, f64(asc), w}
 	return e
 }

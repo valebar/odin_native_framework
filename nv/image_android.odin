@@ -111,7 +111,7 @@ _asset_read :: proc(path: string, allocator := context.allocator) -> []u8 {
 
 @(private)
 _fetch_start :: proc(f: ^Fetch) {
-	nv_fetch_start(g_android.env, i64(uintptr(f)), f.url, f.user_agent, f.timeout_ms)
+	nv_fetch_start(g_android.env, i64(uintptr(f)), f.url, f.user_agent, f.timeout_ms, f.method, f.headers, f.body)
 }
 
 @(export, link_name="Java_nv_NvFetch_nativeOnFetch")

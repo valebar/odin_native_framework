@@ -66,6 +66,7 @@ package nv
 	view_set_tooltip:    proc(v: View, text: string), // a native view's own tooltip (view_set_auto)
 	render_offscreen:    proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool, // see render_offscreen
 	image_init:          proc(h: ^Image_State),
+	native_init:         proc(h: ^Native_State), // h.root = the app's view, retained (see native_supported)
 	image_set_bitmap:    proc(h: ^Image_State),
 
 	// Bitmaps, fonts, assets and downloads
@@ -162,6 +163,7 @@ package nv
 	view_set_tooltip    = _view_set_tooltip,
 	render_offscreen    = _render_offscreen,
 	image_init          = _image_init,
+	native_init         = _native_init,
 	image_set_bitmap    = _image_set_bitmap,
 	bitmap_decode       = _bitmap_decode,
 	bitmap_free         = _bitmap_free,

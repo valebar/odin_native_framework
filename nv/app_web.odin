@@ -74,7 +74,7 @@ _asset_read :: proc(path: string, allocator := context.allocator) -> []u8 {
 @(private)
 _fetch_start :: proc(f: ^Fetch) {
 	if f.on_done == nil do js_fetch_image(f.url, f)
-	else do js_fetch(f.url, f, i32(f.timeout_ms))
+	else do js_fetch(f.url, f, i32(f.timeout_ms), f.method, f.headers, f.body)
 }
 
 @(private)

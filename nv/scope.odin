@@ -216,7 +216,8 @@ scope_destroy :: proc(s: ^Scope) {
 }
 
 // Destroys the scopes retired while a callback was running; `callback_exit` calls it at depth 0.
-// A disposer never calls back into the app, but it may retire more (nothing does today).
+// Only Native.on_dispose calls back into the app (bracketed); a disposer may retire more
+// (nothing does today).
 @(private)
 scope_flush_retired :: proc() {
 	for len(g_scopes_retired) > 0 {

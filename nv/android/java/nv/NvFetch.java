@@ -15,11 +15,12 @@ import java.net.URL;
 public final class NvFetch {
     private static final Handler main = new Handler(Looper.getMainLooper());
 
-    // `userAgent` "" for the platform's, `timeoutMs` 0 for none.
-    static void start(long req, String url, String userAgent, int timeoutMs) {
+    // `userAgent` "" for the platform's, `timeoutMs` 0 for none; `method` "" for GET, `headers`
+    // "Name: value" lines each ended by '\n', `body` null for none.
+    static void start(long req, String url, String userAgent, int timeoutMs, String method, String headers, byte[] body) {
         new Thread(() -> {
             int[] status = {0};
-            byte[] data = download(url, userAgent, timeoutMs, status);
+            byte[] data = download(url, userAgent, timeoutMs, method, headers, body, status);
             main.post(() -> nativeOnFetch(req, status[0], data));
         }, "nv-fetch").start();
     }
@@ -62,7 +63,7 @@ public final class NvFetch {
     }
 
     // The body (an error's too), status[0] the HTTP status (0 without a response).
-    private static byte[] download(String url, String userAgent, int timeoutMs, int[] status) {
+    private static byte[] download(String url, String userAgent, int timeoutMs, String method, String headers, byte[] body, int[] status) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
@@ -70,17 +71,42 @@ public final class NvFetch {
             if (userAgent != null && !userAgent.isEmpty()) c.setRequestProperty("User-Agent", userAgent);
             c.setConnectTimeout(timeoutMs > 0 ? Math.min(timeoutMs, 5000) : 5000);
             if (timeoutMs > 0) c.setReadTimeout(timeoutMs);
+            if (method != null && !method.isEmpty()) setMethod(c, method);
+            if (headers != null) {
+                for (String line : headers.split("\n")) {
+                    int colon = line.indexOf(": ");
+                    if (colon > 0) c.setRequestProperty(line.substring(0, colon), line.substring(colon + 2));
+                }
+            }
+            boolean sends = body != null && body.length > 0
+                    || "POST".equals(method) || "PUT".equals(method) || "PATCH".equals(method);
+            if (sends) {
+                byte[] out = body != null ? body : new byte[0];
+                c.setDoOutput(true);
+                c.setFixedLengthStreamingMode(out.length);
+                try (java.io.OutputStream os = c.getOutputStream()) { os.write(out); }
+            }
             int code = c.getResponseCode();
             InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
-            byte[] body = in == null ? new byte[0] : readAll(in);
+            byte[] data = in == null ? new byte[0] : readAll(in);
             if (in != null) in.close();
             status[0] = code;
-            return body;
+            return data;
         } catch (Exception e) { // any failure still reaches nativeOnFetch, which frees the request
             status[0] = 0;
             return null;
         } finally {
             if (c != null) c.disconnect();
+        }
+    }
+
+    // A method HttpURLConnection refuses goes as a POST with X-HTTP-Method-Override.
+    private static void setMethod(HttpURLConnection c, String method) throws IOException {
+        try {
+            c.setRequestMethod(method);
+        } catch (java.net.ProtocolException e) {
+            c.setRequestMethod("POST");
+            c.setRequestProperty("X-HTTP-Method-Override", method);
         }
     }
 

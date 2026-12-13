@@ -1119,11 +1119,18 @@ const imports = {
 		if (a && a.length <= bn) mem.loadBytes(bp, a.length).set(a);
 	},
 	// No User-Agent: browsers send their own. A timeout aborts the request.
-	js_fetch: (p, n, f, timeoutMs) => {
+	js_fetch: (p, n, f, timeoutMs, mp, mn, hp, hn, bp, bn) => {
 		const ctl = timeoutMs > 0 ? new AbortController() : null;
 		const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : 0;
 		const done = (status, b) => { if (timer) clearTimeout(timer); deliver(f, status, b); };
-		fetch(S(p, n), ctl ? {signal: ctl.signal} : undefined)
+		const init = {method: S(mp, mn) || "GET", headers: {}};
+		for (const line of S(hp, hn).split("\n")) {
+			const colon = line.indexOf(": ");
+			if (colon > 0) init.headers[line.slice(0, colon)] = line.slice(colon + 2);
+		}
+		if (bn > 0) init.body = mem.loadBytes(bp, bn).slice();
+		if (ctl) init.signal = ctl.signal;
+		fetch(S(p, n), init)
 			.then((r) => r.arrayBuffer().then((b) => done(r.status, new Uint8Array(b))), () => done(0, null))
 			.catch(() => done(0, null));
 	},

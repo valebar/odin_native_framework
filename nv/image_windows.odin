@@ -8,6 +8,7 @@ package nv
 // worker thread (fetch_thread.odin) and come back as WM_NV_FETCHED to the main window. A bitmap
 // from pixels is a 32bppARGB GpBitmap (straight alpha, BGRA in memory) written through LockBits.
 
+import "core:strings"
 import win "core:sys/windows"
 
 foreign import shlwapi "system:Shlwapi.lib"
@@ -23,6 +24,9 @@ foreign import wininet "system:Wininet.lib"
 @(private) INTERNET_OPTION_RECEIVE_TIMEOUT :: 6
 @(private) HTTP_QUERY_STATUS_CODE      :: 19
 @(private) HTTP_QUERY_FLAG_NUMBER      :: 0x2000_0000
+@(private) INTERNET_SERVICE_HTTP       :: 3
+@(private) INTERNET_FLAG_SECURE        :: 0x0080_0000
+@(private) INTERNET_FLAG_RELOAD        :: 0x8000_0000
 
 @(private) GP_PIXEL_FORMAT_32BPP_ARGB  :: i32(0x0026200A)
 @(private) GP_PIXEL_FORMAT_32BPP_PARGB :: i32(0x000E200B)
@@ -82,6 +86,9 @@ foreign wininet {
 	InternetCloseHandle :: proc(h: HINTERNET) -> win.BOOL ---
 	InternetSetOptionW  :: proc(h: HINTERNET, option: win.DWORD, buf: rawptr, n: win.DWORD) -> win.BOOL ---
 	HttpQueryInfoW      :: proc(h: HINTERNET, level: win.DWORD, buf: rawptr, n: ^win.DWORD, index: ^win.DWORD) -> win.BOOL ---
+	InternetConnectW    :: proc(h: HINTERNET, server: win.LPCWSTR, port: u16, user, password: win.LPCWSTR, service, flags: win.DWORD, ctx: win.DWORD_PTR) -> HINTERNET ---
+	HttpOpenRequestW    :: proc(h: HINTERNET, verb, object, version, referrer: win.LPCWSTR, accept: ^win.LPCWSTR, flags: win.DWORD, ctx: win.DWORD_PTR) -> HINTERNET ---
+	HttpSendRequestW    :: proc(h: HINTERNET, headers: win.LPCWSTR, headers_len: win.DWORD, optional: rawptr, optional_len: win.DWORD) -> win.BOOL ---
 }
 
 @(private)
@@ -254,7 +261,8 @@ image_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, 
 }
 
 // Runs on the worker thread, with its own context: allocates with nv_heap only. The body of any
-// status; the status from HttpQueryInfo (none for a file: URL, which counts as 200).
+// status; the status from HttpQueryInfo (none for a file: URL, which counts as 200). A GET goes
+// through InternetOpenUrl, any other method (or a body) through HttpOpenRequest on a connection.
 @(private)
 _http_get :: proc(f: ^Fetch) {
 	heap := nv_heap()
@@ -273,7 +281,36 @@ _http_get :: proc(f: ^Fetch) {
 		InternetSetOptionW(inet, INTERNET_OPTION_SEND_TIMEOUT, &t, size_of(t))
 		InternetSetOptionW(inet, INTERNET_OPTION_RECEIVE_TIMEOUT, &t, size_of(t))
 	}
-	req := InternetOpenUrlW(inet, wurl, nil, 0, INTERNET_FLAG_NO_UI, 0)
+	// "Name: value\r\n" lines, as WinINet takes them.
+	crlf, _ := strings.replace_all(f.headers, "\n", "\r\n", heap)
+	defer delete(crlf, heap)
+	wheaders := win.utf8_to_wstring(crlf, heap)
+	defer free(rawptr(wheaders), heap)
+	headers_len := win.DWORD(crlf != "" ? 0xFFFF_FFFF : 0) // -1: zero-terminated
+
+	req, connection: HINTERNET
+	defer if connection != nil do InternetCloseHandle(connection) // after req's: the read needs it
+	if (f.method == "" || f.method == "GET") && len(f.body) == 0 {
+		req = InternetOpenUrlW(inet, wurl, crlf != "" ? wheaders : nil, headers_len, INTERNET_FLAG_NO_UI | INTERNET_FLAG_RELOAD, 0)
+	} else {
+		secure, host, port, object, ok := url_split(f.url)
+		if !ok do return
+		whost := win.utf8_to_wstring(host, heap)
+		defer free(rawptr(whost), heap)
+		connection = InternetConnectW(inet, whost, port, nil, nil, INTERNET_SERVICE_HTTP, 0, 0)
+		if connection == nil do return
+		wverb := win.utf8_to_wstring(f.method, heap)
+		defer free(rawptr(wverb), heap)
+		wobject := win.utf8_to_wstring(object, heap)
+		defer free(rawptr(wobject), heap)
+		flags := win.DWORD(INTERNET_FLAG_NO_UI | INTERNET_FLAG_RELOAD) | (secure ? INTERNET_FLAG_SECURE : 0)
+		req = HttpOpenRequestW(connection, wverb, wobject, nil, nil, nil, flags, 0)
+		if req == nil do return
+		if !HttpSendRequestW(req, crlf != "" ? wheaders : nil, headers_len, raw_data(f.body), win.DWORD(len(f.body))) {
+			InternetCloseHandle(req)
+			return
+		}
+	}
 	if req == nil do return
 	defer InternetCloseHandle(req)
 
