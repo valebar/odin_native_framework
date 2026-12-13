@@ -3,7 +3,8 @@
 package nv
 
 // iOS stock controls (controls.odin): a UISwitch for a switch and a checkbox (iOS has no checkbox),
-// beside its label in an NVToggleRow; a radio as an NVRadioRow control (the label, then iOS's
+// in an NVToggleRow beside its label, if any, sized to the switch's frame (its alignment rect is
+// narrower: a Container would clip its end); a radio as an NVRadioRow control (the label, then iOS's
 // selection mark: an empty circle, filled with a check while on); a UIButton whose UIMenu picks the option (changesSelectionAsPrimaryAction);
 // an NVSlider UISlider; UISegmentedControl; and the popup menu as a UIAlertController action sheet
 // (a popover at the anchor on iPad). Control events go to target objects holding the handle.
@@ -34,22 +35,20 @@ _toggle_init :: proc(h: ^Toggle_State) {
 	}
 	sw := objc_own(send(^UI_View, objc_class_object("UISwitch"), "new"))
 	ui_control_add_target(sw, t, intrinsics.objc_find_selector("nvToggle:"), UI_CONTROL_EVENT_VALUE_CHANGED)
-	h.root = View(sw)
-	if h.toggle.label != "" { // the label at the start, the switch at the end: a stretched toggle is a settings row
-		s := h.toggle.style
-		label := objc_own(ui_label_new())
-		ui_label_set_text(label, ns_string(h.toggle.label))
-		ui_label_set_font(label, (^UI_Font)(apple_font(s, 17, false)))
-		if s.color.a > 0 do send(nil, label, "setTextColor:", canvas_color(s.color))
-		rcls := objc_class(&toggle_row_class, "NVToggleRow", "UIView", {
-			{"intrinsicContentSize", auto_cast toggle_row_size, "{CGSize=dd}@:"},
-			{"layoutSubviews", auto_cast toggle_row_layout, "v@:"},
-		})
-		row := objc_own(send(^UI_View, send(^NS.Object, (^NS.Object)(rawptr(rcls)), "alloc"), "initWithFrame:", NS.Rect{}))
-		ui_view_add_subview(row, label)
-		ui_view_add_subview(row, sw)
-		h.root = View(row)
-	}
+	// The label at the start, the switch at the end: a stretched toggle is a settings row.
+	s := h.toggle.style
+	label := objc_own(ui_label_new())
+	if h.toggle.label != "" do ui_label_set_text(label, ns_string(h.toggle.label))
+	ui_label_set_font(label, (^UI_Font)(apple_font(s, 17, false)))
+	if s.color.a > 0 do send(nil, label, "setTextColor:", canvas_color(s.color))
+	rcls := objc_class(&toggle_row_class, "NVToggleRow", "UIView", {
+		{"intrinsicContentSize", auto_cast toggle_row_size, "{CGSize=dd}@:"},
+		{"layoutSubviews", auto_cast toggle_row_layout, "v@:"},
+	})
+	row := objc_own(send(^UI_View, send(^NS.Object, (^NS.Object)(rawptr(rcls)), "alloc"), "initWithFrame:", NS.Rect{}))
+	ui_view_add_subview(row, label)
+	ui_view_add_subview(row, sw)
+	h.root = View(row)
 	h.control, h.target = sw, t
 	_toggle_update(h, ~{})
 }
@@ -63,7 +62,7 @@ _toggle_update :: proc(h: ^Toggle_State, parts: Toggle_Parts) {
 	if .On in parts do send(nil, sw, "setOn:", NS.BOOL(h.toggle.on))
 	if .Enabled in parts {
 		send(nil, sw, "setEnabled:", NS.BOOL(!h.disabled))
-		if h.root != View(sw) do send(nil, toggle_row_child((^NS.Object)(h.root), 0), "setEnabled:", NS.BOOL(!h.disabled))
+		send(nil, toggle_row_child((^NS.Object)(h.root), 0), "setEnabled:", NS.BOOL(!h.disabled))
 	}
 }
 
@@ -82,12 +81,19 @@ toggle_row_child :: proc "c" (row: ^NS.Object, i: int) -> ^NS.Object {
 	return send(^NS.Object, send(^NS.Array, row, "subviews"), "objectAtIndex:", NS.UInteger(i))
 }
 
-// The label's size, the gap, then the switch's (or the checkmark's).
+// A switch's frame, wider than its alignment rect (iOS 26: 63 for 61); a radio's checkmark keeps its intrinsic size.
+@(private = "file")
+row_control_size :: proc "c" (row, v: ^NS.Object) -> NS.Size {
+	if send(NS.BOOL, row, "isKindOfClass:", toggle_row_class) do return send(NS.Size, v, "sizeThatFits:", NS.Size{})
+	return send(NS.Size, v, "intrinsicContentSize")
+}
+
+// The label's size, the gap (none without a label), then the switch's (or the checkmark's).
 @(private = "file")
 toggle_row_size :: proc "c" (self: NS.id, _: NS.SEL) -> NS.Size {
 	row := (^NS.Object)(self)
 	l := send(NS.Size, toggle_row_child(row, 0), "intrinsicContentSize")
-	s := send(NS.Size, toggle_row_child(row, 1), "intrinsicContentSize")
+	s := row_control_size(row, toggle_row_child(row, 1))
 	return {l.width + (l.width > 0 ? TOGGLE_GAP : 0) + s.width, max(l.height, s.height)}
 }
 
@@ -104,14 +110,16 @@ radio_row_layout :: proc "c" (self: NS.id, cmd: NS.SEL) {
 }
 
 // The label from the leading edge, the switch (or the checkmark) at the trailing one, both centred
-// vertically.
+// vertically; a switch without a label at the leading edge, like a bare switch elsewhere.
 @(private = "file")
 row_layout :: proc "c" (row: ^NS.Object) {
 	b := send(NS.Rect, row, "bounds").size
 	label, sw := toggle_row_child(row, 0), toggle_row_child(row, 1)
 	l := send(NS.Size, label, "intrinsicContentSize")
-	s := send(NS.Size, sw, "intrinsicContentSize")
-	send(nil, sw, "setFrame:", NS.Rect{{b.width - s.width, (b.height - s.height) / 2}, s})
+	s := row_control_size(row, sw)
+	x := b.width - s.width
+	if l.width == 0 && send(NS.BOOL, row, "isKindOfClass:", toggle_row_class) do x = 0
+	send(nil, sw, "setFrame:", NS.Rect{{x, (b.height - s.height) / 2}, s})
 	send(nil, label, "setFrame:", NS.Rect{{0, (b.height - l.height) / 2}, {max(b.width - s.width - TOGGLE_GAP, 0), l.height}})
 }
 
