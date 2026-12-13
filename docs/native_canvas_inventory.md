@@ -37,17 +37,16 @@ The function block options dialog moved first (the consumer app `native-part3`, 
   Container, a Label). Clipped at 20 % of the screen today; with more signals than fit it needs
   the scroll view.
 
-## Waits for an nv gap (7)
+## Waits for an nv gap (3)
+
+The drawer, the marker pills, the DISCONNECTED list and the nav bar are native on the consumer app
+`master` (step 3 below).
 
 | Site | What | Needs |
 |---|---|---|
-| `shell.odin:516` | Drawer: headings, tiles, dividers | Tap row (scroll when tall) |
-| `marker_bar.odin:251` | DISCONNECTED device list dialog | Plain icon |
-| `marker_bar.odin:55` | Session marker pills in the bar | Tap row (a pill is a tappable Container) |
 | `device_list.odin:91` | CONNECT / group device list | Pull-to-refresh on a `Scroll`, replacing its child, the walkthrough copy (`device_list_draw_row`) |
-| `config_list.odin:133` | CONFIG topology cards | Scroll, tap row; measure the build on GTK 3 |
-| `nav_bar.odin:44` | Bottom bar / side rail / top strip | Icon over title; the open decision |
-| `config_header.odin:62` | Topology / Overview pill | `Segmented`, if the M2 look may go |
+| `config_list.odin:133` | CONFIG topology cards | Measured 2026-12-13 (step 5): builds 20–50× slower than its canvas |
+| `config_header.odin:63` | Topology / Overview pill | `Segmented`, if the M2 look may go |
 
 `Ed_List` alone is six dialogs (`editor_scalar` ×3, `editor_callable`, `live_dialogs` ×2,
 `grid_dialogs`), all drawn through one canvas proc.
@@ -137,7 +136,21 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    built (a property's options, an enum's names, the grid's devices: tens, not thousands). Tests:
    consumer's existing dialog tests unchanged, plus `test_enum_options_are_radios` and
    `test_grid_devices_checkboxes`. macOS smoke (`options=12`) and GTK 3 in the VM (a real click on
-   a radio picks it); GTK's light card drew unchecked radios dark, fixed in NV_CSS.
+   a radio picks it); GTK's light card drew unchecked radios dark, fixed in NV_CSS. Merged to
+   The consumer app `master` (`68e24a4`). Real clicks on a row's text on every platform found a Stack
+   bug: a label in a Stack inside a tap row swallowed the press on Android, GTK 3 and Windows
+   (nv `eb600c2`); clicked through after the fix on macOS, GTK 4 and 3, Windows, the web and the
+   Android emulator (iOS by smoke steps only).
+   The CONFIG list, measured on 2026-12-13 with a stand-in (n tap rows of an icon, a title and a
+   trailing ⋮, 48 high, in a fullscreen `Scroll`, against one canvas drawing the same rows; GTK 3 in
+   the VM, two runs each): native rows first cost ~45 MB more at every n, GTK 3's `GtkViewport`
+   pixel cache (an offscreen copy of the Scroll's view at the 2x scale), which every overflowing
+   `Scroll` on GTK 3 paid. nv's GTK 3 Scroll now scrolls a `GtkLayout` instead (`gtk3-scroll-layout`;
+   clicked through: scroll to the end before layout, wheel, a tap). After it: RSS 172.9 / 172.4 MB
+   native against 171.8 / 171.1 MB canvas at 200 rows, ~+10 MB at 500 (~20 KB a row); GTK 4 within
+   noise. Build plus layout 21 ms (200 rows) and 47 ms (500) native against ~1 ms for the canvas,
+   before GTK realises and draws the widgets. By this step's rule (no worse than its canvas) the
+   CONFIG list stays drawn.
 6. The rest as below, each measured on GTK 3 and the web before it lands.
 
 ## Proposed order (before the measurements)

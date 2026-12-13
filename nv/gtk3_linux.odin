@@ -174,6 +174,9 @@ foreign gtk3 {
 	gtk_scrolled_window_new        :: proc(hadjustment, vadjustment: rawptr) -> ^GtkWidget ---
 	gtk_scrolled_window_set_policy :: proc(scrolled_window: ^GtkWidget, hscrollbar_policy, vscrollbar_policy: i32) ---
 	gtk_viewport_new               :: proc(hadjustment, vadjustment: rawptr) -> ^GtkWidget ---
+	gtk_layout_new                 :: proc(hadjustment, vadjustment: rawptr) -> ^GtkWidget ---
+	gtk_layout_put                 :: proc(layout, child: ^GtkWidget, x, y: i32) ---
+	gtk_layout_set_size            :: proc(layout: ^GtkWidget, width, height: guint) ---
 	gtk_viewport_set_shadow_type   :: proc(viewport: ^GtkWidget, type: i32) ---
 
 	gtk_tree_view_new_with_model      :: proc(model: rawptr) -> ^GtkWidget ---
@@ -581,12 +584,19 @@ gx_scrolled_window_new :: proc "contextless" () -> ^GtkWidget { return shown(gtk
 gx_scrolled_window_set_child :: proc "contextless" (sw, child: ^GtkWidget) { gtk_container_add(sw, child) }
 gx_scrolled_window_set_frame :: proc "contextless" (sw: ^GtkWidget) { gtk_scrolled_window_set_shadow_type(sw, 1) } // GTK_SHADOW_IN
 
-// A child that can't scroll itself, in a viewport without a frame (one added for it would have one).
+// A child that can't scroll itself, in a GtkLayout: a GtkViewport keeps a pixel cache, an offscreen
+// copy of what it shows (a whole window's worth at a 2x scale: ~45 MB fullscreen).
 gx_scrolled_window_set_plain_child :: proc "contextless" (sw, child: ^GtkWidget) {
-	vp := shown(gtk_viewport_new(nil, nil))
-	gtk_viewport_set_shadow_type(vp, 0) // GTK_SHADOW_NONE
-	gtk_container_add(vp, child)
-	gtk_container_add(sw, vp)
+	l := shown(gtk_layout_new(nil, nil))
+	gtk_widget_add_events(l, GDK_TOUCH_MASK) // touch drags for the kinetic scrolling
+	gtk_layout_put(l, child, 0, 0)
+	gtk_container_add(sw, l)
+}
+
+// The scrolled content's size: the layout's scroll range follows it, not the child's request.
+gx_scrolled_content_size :: proc "contextless" (child: ^GtkWidget, w, h: i32) {
+	gtk_widget_set_size_request(child, w, h)
+	gtk_layout_set_size(gtk_widget_get_parent(child), guint(w), guint(h))
 }
 
 // A child over the text at (x, y) of the text window (the placeholder).

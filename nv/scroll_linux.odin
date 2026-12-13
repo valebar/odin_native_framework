@@ -29,7 +29,7 @@ _scroll_update :: proc(h: ^Scroll_State, parts: Scroll_Parts) {
 	sw := (^GtkWidget)(h.root)
 	if .Content in parts {
 		snap :: proc(v: f64) -> i32 { return i32(math.ceil(v - 1e-6)) }
-		gtk_widget_set_size_request((^GtkWidget)(h.native), snap(h.content.x), snap(h.content.y))
+		gx_scrolled_content_size((^GtkWidget)(h.native), snap(h.content.x), snap(h.content.y))
 	}
 	if .Offset not_in parts do return
 	waiting := h.wanted != nil

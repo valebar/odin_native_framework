@@ -412,6 +412,7 @@ gx_scrolled_window_new :: proc "contextless" () -> ^GtkWidget { return gtk_scrol
 gx_scrolled_window_set_child :: proc "contextless" (sw, child: ^GtkWidget) { gtk_scrolled_window_set_child(sw, child) }
 gx_scrolled_window_set_frame :: proc "contextless" (sw: ^GtkWidget) { gtk_scrolled_window_set_has_frame(sw, true) }
 gx_scrolled_window_set_plain_child :: proc "contextless" (sw, child: ^GtkWidget) { gtk_scrolled_window_set_child(sw, child) } // in a GtkViewport
+gx_scrolled_content_size :: proc "contextless" (child: ^GtkWidget, w, h: i32) { gtk_widget_set_size_request(child, w, h) }
 
 // A child over the text at (x, y) of the buffer (the placeholder).
 gx_text_view_add_child :: proc "contextless" (tv, child: ^GtkWidget, x, y: i32) { gtk_text_view_add_overlay(tv, child, x, y) }
