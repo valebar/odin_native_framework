@@ -898,6 +898,7 @@ finger_down :: proc(x, y: f64) -> int {
 			if t.kind == .Scroll {
 				h := (^Scroll_State)(t.ptr)
 				f.pull = h.scroll.on_refresh != nil && t.scroll == 0 && !g_headless.mouse // the mouse never pulls
+				for o in g_headless.fingers do if o.id != f.id && o.list == t && o.pull do f.pull = false // the first finger's
 			}
 			break
 		}

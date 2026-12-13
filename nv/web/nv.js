@@ -834,27 +834,37 @@ const imports = {
 			el.addEventListener("click", () => event(kind, h, arg));
 		}
 	},
-	// A Scroll with on_refresh: a one-finger drag that starts going down with the content at its top
-	// is the pull's (past PULL_SLOP), and the browser neither scrolls nor overscrolls for it.
+	// A Scroll with on_refresh: a drag that starts going down with the content at its top is the
+	// pull's (past PULL_SLOP), and the browser neither scrolls nor overscrolls for it. As Android's
+	// SwipeRefreshLayout it follows the newest finger, and one left when that lifts, without a jump.
 	js_scroll_pull: (id, h) => {
 		const el = els[id];
-		let start = null, startX = 0, pulling = false;
+		let start = null, startX = 0, pulling = false, active = -1;
+		const touch = (list) => [...list].find((t) => t.identifier === active);
+		const switchTo = (t, from) => { start += t.clientY - from.clientY; active = t.identifier; };
 		el.addEventListener("touchstart", (e) => {
-			if (pulling) ex.nv_web_scroll_pull(h, 3, 0); // another finger cancels it
-			start = e.touches.length === 1 && el.scrollTop <= 0 ? e.touches[0].clientY : null;
-			if (start !== null) startX = e.touches[0].clientX;
+			const t = e.changedTouches[0], cur = touch(e.touches);
+			if (start !== null && cur && t !== cur) { switchTo(t, cur); return; } // another finger
+			if (e.touches.length !== 1) return;
+			start = el.scrollTop <= 0 ? t.clientY : null;
+			startX = t.clientX;
+			active = t.identifier;
 			pulling = false;
 		}, {passive: true});
 		el.addEventListener("touchmove", (e) => {
-			if (start === null) return;
-			const dy = e.touches[0].clientY - start, dx = Math.abs(e.touches[0].clientX - startX);
+			const t = start === null ? null : touch(e.touches);
+			if (!t) return;
+			const dy = t.clientY - start, dx = Math.abs(t.clientX - startX);
 			if (!pulling && (dy < 0 || (dx > PULL_SLOP && dx > dy))) { start = null; return; } // up or sideways: the browser's
 			if (e.cancelable) e.preventDefault();
 			if (!pulling && dy > PULL_SLOP) pulling = true;
 			if (pulling) ex.nv_web_scroll_pull(h, 1, dy);
 		}, {passive: false});
 		const end = (kind) => (e) => {
-			if (pulling) ex.nv_web_scroll_pull(h, kind, e.changedTouches[0].clientY - start);
+			const lifted = touch(e.changedTouches);
+			if (start === null || !lifted) return;
+			if (kind === 2 && e.touches.length > 0) { switchTo(e.touches[0], lifted); return; } // the one left goes on
+			if (pulling) ex.nv_web_scroll_pull(h, kind, lifted.clientY - start);
 			start = null;
 			pulling = false;
 		};

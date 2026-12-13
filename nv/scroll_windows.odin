@@ -100,16 +100,32 @@ scroll_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 // the loop (dispatch_message) looks at them first. A touch that went down inside a Scroll with
 // on_refresh at its top and moves down past PULL_SLOP is the pull's from then on: the press it
 // began lets go (ReleaseCapture: a row or a button gets WM_CAPTURECHANGED, no click) and the rest
-// of it never reaches that window.
+// of it, every finger's, never reaches a window. As Android's SwipeRefreshLayout it follows the
+// newest finger, and one left when that lifts, without a jump (`y` moves along).
+@(private = "file") PULL_FINGERS :: 5
 @(private = "file") g_pull: struct {
 	h:       ^Scroll_State,
 	wnd:     win.HWND,
-	id:      u32,
-	y:       i32, // screen pixels at the down
+	active:  u32,
+	y:       i32, // screen pixels where the followed finger would have gone down
 	pulling: bool,
+	fingers: [PULL_FINGERS]struct{id: u32, y: i32, down: bool}, // the touch's, where each is now
 }
 
 @(private = "file") POINTER_MESSAGE_FLAG_CANCELED :: 0x8000 // in HIWORD(wParam)
+
+@(private = "file")
+pull_finger :: proc(id: u32) -> ^struct{id: u32, y: i32, down: bool} {
+	for &f in g_pull.fingers do if f.down && f.id == id do return &f
+	return nil
+}
+
+// Follows finger `id` (now at y) from here on, the distance so far kept.
+@(private = "file")
+pull_follow :: proc(id: u32, y: i32) {
+	if f := pull_finger(g_pull.active); f != nil do g_pull.y += y - f.y
+	g_pull.active = id
+}
 
 // True when the message was the pull's: not dispatched.
 @(private)
@@ -117,33 +133,52 @@ scroll_pull_filter :: proc(msg: ^win.MSG) -> bool {
 	if msg.message != win.WM_POINTERDOWN && msg.message != win.WM_POINTERUPDATE && msg.message != win.WM_POINTERUP do return false
 	id := u32(win.LOWORD(msg.wParam))
 	y := win.GET_Y_LPARAM(msg.lParam)
+	if g_pull.h != nil && !win.IsWindow(g_pull.wnd) do g_pull = {}
 	if msg.message == win.WM_POINTERDOWN {
-		if g_pull.pulling && win.IsWindow(g_pull.wnd) do scroll_pull_notify(g_pull.h, .Cancel, 0) // another finger
-		g_pull = {}
 		kind: win.POINTER_INPUT_TYPE
 		if !GetPointerType(id, &kind) || kind != .PT_TOUCH do return false
+		if g_pull.h != nil { // another finger of the touch
+			pull_follow(id, y)
+			for &f in g_pull.fingers do if !f.down {
+				f = {id, y, true}
+				break
+			}
+			return g_pull.pulling
+		}
 		for w := msg.hwnd; w != nil; w = win.GetParent(w) {
 			if !class_is(w, CLASS_SCROLL) do continue
 			h := (^Scroll_State)(uintptr(win.GetWindowLongPtrW(w, win.GWLP_USERDATA)))
-			if h != nil && h.scroll.on_refresh != nil && scroll_pos(w) == 0 do g_pull = {h = h, wnd = w, id = id, y = y}
+			if h != nil && h.scroll.on_refresh != nil && scroll_pos(w) == 0 {
+				g_pull = {h = h, wnd = w, active = id, y = y}
+				g_pull.fingers[0] = {id, y, true}
+			}
 			break
 		}
 		return false
 	}
-	if g_pull.h == nil || id != g_pull.id do return false
-	if !win.IsWindow(g_pull.wnd) {
-		g_pull = {}
-		return false
-	}
+	f := g_pull.h != nil ? pull_finger(id) : nil
+	if f == nil do return false
 	h := g_pull.h
-	dy := dp(y - g_pull.y)
 	if msg.message == win.WM_POINTERUP {
+		f.down = false
 		pulling := g_pull.pulling
-		g_pull = {}
 		canceled := win.HIWORD(msg.wParam) & POINTER_MESSAGE_FLAG_CANCELED != 0
+		if id == g_pull.active && !canceled {
+			for o in g_pull.fingers do if o.down { // the one left goes on
+				g_pull.y += o.y - y
+				g_pull.active = o.id
+				return pulling
+			}
+		}
+		if id != g_pull.active && !canceled do return pulling
+		dy := dp(y - g_pull.y)
+		g_pull = {}
 		if pulling do scroll_pull_notify(h, canceled ? .Cancel : .Up, dy)
 		return pulling
 	}
+	f.y = y
+	if id != g_pull.active do return g_pull.pulling
+	dy := dp(y - g_pull.y)
 	if !g_pull.pulling {
 		if dy < 0 do g_pull = {} // going up: the Scroll's
 		if dy <= PULL_SLOP || scroll_pos(g_pull.wnd) != 0 do return false
