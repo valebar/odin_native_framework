@@ -269,7 +269,7 @@ select_action :: proc "c" (_: rawptr, action: NS.id) {
 @(private = "file")
 font_transformer_new :: proc(font: ^NS.Object) -> ^NS.Object {
 	BLOCK_HAS_COPY_DISPOSE :: 1 << 25
-	bl := Font_Block{isa = &_NSConcreteStackBlock, flags = BLOCK_HAS_COPY_DISPOSE, invoke = font_transform, descriptor = &font_block_descriptor, font = font}
+	bl := Font_Block{isa = &NS._NSConcreteStackBlock, flags = BLOCK_HAS_COPY_DISPOSE, invoke = font_transform, descriptor = &font_block_descriptor, font = font}
 	return send(^NS.Object, (^NS.Object)(&bl), "copy")
 }
 

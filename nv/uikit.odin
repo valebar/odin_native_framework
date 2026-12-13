@@ -115,12 +115,6 @@ UI_ALERT_ACTION_STYLE_DEFAULT           :: NS.Integer(0)
 UI_ALERT_ACTION_STYLE_CANCEL            :: NS.Integer(1)
 UI_ALERT_ACTION_STYLE_DESTRUCTIVE       :: NS.Integer(2)
 
-// The block runtime's stack block class: a block literal with captures starts as one, `copy` moves it to the heap.
-foreign import libsystem "system:System"
-foreign libsystem {
-	_NSConcreteStackBlock: intrinsics.objc_class
-}
-
 // Returns an owned (+1) window.
 ui_window_new :: proc "c" (scene: NS.id) -> ^UI_Window {
 	w := send(^UI_Window, UI_Window, "alloc")

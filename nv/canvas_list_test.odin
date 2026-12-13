@@ -329,3 +329,195 @@ test_refresh_indicator :: proc(t: ^testing.T) {
 	pulled, refresh = refresh_indicator_release(&r)
 	testing.expect(t, pulled && refresh && r.state == .Snap)
 }
+
+@(private = "file") g_fling_now: time.Tick
+@(private = "file") fling_clock :: proc() -> time.Tick { return g_fling_now }
+@(private = "file") fling_advance :: proc(ms: int) { g_fling_now._nsec += i64(ms) * 1e6 }
+
+// A 200 × 400 list over 3000 of content under `physics`, on the fake clock; the finger goes from
+// y 300 to `to` in 10 ms steps of `step` and lets go.
+@(private = "file")
+fling_run :: proc(f: ^List_Fixture, physics: List_Physics) -> ^Canvas_State {
+	g_list_physics = physics
+	g_clock = fling_clock
+	g_fling_now = {}
+	f.content = 3000
+	run(list_fixture_page(f))
+	c := list_fixture_canvas(f)
+	canvas_draw_notify(c, nil, 200, 400)
+	return c
+}
+
+@(private = "file")
+fling_swipe :: proc(c: ^Canvas_State, from, step: f64, steps: int) {
+	canvas_pointer_notify(c, .Down, 10, from)
+	y := from
+	for _ in 0 ..< steps {
+		fling_advance(10)
+		y += step
+		canvas_pointer_notify(c, .Move, 10, y)
+	}
+	canvas_pointer_notify(c, .Up, 10, y)
+}
+
+// Draws frames 16 ms apart until the fling stops (at most `ms`).
+@(private = "file")
+fling_settle :: proc(f: ^List_Fixture, c: ^Canvas_State, ms: int) {
+	for _ in 0 ..< ms / 16 {
+		fling_advance(16)
+		canvas_draw_notify(c, nil, 200, 400)
+		if state(f.list).fling.mode == .None do break
+	}
+}
+
+// Android: a swipe up at 2000 points/s coasts on ClampingScrollSimulation's curve (647 points
+// further for that speed), and `scrolled` hears of it after the frames.
+@(test)
+test_canvas_list_fling_clamping :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	defer g_list_physics = .None
+	defer g_clock = nil
+	f: List_Fixture
+	c := fling_run(&f, .Clamping)
+	fling_swipe(c, 300, -20, 6) // 120 points
+	testing.expect_value(t, canvas_list_scroll(f.list), 120)
+	scrolls := f.scrolls
+	fling_settle(&f, c, 3000)
+	testing.expect(t, abs(canvas_list_scroll(f.list) - (120 + 647)) <= 3, "coasts as Android does")
+	mock_fire_timers()
+	testing.expect(t, f.scrolls > scrolls, "scrolled after the frames")
+
+	// Into the top: stops there.
+	fling_swipe(c, 100, 20, 6)
+	fling_settle(&f, c, 3000)
+	testing.expect_value(t, canvas_list_scroll(f.list), 0)
+}
+
+// A finger that stops before letting go doesn't fling.
+@(test)
+test_canvas_list_fling_pause :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	defer g_list_physics = .None
+	defer g_clock = nil
+	f: List_Fixture
+	c := fling_run(&f, .Clamping)
+	canvas_pointer_notify(c, .Down, 10, 300)
+	fling_advance(10)
+	canvas_pointer_notify(c, .Move, 10, 200)
+	fling_advance(60)
+	canvas_pointer_notify(c, .Up, 10, 200)
+	testing.expect_value(t, state(f.list).fling.mode, List_Fling{}.mode)
+	testing.expect_value(t, canvas_list_scroll(f.list), 100)
+}
+
+// iOS: a fast fling past the end overshoots it and springs back to rest there; a drag past the
+// end moves less than the finger and springs back when let go.
+@(test)
+test_canvas_list_fling_bouncing :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	defer g_list_physics = .None
+	defer g_clock = nil
+	f: List_Fixture
+	c := fling_run(&f, .Bouncing)
+	canvas_list_scroll_to(f.list, 2400) // the end is 2600
+	fling_swipe(c, 300, -40, 5) // 4000 points/s
+	beyond := 0.0
+	for _ in 0 ..< 200 {
+		fling_advance(16)
+		canvas_draw_notify(c, nil, 200, 400)
+		beyond = max(beyond, canvas_list_scroll(f.list) - 2600)
+		if state(f.list).fling.mode == .None do break
+	}
+	testing.expect(t, beyond > 0, "overshoots the end")
+	testing.expect_value(t, canvas_list_scroll(f.list), 2600)
+
+	canvas_pointer_notify(c, .Down, 10, 300)
+	for i in 1 ..= 10 do canvas_pointer_notify(c, .Move, 10, 300 - 10 * f64(i)) // 100 past the end
+	past := canvas_list_scroll(f.list) - 2600
+	testing.expect(t, past > 10 && past < 70, "resists past the end")
+	fling_advance(100)
+	canvas_pointer_notify(c, .Up, 10, 190)
+	fling_settle(&f, c, 3000)
+	testing.expect_value(t, canvas_list_scroll(f.list), 2600)
+}
+
+// iOS: a press during the spring back holds the list past the end; its release springs it back.
+@(test)
+test_canvas_list_bounce_held :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	defer g_list_physics = .None
+	defer g_clock = nil
+	f: List_Fixture
+	c := fling_run(&f, .Bouncing)
+	canvas_list_scroll_to(f.list, 2600)
+	canvas_pointer_notify(c, .Down, 10, 300)
+	for i in 1 ..= 10 do canvas_pointer_notify(c, .Move, 10, 300 - 10 * f64(i))
+	fling_advance(100)
+	canvas_pointer_notify(c, .Up, 10, 200)
+	fling_advance(16)
+	canvas_draw_notify(c, nil, 200, 400)
+	held := canvas_list_scroll(f.list)
+	testing.expect(t, held > 2600, "still past the end")
+
+	canvas_pointer_notify(c, .Down, 10, 100)
+	canvas_draw_notify(c, nil, 200, 400)
+	testing.expect_value(t, canvas_list_scroll(f.list), held)
+	canvas_pointer_notify(c, .Up, 10, 100)
+	fling_settle(&f, c, 3000)
+	testing.expect_value(t, canvas_list_scroll(f.list), 2600)
+	testing.expect_value(t, f.taps, 0)
+}
+
+// A press while it flings stops it and taps nothing.
+@(test)
+test_canvas_list_fling_caught :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	defer g_list_physics = .None
+	defer g_clock = nil
+	f: List_Fixture
+	c := fling_run(&f, .Bouncing)
+	fling_swipe(c, 300, -20, 6)
+	fling_settle(&f, c, 100)
+	at := canvas_list_scroll(f.list)
+	canvas_pointer_notify(c, .Down, 10, 100)
+	canvas_pointer_notify(c, .Up, 10, 100)
+	fling_advance(100)
+	canvas_draw_notify(c, nil, 200, 400)
+	testing.expect_value(t, canvas_list_scroll(f.list), at)
+	testing.expect_value(t, f.taps, 0)
+}
+
+// iOS: a pull from the top refreshes, at rest or while a fling's bounce off the top settles.
+@(test)
+test_canvas_list_pull_bouncing :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	defer g_list_physics = .None
+	defer g_clock = nil
+	f: List_Fixture
+	c := fling_run(&f, .Bouncing)
+	pull :: proc(c: ^Canvas_State) {
+		canvas_pointer_notify(c, .Down, 10, 10)
+		for y := 20.0; y <= 160; y += 10 {
+			fling_advance(16)
+			canvas_pointer_notify(c, .Move, 10, y)
+		}
+		fling_advance(16)
+		canvas_pointer_notify(c, .Up, 10, 160)
+	}
+	pull(c)
+	testing.expect_value(t, f.refreshes, 1)
+	fling_settle(&f, c, 2000)
+	state(f.list).pull = {}
+
+	canvas_list_scroll_to(f.list, 100)
+	fling_swipe(c, 100, 40, 5) // down, into the top
+	fling_settle(&f, c, 300)
+	pull(c)
+	testing.expect_value(t, f.refreshes, 2)
+}

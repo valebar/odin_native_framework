@@ -1,4 +1,5 @@
 #+build !darwin
+#+build !linux:android
 #+private
 package nv
 

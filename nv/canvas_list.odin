@@ -5,8 +5,9 @@ package nv
 // The wheel and a drag scroll it, a press highlights what it is on and a release on the same thing
 // taps it, a long press fires once, a press first closes the owner's dialog or menu (showDialog's
 // barrier) and does nothing else, the thumb shows whenever it scrolls (Scrollbar(thumbVisibility:
-// true)), and a pull past the top can refresh (RefreshIndicator, Material 2). The owner lays out its
-// items, draws them and says what a point is on.
+// true)), and a pull past the top can refresh (RefreshIndicator, Material 2). A drag let go flings
+// as Flutter's default physics do on the platform (g_list_physics). The owner lays out its items,
+// draws them and says what a point is on.
 //
 // Also the RefreshIndicator itself (Refresh_Indicator), for an app list that does its own gestures.
 
@@ -82,8 +83,46 @@ Canvas_List_Handle :: Handle(Canvas_List_State)
 	swallow:     bool,     // the press closed something: its release taps nothing
 	pull:        Refresh_Indicator,
 	pull_top:    f64,      // where the pulled list begins
+	pull_ok:     bool,     // the drag began where it can pull to refresh: no overscroll at the top
+	samples:     [LIST_SAMPLES]List_Sample, // the drag's latest points, for the velocity it is let go at
+	sample_n:    int,
+	fling:       List_Fling,
+	notify:      bool,     // the fling moved it: `scrolled` after the frame
 	prev, next:  ^Canvas_List_State, // g_canvas_lists
 }
+
+// What a drag let go does: Flutter's ScrollPhysics for the platform.
+List_Physics :: enum {
+	None,     // stops where it is let go (desktop: a mouse drag)
+	Clamping, // Android: ClampingScrollPhysics, a fling that stops at the ends
+	Bouncing, // iOS: BouncingScrollPhysics, a fling with friction, overscroll and a spring back
+}
+
+// The physics of every Canvas_List; tests set it.
+@(private) g_list_physics: List_Physics = ODIN_PLATFORM_SUBTARGET_IOS ? .Bouncing : ODIN_PLATFORM_SUBTARGET == .Android ? .Clamping : .None
+
+@(private) List_Sample :: struct {
+	at: time.Tick,
+	y:  f64,
+}
+
+@(private) List_Fling :: struct {
+	mode:     enum { None, Friction, Clamping, Spring },
+	start:    time.Tick,
+	x0, v0:   f64, // scroll and its velocity (points, points per second) at `start`
+	duration: f64, // Clamping
+	distance: f64, // Clamping
+	edge:     f64, // Spring: where it comes to rest
+	c1, c2:   f64, // Spring: offset from the edge = c1·e^(r1·t) + c2·e^(r2·t)
+}
+
+@(private) LIST_SAMPLES :: 20
+@(private) LIST_MIN_FLING :: 50.0   // kMinFlingVelocity
+@(private) LIST_MAX_FLING :: 8000.0 // kMaxFlingVelocity
+@(private) LIST_FRICTION :: 0.135   // BouncingScrollSimulation's FrictionSimulation drag
+// ScrollSpring: mass 0.5, stiffness 100, damping ratio 1.1, overdamped: its two roots.
+@(private) LIST_SPRING_R1 :: -9.075551
+@(private) LIST_SPRING_R2 :: -22.036088
 
 // Every live list, for the long-press timer. Linked through the states, which live in their
 // scopes' arenas; canvas_list_dispose unlinks.
@@ -146,6 +185,7 @@ canvas_list_scroll_to :: proc(handle: Canvas_List_Handle, y: f64, loc := #caller
 canvas_list_set_scroll :: proc(handle: Canvas_List_Handle, y: f64, loc := #caller_location) {
 	h, ok := handle_get(handle, "canvas_list_set_scroll", loc)
 	if !ok do return
+	h.fling = {}
 	h.scroll = y
 	canvas_redraw(handle_of(h.canvas))
 }
@@ -186,6 +226,7 @@ canvas_list_user :: proc(p: ^Painter) -> rawptr {
 
 @(private)
 list_scroll_to :: proc(h: ^Canvas_List_State, target: f64) {
+	h.fling = {}
 	y := math.round(clamp(target, 0, max(0, h.content - h.height)))
 	if y == h.scroll do return
 	h.scroll = y
@@ -200,7 +241,7 @@ canvas_list_wheel :: proc(user: rawptr, dx, dy: f64) {
 	src := h.canvas.scroll
 	if o.hwheel != nil && abs(dx) > abs(dy) && src.has_position && o.hwheel(o.user, src.x, src.y + h.scroll, dx) do return
 	if o.wheel != nil && src.has_position && o.wheel(o.user, src.x, src.y + h.scroll, dy) do return
-	list_scroll_to(h, h.scroll + dy)
+	list_scroll_to(h, clamp(h.scroll, 0, max(0, h.content - h.height)) + dy)
 }
 
 @(private)
@@ -219,14 +260,20 @@ canvas_list_pointer :: proc(user: rawptr, kind: Pointer, x, y: f64) {
 	}
 	switch kind {
 	case .Down:
+		caught := h.fling.mode != .None || list_out_of_range(h)
+		h.fling = {}
 		h.down, h.dragging, h.long = true, false, false
 		h.down_y, h.down_scroll, h.down_at, h.press_at = y, h.scroll, clock_tick(), time.tick_now()
 		h.down_x, h.last_y, h.inner, h.horiz, h.last_x = x, y, false, false, x
-		h.press = o.hit(o.user, x, y + h.scroll)
+		h.sample_n = 0
+		list_sample(h, y)
+		// A press that stops a fling only stops it (a ScrollView's tap while it scrolls).
+		h.press = caught ? {} : o.hit(o.user, x, y + h.scroll)
 		if h.press.kind != 0 && o.long != nil do post_after_as(LIST_LONG_PRESS_MS, canvas_list_long_press, nil, "")
 		canvas_redraw(redraw)
 	case .Move:
 		if !h.down do return
+		list_sample(h, y)
 		if !h.dragging && o.hdrag != nil && abs(x - h.down_x) > LIST_DRAG_SLOP && abs(x - h.down_x) > abs(y - h.down_y) && o.hdrag(o.user, h.down_x, h.down_y + h.scroll, 0, true) {
 			h.dragging, h.horiz, h.press = true, true, {}
 			canvas_redraw(redraw)
@@ -235,6 +282,8 @@ canvas_list_pointer :: proc(user: rawptr, kind: Pointer, x, y: f64) {
 			h.dragging = true
 			h.inner = o.drag != nil && o.drag(o.user, h.down_x, h.down_y + h.scroll, 0, true)
 			h.press = {}
+			if h.down_scroll <= 0 && o.can_refresh != nil do _, h.pull_ok = o.can_refresh(o.user, h.down_y)
+			else do h.pull_ok = false
 			canvas_redraw(redraw)
 		}
 		if h.horiz {
@@ -243,18 +292,20 @@ canvas_list_pointer :: proc(user: rawptr, kind: Pointer, x, y: f64) {
 		} else if h.inner {
 			o.drag(o.user, x, y + h.scroll, y - h.last_y, false)
 			canvas_redraw(redraw)
+		} else if h.dragging && g_list_physics == .Bouncing && !h.pull_ok {
+			list_drag_bouncing(h, y - h.last_y)
 		} else if h.dragging {
 			target := h.down_scroll - (y - h.down_y)
 			can := false
-			// RefreshIndicatorTriggerMode.onEdge: only a drag that began at the top
-			if h.pull.state == .None && h.down_scroll == 0 && o.can_refresh != nil do h.pull_top, can = o.can_refresh(o.user, h.down_y)
+			// RefreshIndicatorTriggerMode.onEdge: only a drag that began at the top (or bouncing off it)
+			if h.pull.state == .None && h.down_scroll <= 0 && o.can_refresh != nil do h.pull_top, can = o.can_refresh(o.user, h.down_y)
 			if refresh_indicator_drag(&h.pull, target, h.height - h.pull_top, can) do canvas_redraw(redraw)
 			list_scroll_to(h, target)
 		}
 		h.last_y, h.last_x = y, x
 	case .Up, .Cancel:
 		press := h.press
-		inner, long, horiz := h.inner, h.long, h.horiz
+		inner, long, horiz, dragging := h.inner, h.long, h.horiz, h.dragging // the Up's point isn't a sample (as in Flutter)
 		h.down, h.dragging, h.press, h.inner, h.horiz, h.long = false, false, {}, false, false, false
 		canvas_redraw(redraw)
 		if (inner || long) && o.drag_end != nil do o.drag_end(o.user, kind == .Cancel) // a long press may have lifted something
@@ -264,6 +315,11 @@ canvas_list_pointer :: proc(user: rawptr, kind: Pointer, x, y: f64) {
 			if refresh && o.refresh != nil do o.refresh(o.user) // Flutter's comes after the 150 ms snap
 			return
 		}
+		if dragging && !inner && !horiz {
+			list_fling_start(h, kind == .Up ? -list_velocity(h) : 0)
+			return
+		}
+		if g_list_physics == .Bouncing && list_out_of_range(h) do list_fling_start(h, 0) // a held bounce springs back
 		if kind == .Cancel || long || press.kind == 0 do return
 		if up := o.hit(o.user, x, y + h.scroll); up != press do return
 		o.tap(o.user, press, x, y + h.scroll)
@@ -295,19 +351,21 @@ canvas_list_draw :: proc(user: rawptr, p: ^Painter, width, height: f64) {
 	h.width, h.height = width, height
 	fill_rect(p, 0, 0, width, height, o.background.a > 0 ? o.background : theme_palette().background)
 	h.content = o.layout(o.user, p, width)
-	h.scroll = math.round(clamp(h.scroll, 0, max(0, h.content - height)))
+	moving := list_fling_step(h)
+	if !moving && !(h.down && g_list_physics == .Bouncing) do h.scroll = math.round(clamp(h.scroll, 0, max(0, h.content - height)))
 	o.draw(o.user, p, width, height, h.scroll, h.press)
+	if moving do canvas_redraw(p.canvas)
 	if h.pull.state != .None {
 		clip_push(p, 0, h.pull_top, width, max(0, height - h.pull_top))
 		if refresh_indicator_draw(&h.pull, p, width, h.pull_top, o.refresh_color, o.refresh_background) do canvas_redraw(p.canvas)
 		clip_pop(p)
 	}
-	auto_region(p, .Scrollable, 0, 0, width, height, type = "Scrollable", scroll = {vertical = true, before = h.scroll, after = max(0, h.content - height - h.scroll)})
+	auto_region(p, .Scrollable, 0, 0, width, height, type = "Scrollable", scroll = {vertical = true, before = max(0, h.scroll), after = max(0, h.content - height - h.scroll)})
 	if h.content > height {
 		thumb := o.thumb
 		if thumb.a == 0 do thumb = theme_dark() ? {1, 1, 1, 0.45} : {0, 0, 0, 0.45}
 		bar_h := max(48, height * height / h.content)
-		bar_y := (height - bar_h) * h.scroll / (h.content - height)
+		bar_y := (height - bar_h) * clamp(h.scroll / (h.content - height), 0, 1)
 		list_pill(p, width - 10, bar_y + 2, 8, bar_h - 4, thumb)
 	}
 }
@@ -453,4 +511,188 @@ refresh_progress_draw :: proc(p: ^Painter, cx, cy, value, alpha, scale: f64, arc
 	tx, ty := cx + ux * radius - uy * a, cy + uy * radius + ux * a
 	tri := [3][2]f64{{tx, ty}, {bx0, by0}, {bx1, by1}}
 	fill_polygon(p, tri[:], color)
+}
+
+// ---- fling ----
+
+@(private)
+list_sample :: proc(h: ^Canvas_List_State, y: f64) {
+	if h.sample_n == LIST_SAMPLES {
+		copy(h.samples[:], h.samples[1:])
+		h.sample_n -= 1
+	}
+	h.samples[h.sample_n] = {clock_tick(), y}
+	h.sample_n += 1
+}
+
+// The finger's velocity (points per second, down positive) when it let go: a least-squares line
+// through the last 100 ms of points, none after a 40 ms pause (VelocityTracker's horizon and
+// assumePointerMoveStoppedMilliseconds).
+@(private)
+list_velocity :: proc(h: ^Canvas_List_State) -> f64 {
+	if h.sample_n < 2 do return 0
+	last := h.samples[h.sample_n - 1]
+	if time.duration_milliseconds(time.tick_diff(last.at, clock_tick())) > 40 do return 0 // it stopped before letting go
+	first := h.sample_n - 1
+	for i := h.sample_n - 2; i >= 0; i -= 1 {
+		gap := time.duration_milliseconds(time.tick_diff(h.samples[i].at, h.samples[i + 1].at))
+		age := time.duration_milliseconds(time.tick_diff(h.samples[i].at, last.at))
+		if gap > 40 || age > 100 do break
+		first = i
+	}
+	n := f64(h.sample_n - first)
+	if n < 2 do return 0
+	st, sy, stt, sty: f64
+	for i in first ..< h.sample_n {
+		t := time.duration_seconds(time.tick_diff(last.at, h.samples[i].at)) // ≤ 0
+		st += t
+		sy += h.samples[i].y
+		stt += t * t
+		sty += t * h.samples[i].y
+	}
+	den := n * stt - st * st
+	if den <= 0 do return 0
+	return clamp((n * sty - st * sy) / den, -LIST_MAX_FLING, LIST_MAX_FLING)
+}
+
+@(private)
+list_max_scroll :: proc(h: ^Canvas_List_State) -> f64 {
+	return max(0, h.content - h.height)
+}
+
+@(private)
+list_out_of_range :: proc(h: ^Canvas_List_State) -> bool {
+	return h.scroll < 0 || h.scroll > list_max_scroll(h)
+}
+
+// A drag's move past an end under BouncingScrollPhysics: harder the further out it is
+// (applyPhysicsToUserOffset); `dy` is the finger's, down positive.
+@(private)
+list_drag_bouncing :: proc(h: ^Canvas_List_State, dy: f64) {
+	top, bottom := 0.0, list_max_scroll(h)
+	offset := dy
+	if list_out_of_range(h) {
+		past_start := max(top - h.scroll, 0)
+		past_end := max(h.scroll - bottom, 0)
+		past := max(past_start, past_end)
+		easing := (past_start > 0 && offset < 0) || (past_end > 0 && offset > 0)
+		f := easing ? list_friction((past - abs(offset)) / h.height) : list_friction(past / h.height)
+		// _applyFriction
+		total, rest := 0.0, abs(offset)
+		limit := past / f
+		if rest < limit do total = rest * f
+		else do total = past + (rest - limit)
+		offset = math.sign(offset) * total
+	}
+	list_set_scroll(h, h.scroll - offset)
+}
+
+// BouncingScrollPhysics.frictionFactor.
+@(private)
+list_friction :: proc(overscroll_fraction: f64) -> f64 {
+	o := clamp(overscroll_fraction, 0, 1)
+	return 0.52 * (1 - o) * (1 - o)
+}
+
+// The scroll as it moves under a drag or a fling: outside the ends while it bounces; `scrolled`
+// hears of it after the frame.
+@(private)
+list_set_scroll :: proc(h: ^Canvas_List_State, target: f64) {
+	y := math.round(target)
+	if y == h.scroll do return
+	h.scroll = y
+	canvas_redraw(handle_of(h.canvas))
+	if h.list.scrolled == nil || h.notify do return
+	h.notify = true
+	post_after(0, list_notify_scrolled, nil)
+}
+
+@(private)
+list_notify_scrolled :: proc(_: rawptr) {
+	for h := g_canvas_lists; h != nil; h = h.next {
+		if !h.notify do continue
+		h.notify = false
+		if h.list.scrolled != nil && scope_live(h.scope) do h.list.scrolled(h.list.user)
+	}
+}
+
+// After a drag let go at scroll velocity `v`: a fling, a spring back from past an end, or nothing.
+@(private)
+list_fling_start :: proc(h: ^Canvas_List_State, v: f64) {
+	h.fling = {}
+	top, bottom := 0.0, list_max_scroll(h)
+	now := clock_tick()
+	switch g_list_physics {
+	case .None:
+		return
+	case .Bouncing:
+		if h.scroll < top || h.scroll > bottom {
+			list_spring_start(h, h.scroll < top ? top : bottom, h.scroll, v, now)
+		} else if abs(v) >= LIST_MIN_FLING {
+			h.fling = {mode = .Friction, start = now, x0 = h.scroll, v0 = v}
+		}
+	case .Clamping:
+		if abs(v) < LIST_MIN_FLING || (v < 0 && h.scroll <= top) || (v > 0 && h.scroll >= bottom) do return
+		// ClampingScrollSimulation: Android's OverScroller spline.
+		RATE :: 2.358201815 // ln(0.78) / ln(0.9)
+		INFLEXION :: 0.35
+		PHYSICAL :: 0.84 * 9.80665 * 39.37 * 160.0
+		reference := 0.015 * PHYSICAL / INFLEXION
+		duration := RATE * INFLEXION * math.pow(abs(v) / reference, 1 / (RATE - 1))
+		h.fling = {mode = .Clamping, start = now, x0 = h.scroll, v0 = v, duration = duration, distance = v * duration / RATE}
+	}
+	canvas_redraw(handle_of(h.canvas))
+}
+
+// ScrollSpring from scroll `x` past `edge`, at velocity `v`, to rest at the edge.
+@(private)
+list_spring_start :: proc(h: ^Canvas_List_State, edge, x, v: f64, at: time.Tick) {
+	x0 := x - edge
+	c1 := (v - x0 * LIST_SPRING_R2) / (LIST_SPRING_R1 - LIST_SPRING_R2)
+	h.fling = {mode = .Spring, start = at, edge = edge, c1 = c1, c2 = x0 - c1}
+}
+
+// Moves the scroll to where the fling is now; false once it has stopped (or there is none).
+@(private)
+list_fling_step :: proc(h: ^Canvas_List_State) -> bool {
+	f := &h.fling
+	now := clock_tick()
+	t := time.duration_seconds(time.tick_diff(f.start, now))
+	top, bottom := 0.0, list_max_scroll(h)
+	switch f.mode {
+	case .None:
+		return false
+	case .Friction:
+		k := math.pow(LIST_FRICTION, t)
+		v := f.v0 * k
+		x := f.x0 + f.v0 * (k - 1) / math.ln(LIST_FRICTION)
+		if x < top || x > bottom {
+			list_spring_start(h, x < top ? top : bottom, x, v, now)
+			list_set_scroll(h, x)
+			return true
+		}
+		list_set_scroll(h, x)
+		if abs(v) < 10 do h.fling = {}
+	case .Clamping:
+		x := f.x0 + f.distance
+		if t < f.duration do x = f.x0 + f.distance * (1 - math.pow(1 - t / f.duration, 2.358201815))
+		else do h.fling = {}
+		if x <= top || x >= bottom {
+			x = clamp(x, top, bottom)
+			h.fling = {}
+		}
+		list_set_scroll(h, x)
+	case .Spring:
+		e1, e2 := math.exp(LIST_SPRING_R1 * t), math.exp(LIST_SPRING_R2 * t)
+		off := f.c1 * e1 + f.c2 * e2
+		v := f.c1 * LIST_SPRING_R1 * e1 + f.c2 * LIST_SPRING_R2 * e2
+		if abs(off) < 0.5 && abs(v) < 20 {
+			edge := f.edge
+			h.fling = {}
+			list_set_scroll(h, edge)
+			return false
+		}
+		list_set_scroll(h, f.edge + off)
+	}
+	return h.fling.mode != .None
 }

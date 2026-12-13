@@ -1,10 +1,11 @@
 package nv
 
-// A platform view the app made itself (an NSView* on macOS, a UIView* on iOS), for what nv has no
-// widget of its own for, such as a map SDK's view. nv retains it, lays it out as a leaf of no natural
-// size (give it a flex or a Container's size), and releases it when its scope ends, after on_dispose.
+// A platform view the app made itself (an NSView* on macOS, a UIView* on iOS, a View global ref on
+// Android), for what nv has no widget of its own for, such as a map SDK's view. nv retains it, lays
+// it out as a leaf of no natural size (give it a flex or a Container's size), and releases it when
+// its scope ends, after on_dispose.
 // The app drives the view directly, on the UI thread. Where the backend hosts none
-// (native_supported false: so far all but macOS and iOS), the widget is an empty view.
+// (native_supported false: so far all but macOS, iOS and Android), the widget is an empty view.
 
 Native :: struct {
 	view:       rawptr,              // retained by nv
