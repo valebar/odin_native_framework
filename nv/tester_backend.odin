@@ -116,6 +116,11 @@ HEADLESS_BACKEND :: Backend{
 	container_update    = proc(h: ^Container_State, parts: Container_Parts) {},
 	layout_init         = proc(h: ^Layout_State) { h.root = tv_holder(h.layout.child) },
 	scroll_init         = headless_scroll_init,
+	scroll_set_child    = proc(h: ^Scroll_State, old: View, old_scope: ^Scope) {
+		tv_detach(tv_of(old))
+		tv_attach((^Tv)(h.native), tv_of(h.scroll.child))
+		headless_retire(old_scope)
+	},
 	scroll_update       = proc(h: ^Scroll_State, parts: Scroll_Parts) {
 		t := tv_of(h.root)
 		if .Offset in parts do t.scroll = h.offset

@@ -1,13 +1,16 @@
 package main
 
 // The Controls page: the native widgets' styles and the stock controls, one of each, as the
-// click-through for the native widgets plan, in a Scroll. Every callback logs what it got.
+// click-through for the native widgets plan, in a Scroll whose content a pull or the Rebuild
+// button builds again. Every callback logs what it got.
 
 import "core:fmt"
 import "core:log"
 import nv "../nv"
 
 Controls_Demo :: struct {
+	scroll:   nv.Scroll_Handle,
+	builds:   int,
 	disabled: nv.Button_Handle,
 	enabled:  bool,
 	star:     nv.Button_Handle, // an Icon button whose colour flips on each tap
@@ -22,6 +25,24 @@ push_controls_demo :: proc() {
 
 controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	d := (^Controls_Demo)(user)
+	d.scroll = nv.scroll_create({build = controls_content, user = d, on_refresh = proc(user: rawptr) {
+		log.info("refreshed")
+		nv.scroll_rebuild((^Controls_Demo)(user).scroll)
+	}})
+	return nv.view(d.scroll)
+}
+
+// The Scroll's content, built again on a pull or by its Rebuild button.
+controls_content :: proc(user: rawptr, _: nv.Scroll_Handle) -> nv.View {
+	d := (^Controls_Demo)(user)
+	d.builds += 1
+	built := nv.row_create({
+		{nv.view(nv.label_create({text = fmt.tprintf("Built %d times", d.builds)})), 1},
+		{nv.view(nv.button_create({title = "Rebuild", kind = .Text, user = d, on_click = proc(user: rawptr) {
+			log.info("rebuild")
+			nv.scroll_rebuild((^Controls_Demo)(user).scroll)
+		}})), 0},
+	}, spacing = 8)
 	wrap := nv.label_create({text = "A long label that wraps at the page's width, so its height follows the lines it needs.", wrap = true})
 	center := nv.label_create({text = "Centred", align = .Center})
 	end := nv.label_create({text = "End aligned", align = .End})
@@ -38,7 +59,7 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	}, spacing = 8)
 
 	d.disabled = nv.button_create({title = "Disabled", kind = .Filled, on_click = clicked, user = &names[4]})
-	nv.button_set_enabled(d.disabled, false)
+	nv.button_set_enabled(d.disabled, d.enabled)
 	toggle := nv.button_create({title = "Enable", kind = .Outlined, user = d, on_click = proc(user: rawptr) {
 		d := (^Controls_Demo)(user)
 		d.enabled = !d.enabled
@@ -52,7 +73,7 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	icon_box :: proc(b: nv.Button_Handle) -> nv.View {
 		return nv.view(nv.container_create({child = nv.view(b), width = 48, height = 48}))
 	}
-	d.star = nv.button_create({kind = .Icon, icon = .Star, user = d, on_click = proc(user: rawptr) {
+	d.star = nv.button_create({kind = .Icon, icon = .Star, color = d.starred ? {1, 0.6, 0, 1} : {}, user = d, on_click = proc(user: rawptr) {
 		d := (^Controls_Demo)(user)
 		d.starred = !d.starred
 		nv.button_set_color(d.star, d.starred ? {1, 0.6, 0, 1} : {})
@@ -93,9 +114,10 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	ask := nv.button_create({title = "Delete…", kind = .Text, color = {0.8, 0.1, 0.1, 1}, icon = .Delete, on_click = proc(_: rawptr) { controls_ask_delete() }})
 	pick := nv.button_create({title = "Pick…", kind = .Text, on_click = proc(_: rawptr) { controls_pick() }})
 
-	return nv.view(nv.scroll_create({child = nv.view(nv.container_create({
+	return nv.view(nv.container_create({
 		padding = nv.insets_all(16),
 		child = nv.view(nv.column_create({
+			{nv.view(built), 0},
 			{nv.view(wrap), 0},
 			{nv.view(center), 0},
 			{nv.view(end), 0},
@@ -108,7 +130,7 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 			{nv.view(stock_row), 0},
 			{nv.view(text_card), 0},
 		}, spacing = 12)),
-	})), on_refresh = proc(_: rawptr) { log.info("refreshed") }}))
+	}))
 }
 
 // A dialog with 30 tap rows in a Scroll at most 240 high; a row logs its pick and closes it.

@@ -19,6 +19,14 @@ _scroll_init :: proc(h: ^Scroll_State) {
 	h.root = View(root)
 }
 
+_scroll_set_child :: proc(h: ^Scroll_State, old: View, old_scope: ^Scope) {
+	env := g_android.env
+	nv_input_listener_blur(env, jobject(old)) // a field's keyboard goes with it
+	view_group_remove_view(env, jobject(h.native), jobject(old))
+	view_group_add_view_simple(env, jobject(h.native), jobject(h.scroll.child))
+	scope_retire(old_scope) // old's global refs
+}
+
 @(private)
 _scroll_update :: proc(h: ^Scroll_State, parts: Scroll_Parts) {
 	env := g_android.env

@@ -131,6 +131,8 @@ slot_noun :: proc(s: ^Slot) -> (noun, name: string) {
 
 // The page or dialog a widget's scope belongs to, while it is shown.
 scope_owner :: proc(sc: ^Scope) -> (kind, title: string) {
+	sc := sc
+	for sc != nil && sc.parent != nil do sc = sc.parent // a Scroll child's: the page's or dialog's
 	if sc == nil do return
 	for e in g_nav do if e.scope == sc do return "page", e.page.title
 	for d in g_dialogs do if d.scope == sc do return "dialog", d.dialog.title

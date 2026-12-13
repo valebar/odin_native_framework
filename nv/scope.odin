@@ -25,12 +25,21 @@ import "core:mem"
 	arena:     Scope_Arena, // scope_arena.odin / scope_arena_web.odin
 	disposers: ^Disposer, // most recent first: disposers run in reverse order, like `defer`
 	detached:  bool,
+	parent:    ^Scope, // a Scroll's built child's: the Scroll's scope, which destroys it (nil once replaced)
 }
 
-// Whether the widgets of `s` may still call the app.
+// Whether the widgets of `s` may still call the app: neither it nor a scope it is part of detached.
 @(private)
 scope_live :: proc "contextless" (s: ^Scope) -> bool {
-	return s == nil || !s.detached
+	for p := s; p != nil; p = p.parent do if p.detached do return false
+	return true
+}
+
+// Whether `s` is `of` or part of it.
+@(private)
+scope_within :: proc "contextless" (s, of: ^Scope) -> bool {
+	for p := s; p != nil; p = p.parent do if p == of do return true
+	return false
 }
 
 @(private) Disposer :: struct {

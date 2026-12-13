@@ -16,7 +16,7 @@ test_controls_styles :: proc(t: ^testing.T) {
 	nv.tester_tap(w, nv.find_tooltip("Controls"))
 	nv.expect_finds(w, nv.find_text("Centred"))
 	nv.expect_finds(w, nv.find_type("FilledButton"), 2)
-	nv.expect_finds(w, nv.find_type("TextButton"), 3)
+	nv.expect_finds(w, nv.find_type("TextButton"), 4)
 	nv.expect_finds(w, nv.find_type("OutlinedButton"), 2)
 
 	// The disabled button turns on with the Enable button.
@@ -117,4 +117,28 @@ test_controls_scroll :: proc(t: ^testing.T) {
 	testing.expect(t, nv.tester_scroll_until(w, nv.find_text("Item 30"), list))
 	testing.expect(t, nv.tester_tap(w, nv.find_text("Item 30")))
 	nv.expect_finds_nothing(w, nv.find_text("Pick an item"))
+}
+
+// The content builds again from its own Rebuild button and from a pull, keeping the page's state:
+// the enabled button stays enabled.
+@(test)
+test_controls_rebuild :: proc(t: ^testing.T) {
+	s := test_state()
+	defer test_state_free(s)
+	w := nv.tester_begin(t, {assets = ASSETS})
+	defer nv.tester_end(w)
+	nv.tester_run(w, app.home_page(s))
+	nv.tester_tap(w, nv.find_tooltip("Controls"))
+	nv.expect_finds(w, nv.find_text("Built 1 times"))
+	nv.tester_tap(w, nv.find_text("Enable"))
+	testing.expect(t, nv.tester_tap(w, nv.find_text("Rebuild")))
+	nv.tester_pump(w, 1000)
+	nv.expect_finds_nothing(w, nv.find_text("Built 1 times"))
+	nv.expect_finds(w, nv.find_text("Built 2 times"))
+	e, _ := nv.tester_element(w, nv.find_text("Disabled"))
+	testing.expect(t, !e.disabled)
+
+	testing.expect(t, nv.tester_drag(w, nv.find_type("SingleChildScrollView"), 0, 300))
+	nv.tester_pump(w, 1000)
+	nv.expect_finds(w, nv.find_text("Built 3 times"))
 }

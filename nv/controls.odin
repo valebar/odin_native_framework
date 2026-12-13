@@ -539,10 +539,10 @@ menu_close_page :: proc(page: ^Page_State) {
 	if g_menu != nil && g_menu.page == page do menu_dismiss(g_menu)
 }
 
-// So does a menu anchored in a closing dialog's widgets.
+// So does a menu anchored in a closing dialog's widgets, or a replaced Scroll child's.
 @(private)
 menu_close_scope :: proc(s: ^Scope) {
-	if g_menu != nil && s != nil && g_menu.scope == s do menu_dismiss(g_menu)
+	if g_menu != nil && s != nil && scope_within(g_menu.scope, s) do menu_dismiss(g_menu)
 }
 
 // ---- helpers ----

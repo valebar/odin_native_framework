@@ -124,7 +124,7 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    `Scroll`'s child, and the walkthrough overlay's copy of a row. Pull-to-refresh is done on nv
    branch `scroll-refresh` (`Scroll.on_refresh`, Material's indicator on every platform, touch
    and the macOS touchpad; `docs/notes/widgets.md`), with real input on every backend but iOS
-   (no simulator touch here). Next: replacing a `Scroll`'s child.
+   (no simulator touch here), merged to nv `main` (`ffab4cb`). Replacing a `Scroll`'s child is done on nv branch `scroll-rebuild` (`Scroll.build` / `scroll_rebuild`: each child in a scope of its own, freed once replaced), rebuilt by tap and pull on every backend (the iPhone by hand) with memory flat over hundreds of rebuilds. Next: the walkthrough overlay's copy of a row, then the device list on native rows in the consumer app.
 5. **nv: radio**, then `Ed_List`; the CONFIG list only if it measures no worse than its canvas.
    The radio is done on `radio` (`Toggle_Kind.Radio`, `docs/notes/widgets.md`): each stands alone
    (no native grouping; AppKit's is kept off by a holder view each), the user only turns it on, and

@@ -27,6 +27,15 @@ _scroll_init :: proc(h: ^Scroll_State) {
 	}
 }
 
+_scroll_set_child :: proc(h: ^Scroll_State, old: View, old_scope: ^Scope) {
+	o := (^NS.Object)(old)
+	send(nil, o, "retain") // the swap may run inside one of old's actions
+	send(nil, o, "autorelease")
+	ui_view_remove_from_superview((^UI_View)(o))
+	send(nil, (^NS.Object)(h.root), "addSubview:", (^NS.Object)(h.scroll.child))
+	scope_retire(old_scope)
+}
+
 // UIGestureRecognizerState: Began 1, Changed 2, Ended 3, Cancelled 4, Failed 5.
 @(private = "file")
 refresh_pan :: proc "c" (self: NS.id, _: NS.SEL, g: NS.id) {

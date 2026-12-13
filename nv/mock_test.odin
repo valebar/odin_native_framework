@@ -79,6 +79,7 @@ mock_backend := Backend{
 	layout_init         = mock_layout_init,
 	scroll_init         = mock_scroll_init,
 	scroll_update       = mock_scroll_update,
+	scroll_set_child    = mock_scroll_set_child,
 	scroll_offset       = proc(h: ^Scroll_State) -> f64 { return h.offset }, // the platform is where the core put it
 	scroll_bar_width    = proc() -> f64 { return mock.scroll_bar },
 	label_init          = mock_label_init,
@@ -427,6 +428,13 @@ mock_scroll_init :: proc(h: ^Scroll_State) {
 	mock_require(h.scroll.child != nil, "_scroll_init gets a child")
 	h.root = mock_view("scroll")
 	mock_log("scroll_init %s", mock_view_name(h.scroll.child))
+}
+
+// "scroll_child old -> new"; old's scope retires as a page's would.
+mock_scroll_set_child :: proc(h: ^Scroll_State, old: View, old_scope: ^Scope) {
+	mock_require(old != nil && old != h.scroll.child && old_scope != nil && old_scope.detached && old_scope != h.child_scope, "_scroll_set_child gets a detached old child")
+	mock_log("scroll_child %s -> %s", mock_view_name(old), mock_view_name(h.scroll.child))
+	mock_retire(old_scope)
 }
 
 // "scroll_content w h in w h" (the content in the viewport), "scroll_to y".

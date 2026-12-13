@@ -36,6 +36,21 @@ _scroll_init :: proc(h: ^Scroll_State) {
 	}
 }
 
+// As a closed dialog's card: old keeps a reference until an idle (the swap may run in one of its
+// signals), and its scope goes in an idle queued after that.
+_scroll_set_child :: proc(h: ^Scroll_State, old: View, old_scope: ^Scope) {
+	o := (^GtkWidget)(old)
+	if f := gx_window_get_focus(g_linux.window); f != nil && (f == o || gtk_widget_is_ancestor(f, o)) {
+		gdk_display_sync(gdk_display_get_default()) // see _dialog_close
+		gx_window_set_focus(g_linux.window, nil)
+	}
+	g_object_ref(o)
+	gx_box_remove((^GtkWidget)(h.native), o)
+	gx_box_append((^GtkWidget)(h.native), (^GtkWidget)(h.scroll.child))
+	g_idle_add_full(GDK_PRIORITY_REDRAW, unref_widget_idle, o, nil)
+	g_idle_add_full(GDK_PRIORITY_REDRAW, dialog_retire_idle, old_scope, nil)
+}
+
 @(private = "file") GTK_EVENT_SEQUENCE_CLAIMED :: i32(1)
 
 @(private = "file")

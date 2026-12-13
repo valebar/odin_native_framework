@@ -1176,12 +1176,14 @@ layout_notify :: proc(h: ^Layout_State, width, height: f64) {
 // Scrolling costs the core nothing: no layout and no callback.
 Scroll :: struct {
 	child:      View,
+	// Instead of `child`: builds it, in a scope of its own, and again at each scroll_rebuild.
+	build:      proc(user: rawptr, scroll: Scroll_Handle) -> View,
 	max_height: f64, // 0: none
 	// Optional: Flutter's RefreshIndicator (Material 2) on every platform. A touch drag that starts
 	// with the content at its top (macOS: a touchpad's scroll) pulls the indicator down; let go a
 	// quarter of the view's height down, it calls on_refresh and shrinks away. Not the mouse.
 	on_refresh:         proc(user: rawptr),
-	user:               rawptr,
+	user:               rawptr, // build's and on_refresh's
 	refresh_color:      Color, // the indicator's arc; alpha 0 = the palette's accent
 	refresh_background: Color, // its circle; alpha 0 = #FAFAFA
 }
@@ -1199,6 +1201,10 @@ Scroll_Handle :: Handle(Scroll_State)
 	pending:  bool,   // scroll_to before the first layout
 	wanted:   Maybe(f64), // backend: an offset the platform can't take yet (GTK before its allocation)
 	waits:    int,        // backend: frames `wanted` has waited
+	// With build: the child's scope (part of `scope`) and node.
+	child_scope: ^Scope,
+	child_node:  ^Node,
+	building:    bool,
 	// With on_refresh: the overlay over root (the view embedded by the app) and the indicator on it.
 	scope:    ^Scope,
 	outer:    View,
@@ -1218,12 +1224,22 @@ Scroll_Handle :: Handle(Scroll_State)
 @(private) Scroll_Parts :: bit_set[Scroll_Part; u8]
 
 scroll_create :: proc(s: Scroll, loc := #caller_location) -> Scroll_Handle {
-	assert(s.child != nil, "nv.scroll_create: the child is a view", loc = loc)
+	assert((s.child != nil) != (s.build != nil), "nv.scroll_create: a child view or a build", loc = loc)
 	h := handle_new(Scroll_State, loc)
 	h.scroll = s
 	h.scope = scope_current()
+	if s.build != nil {
+		scroll_build(h)
+		scope_on_dispose(proc(data: rawptr) {
+			h := (^Scroll_State)(data)
+			if h.child_scope != nil do scope_destroy(h.child_scope) // its views went with the Scroll's
+			h.child_scope = nil
+		}, h)
+	} else {
+		h.child_node = node_of(s.child)
+	}
 	g_backend.scroll_init(h)
-	node_new(h.root, Node_Scroll{h, node_of(s.child)})
+	node_new(h.root, Node_Scroll{h, h.child_node})
 	if s.on_refresh != nil {
 		h.pull_overlay = overlay_new(h.root)
 		h.outer = h.pull_overlay.root
@@ -1240,6 +1256,42 @@ scroll_create :: proc(s: Scroll, loc := #caller_location) -> Scroll_Handle {
 		}, h)
 	}
 	return handle_of(h)
+}
+
+// Builds the child in a new scope of its own (part of the Scroll's, so a pop detaches it too).
+@(private)
+scroll_build :: proc(h: ^Scroll_State) {
+	sc := scope_new()
+	sc.parent = h.scope
+	h.child_scope = sc
+	outer := g_scope_override
+	g_scope_override = sc
+	defer g_scope_override = outer
+	callback_in(h.slot, "build")
+	h.building = true
+	child := h.scroll.build(h.scroll.user, handle_of(h))
+	h.building = false
+	assert(child != nil, "nv.Scroll.build returned no view")
+	h.scroll.child = child
+	h.child_node = node_of(child) // in sc: a view nv didn't make gets its node there
+}
+
+// Builds a Scroll's child again with its `build` and shows it in place of the old one, whose
+// widgets call the app no more and are freed (their handles die) once their views are gone. The
+// offset stays where it still fits.
+scroll_rebuild :: proc(handle: Scroll_Handle, loc := #caller_location) {
+	h, ok := handle_get(handle, "scroll_rebuild", loc)
+	if !ok || !scope_live(h.scope) do return
+	assert(h.scroll.build != nil, "nv.scroll_rebuild: the Scroll has no build", loc = loc)
+	assert(!h.building, "nv.scroll_rebuild inside the Scroll's own build", loc = loc)
+	old, old_scope := h.scroll.child, h.child_scope
+	old_scope.detached = true
+	menu_close_scope(old_scope)
+	old_scope.parent = nil // it may outlive the Scroll's scope (retired later)
+	scroll_build(h)
+	if k, is := &g_nodes[h.root].kind.(Node_Scroll); is do k.child = h.child_node
+	g_layout_dirty = true
+	g_backend.scroll_set_child(h, old, old_scope) // retires old_scope now or later
 }
 
 @(private)

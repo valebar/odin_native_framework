@@ -35,6 +35,7 @@ package nv
 	layout_init:         proc(h: ^Layout_State),
 	scroll_init:         proc(h: ^Scroll_State), // h.root scrolling a holder with h.scroll.child (h.native, if the backend keeps it)
 	scroll_update:       proc(h: ^Scroll_State, parts: Scroll_Parts), // re-apply those parts; Content clamps the platform's offset to it
+	scroll_set_child:    proc(h: ^Scroll_State, old: View, old_scope: ^Scope), // h.scroll.child in place of old; retires old_scope once old's views are gone
 	scroll_offset:       proc(h: ^Scroll_State) -> f64, // the platform's offset now
 	scroll_bar_width:    proc() -> f64, // a classic vertical scroll bar's width, 0 where it overlays the content
 	label_init:          proc(h: ^Label_State),
@@ -130,6 +131,7 @@ package nv
 	layout_init         = _layout_init,
 	scroll_init         = _scroll_init,
 	scroll_update       = _scroll_update,
+	scroll_set_child    = _scroll_set_child,
 	scroll_offset       = _scroll_offset,
 	scroll_bar_width    = _scroll_bar_width,
 	label_init          = _label_init,

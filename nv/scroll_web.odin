@@ -19,6 +19,13 @@ _scroll_init :: proc(h: ^Scroll_State) {
 	if h.scroll.on_refresh != nil do js_scroll_pull(root, h)
 }
 
+_scroll_set_child :: proc(h: ^Scroll_State, old: View, old_scope: ^Scope) {
+	content := Web_Id(uintptr(h.native))
+	js_clear(content) // old's ids go with its scope
+	js_append(content, web_id(h.scroll.child))
+	scope_retire(old_scope)
+}
+
 @(private)
 _scroll_update :: proc(h: ^Scroll_State, parts: Scroll_Parts) {
 	if .Content in parts do js_place(Web_Id(uintptr(h.native)), 0, 0, h.content.x, h.content.y)

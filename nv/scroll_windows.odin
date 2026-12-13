@@ -27,6 +27,16 @@ _scroll_init :: proc(h: ^Scroll_State) {
 	h.root = View(wnd)
 }
 
+// As a closed dialog's card: old is hidden now and destroyed by WM_NV_DESTROY (the swap may run in
+// one of its messages), which then retires its scope.
+_scroll_set_child :: proc(h: ^Scroll_State, old: View, old_scope: ^Scope) {
+	o := win.HWND(old)
+	if f := win.GetFocus(); f == o || win.IsChild(o, f) do win.SetFocus(g_windows.parking)
+	win.ShowWindow(o, win.SW_HIDE)
+	win.SetParent(win.HWND(h.scroll.child), win.HWND(h.native))
+	win.PostMessageW(g_windows.root, WM_NV_DESTROY, win.WPARAM(uintptr(old_scope)), win.LPARAM(uintptr(o)))
+}
+
 @(private)
 _scroll_update :: proc(h: ^Scroll_State, parts: Scroll_Parts) {
 	wnd := win.HWND(h.root)

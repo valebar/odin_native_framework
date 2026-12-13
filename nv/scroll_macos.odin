@@ -33,6 +33,15 @@ _scroll_init :: proc(h: ^Scroll_State) {
 	h.root = View(sv)
 }
 
+_scroll_set_child :: proc(h: ^Scroll_State, old: View, old_scope: ^Scope) {
+	o := (^NS.Object)(old)
+	send(nil, o, "retain") // the swap may run inside one of old's actions
+	send(nil, o, "autorelease")
+	view_remove_from_superview((^AK.View)(o))
+	send(nil, (^NS.Object)(h.native), "addSubview:", (^NS.Object)(h.scroll.child))
+	scope_retire(old_scope)
+}
+
 _scroll_update :: proc(h: ^Scroll_State, parts: Scroll_Parts) {
 	sv := (^NS.Object)(h.root)
 	clip := send(^NS.Object, sv, "contentView")
