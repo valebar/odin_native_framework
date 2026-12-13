@@ -121,7 +121,10 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    (`b6481be`). The legend dialog is native rows in a `Scroll` on the consumer app `master` (`9d16a62`;
    macOS smoke and a GTK 3 shot in the VM). The results dialog stays drawn (unbounded rows; above).
    The device list waits for its own nv step: pull-to-refresh on a `Scroll`, replacing a
-   `Scroll`'s child, and the walkthrough overlay's copy of a row.
+   `Scroll`'s child, and the walkthrough overlay's copy of a row. Pull-to-refresh is done on nv
+   branch `scroll-refresh` (`Scroll.on_refresh`, Material's indicator on every platform, touch
+   and the macOS touchpad; `docs/notes/widgets.md`), with real input on every backend but iOS
+   (no simulator touch here). Next: replacing a `Scroll`'s child.
 5. **nv: radio**, then `Ed_List`; the CONFIG list only if it measures no worse than its canvas.
    The radio is done on `radio` (`Toggle_Kind.Radio`, `docs/notes/widgets.md`): each stands alone
    (no native grouping; AppKit's is kept off by a holder view each), the user only turns it on, and

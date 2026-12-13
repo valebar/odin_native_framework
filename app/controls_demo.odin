@@ -108,7 +108,7 @@ controls_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 			{nv.view(stock_row), 0},
 			{nv.view(text_card), 0},
 		}, spacing = 12)),
-	}))}))
+	})), on_refresh = proc(_: rawptr) { log.info("refreshed") }}))
 }
 
 // A dialog with 30 tap rows in a Scroll at most 240 high; a row logs its pick and closes it.

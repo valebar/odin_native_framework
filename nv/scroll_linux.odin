@@ -7,7 +7,9 @@ package nv
 // overlay scroll bars. GTK learns a new content height only at its next allocation, so an offset
 // it can't take yet waits in h.wanted for a tick callback, which runs before the next frame's
 // layout (setting it from inside the allocation would not move the child); GTK removes the
-// callback with the widget.
+// callback with the widget. With on_refresh a touch-only drag gesture on the scrolled window
+// (capture phase) follows a drag that began at the top; once it goes down past PULL_SLOP it claims
+// the touch, so neither GTK's kinetic scrolling nor a row under the finger gets it, and pulls.
 
 import "core:math"
 
@@ -23,6 +25,50 @@ _scroll_init :: proc(h: ^Scroll_State) {
 	gx_scrolled_window_set_plain_child(sw, content)
 	h.native = content
 	h.root = View(sw)
+	if h.scroll.on_refresh != nil {
+		g := gx_drag_gesture(sw)
+		gtk_event_controller_set_propagation_phase(g, .Capture)
+		gtk_gesture_single_set_touch_only(g, true)
+		g_signal_connect(g, "drag-begin", rawptr(on_pull_begin), h)
+		g_signal_connect(g, "drag-update", rawptr(on_pull_update), h)
+		g_signal_connect(g, "drag-end", rawptr(on_pull_end), h)
+		g_signal_connect(g, "cancel", rawptr(on_pull_cancel), h)
+	}
+}
+
+@(private = "file") GTK_EVENT_SEQUENCE_CLAIMED :: i32(1)
+
+@(private = "file")
+on_pull_begin :: proc "c" (g: ^GtkEventController, x, y: f64, h: ^Scroll_State) {
+	context = g_main_ctx
+	h.drag_top, h.drag_pull = _scroll_offset(h) <= 0, false
+}
+
+@(private = "file")
+on_pull_update :: proc "c" (g: ^GtkEventController, dx, dy: f64, h: ^Scroll_State) {
+	context = g_main_ctx
+	if !h.drag_top do return
+	if !h.drag_pull {
+		if dy < 0 do h.drag_top = false // going up: GTK's scroll
+		if dy <= PULL_SLOP || _scroll_offset(h) > 0 do return
+		h.drag_pull = true
+		gtk_gesture_set_state(g, GTK_EVENT_SEQUENCE_CLAIMED)
+	}
+	scroll_pull_notify(h, .Move, dy)
+}
+
+@(private = "file")
+on_pull_end :: proc "c" (g: ^GtkEventController, dx, dy: f64, h: ^Scroll_State) {
+	context = g_main_ctx
+	if h.drag_pull do scroll_pull_notify(h, .Up, dy)
+	h.drag_top, h.drag_pull = false, false
+}
+
+@(private = "file")
+on_pull_cancel :: proc "c" (g: ^GtkEventController, sequence: rawptr, h: ^Scroll_State) {
+	context = g_main_ctx
+	if h.drag_pull do scroll_pull_notify(h, .Cancel, 0)
+	h.drag_top, h.drag_pull = false, false
 }
 
 _scroll_update :: proc(h: ^Scroll_State, parts: Scroll_Parts) {

@@ -234,6 +234,7 @@ nv.NvHolderView                   <init>(android.content.Context ctx)
 nv.NvHolderView                   place(android.view.View child, int x, int y, int width, int height)
 nv.NvHolderView                   setFixedSize(int width, int height)
 android.widget.ScrollView         <init>(android.content.Context ctx)
+nv.NvRefreshScrollView            <init>(android.content.Context ctx, long handle)
 android.view.View                 getScrollY()
 nv.NvHolderView                   scrollTo(android.widget.ScrollView sv, int y) = nv_holder_view_scroll_to
 nv.NvPageView                     <init>(android.content.Context ctx, long handle)

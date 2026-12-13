@@ -3,7 +3,8 @@
 package nv
 
 // Web Scroll backend: an `overflow-y: auto` div around a content div the core sizes, with the
-// child; the browser scrolls it and clamps scrollTop.
+// child; the browser scrolls it and clamps scrollTop. With on_refresh nv.js follows a touch drag
+// down from the top for the pull (js_scroll_pull).
 
 @(private = "file") g_scroll_bar: Maybe(f64)
 
@@ -15,6 +16,7 @@ _scroll_init :: proc(h: ^Scroll_State) {
 	js_append(root, content)
 	h.native = rawptr(uintptr(content))
 	h.root = web_view(root)
+	if h.scroll.on_refresh != nil do js_scroll_pull(root, h)
 }
 
 @(private)

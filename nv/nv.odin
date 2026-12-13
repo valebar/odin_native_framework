@@ -1177,6 +1177,13 @@ layout_notify :: proc(h: ^Layout_State, width, height: f64) {
 Scroll :: struct {
 	child:      View,
 	max_height: f64, // 0: none
+	// Optional: Flutter's RefreshIndicator (Material 2) on every platform. A touch drag that starts
+	// with the content at its top (macOS: a touchpad's scroll) pulls the indicator down; let go a
+	// quarter of the view's height down, it calls on_refresh and shrinks away. Not the mouse.
+	on_refresh:         proc(user: rawptr),
+	user:               rawptr,
+	refresh_color:      Color, // the indicator's arc; alpha 0 = the palette's accent
+	refresh_background: Color, // its circle; alpha 0 = #FAFAFA
 }
 
 Scroll_Handle :: Handle(Scroll_State)
@@ -1192,6 +1199,18 @@ Scroll_Handle :: Handle(Scroll_State)
 	pending:  bool,   // scroll_to before the first layout
 	wanted:   Maybe(f64), // backend: an offset the platform can't take yet (GTK before its allocation)
 	waits:    int,        // backend: frames `wanted` has waited
+	// With on_refresh: the overlay over root (the view embedded by the app) and the indicator on it.
+	scope:    ^Scope,
+	outer:    View,
+	pull:     Refresh_Indicator,
+	pull_overlay: ^Overlay_Handle,
+	pull_canvas:  Canvas_Handle,
+	pull_timer:   ^Timer,  // the settling animation's next frame
+	pull_frame:   [3]f64,  // pos, scale and the canvas's unclipped top, as drawn
+	pull_placed:  [2]f64,  // the canvas's top and height as placed; height 0: hidden
+	drag_top:     bool,    // backend: the drag under way began at the top, so it may pull
+	drag_pull:    bool,    // backend: and went down past PULL_SLOP: the pull's
+	drag_y:       f64,     // backend: where it began, or how far it went
 }
 
 // What _scroll_update re-applies: the content size (h.content in h.viewport), the offset (h.offset).
@@ -1202,9 +1221,24 @@ scroll_create :: proc(s: Scroll, loc := #caller_location) -> Scroll_Handle {
 	assert(s.child != nil, "nv.scroll_create: the child is a view", loc = loc)
 	h := handle_new(Scroll_State, loc)
 	h.scroll = s
+	h.scope = scope_current()
 	g_backend.scroll_init(h)
 	node_new(h.root, Node_Scroll{h, node_of(s.child)})
-	auto_register(.Scroll, h, h.root)
+	if s.on_refresh != nil {
+		h.pull_overlay = overlay_new(h.root)
+		h.outer = h.pull_overlay.root
+	}
+	auto_register(.Scroll, h, h.outer != nil ? h.outer : h.root) // view(h), so find_widget matches it
+	if s.on_refresh != nil {
+		h.pull_canvas = canvas_create({user = h, on_draw = scroll_pull_draw})
+		c := view(h.pull_canvas)
+		overlay_put(h.pull_overlay, c, {h = .Center, width = PULL_BOX, height = PULL_BOX}, true)
+		view_hide(c, true)
+		scope_on_dispose(proc(data: rawptr) {
+			h := (^Scroll_State)(data)
+			if h.pull_timer != nil do h.pull_timer.cancelled = true
+		}, h)
+	}
 	return handle_of(h)
 }
 
@@ -1212,7 +1246,63 @@ scroll_create :: proc(s: Scroll, loc := #caller_location) -> Scroll_Handle {
 scroll_view :: proc(handle: Scroll_Handle, loc := #caller_location) -> View {
 	h, ok := handle_get(handle, "view", loc)
 	if !ok do return nil
-	return h.root
+	return h.outer != nil ? h.outer : h.root
+}
+
+// Called by the backends (only with on_refresh): a touch drag that began with the content at its
+// top is `pull` points down from where it began (Move, never negative), let go (Up) or taken
+// from it (Cancel). Brackets itself.
+@(private)
+scroll_pull_notify :: proc(h: ^Scroll_State, kind: Pointer, pull: f64) {
+	if h.scroll.on_refresh == nil || !scope_live(h.scope) do return
+	callback_enter()
+	defer callback_exit()
+	#partial switch kind {
+	case .Move:
+		if refresh_indicator_drag(&h.pull, -max(pull, 0), h.viewport.y, true) do scroll_pull_frame(h)
+	case .Up, .Cancel:
+		if kind == .Cancel do h.pull.armed = false // a cancelled pull slides back
+		pulled, refresh := refresh_indicator_release(&h.pull)
+		if !pulled do return
+		scroll_pull_frame(h)
+		if refresh {
+			callback_in(h.slot, "on_refresh")
+			h.scroll.on_refresh(h.scroll.user)
+		}
+	}
+}
+
+// The indicator as its state is now: the canvas placed at the circle (clipped at the Scroll's
+// top, hidden when nothing shows) and redrawn, and while it settles a timer for the next frame.
+@(private)
+scroll_pull_frame :: proc(h: ^Scroll_State) {
+	pos, scale, shown := refresh_indicator_step(&h.pull)
+	top := refresh_indicator_top(pos) - (PULL_BOX - PULL_SIZE) / 2
+	h.pull_frame = {pos, scale, top}
+	placed := [2]f64{max(top, 0), shown ? PULL_BOX + min(top, 0) : 0}
+	if placed.y <= 0 do placed = {}
+	c := view(h.pull_canvas)
+	if placed != h.pull_placed {
+		if placed.y > 0 do overlay_put(h.pull_overlay, c, {h = .Center, margin = {top = placed.x}, width = PULL_BOX, height = placed.y}, false)
+		if (placed.y > 0) != (h.pull_placed.y > 0) do view_hide(c, placed.y <= 0)
+		h.pull_placed = placed
+	}
+	if placed.y > 0 do canvas_redraw(h.pull_canvas)
+	if !shown || h.pull.state == .Drag || h.pull_timer != nil do return
+	h.pull_timer = timer_start(PULL_FRAME_MS, proc(user: rawptr) {
+		h := (^Scroll_State)(user)
+		h.pull_timer = nil // timer_fire frees it
+		if scope_live(h.scope) do scroll_pull_frame(h)
+	}, h)
+}
+
+@(private)
+scroll_pull_draw :: proc(user: rawptr, p: ^Painter, width, height: f64) {
+	h := (^Scroll_State)(user)
+	f := h.pull_frame
+	arc := h.scroll.refresh_color.a > 0 ? h.scroll.refresh_color : theme_palette().accent
+	circle := h.scroll.refresh_background.a > 0 ? h.scroll.refresh_background : PULL_BACKGROUND
+	refresh_progress_draw(p, width / 2, PULL_BOX / 2 + min(f[2], 0), f[0] * 0.75, min(1, f[0] * PULL_LIMIT), f[1], arc, circle)
 }
 
 // How far the content is scrolled, in points from its top (the platform's position now).

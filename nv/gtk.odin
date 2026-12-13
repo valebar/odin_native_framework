@@ -235,6 +235,8 @@ foreign gtk {
 	gtk_entry_get_type           :: proc() -> GType ---
 	gtk_event_controller_set_propagation_phase :: proc(controller: ^GtkEventController, phase: GtkPropagationPhase) ---
 	gtk_event_controller_get_widget            :: proc(controller: ^GtkEventController) -> ^GtkWidget ---
+	gtk_gesture_single_set_touch_only          :: proc(gesture: ^GtkEventController, touch_only: gboolean) ---
+	gtk_gesture_set_state                      :: proc(gesture: ^GtkEventController, state: i32) -> gboolean --- // GtkEventSequenceState
 	gtk_widget_set_tooltip_text  :: proc(widget: ^GtkWidget, text: cstring) ---
 	gtk_widget_set_has_tooltip   :: proc(widget: ^GtkWidget, has: gboolean) ---
 	gtk_tooltip_set_text         :: proc(tooltip: rawptr, text: cstring) ---

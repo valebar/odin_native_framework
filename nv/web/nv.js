@@ -17,6 +17,8 @@ const EV = {
 	MENU_PICK: 16, TAP: 17,
 };
 
+const PULL_SLOP = 8; // CSS pixels a pull goes down before it shows
+
 let mem = null; // odin.WasmMemoryInterface
 let ex = null;  // the wasm's exports
 const enc = new TextEncoder();
@@ -831,6 +833,33 @@ const imports = {
 		} else {
 			el.addEventListener("click", () => event(kind, h, arg));
 		}
+	},
+	// A Scroll with on_refresh: a one-finger drag that starts going down with the content at its top
+	// is the pull's (past PULL_SLOP), and the browser neither scrolls nor overscrolls for it.
+	js_scroll_pull: (id, h) => {
+		const el = els[id];
+		let start = null, startX = 0, pulling = false;
+		el.addEventListener("touchstart", (e) => {
+			if (pulling) ex.nv_web_scroll_pull(h, 3, 0); // another finger cancels it
+			start = e.touches.length === 1 && el.scrollTop <= 0 ? e.touches[0].clientY : null;
+			if (start !== null) startX = e.touches[0].clientX;
+			pulling = false;
+		}, {passive: true});
+		el.addEventListener("touchmove", (e) => {
+			if (start === null) return;
+			const dy = e.touches[0].clientY - start, dx = Math.abs(e.touches[0].clientX - startX);
+			if (!pulling && (dy < 0 || (dx > PULL_SLOP && dx > dy))) { start = null; return; } // up or sideways: the browser's
+			if (e.cancelable) e.preventDefault();
+			if (!pulling && dy > PULL_SLOP) pulling = true;
+			if (pulling) ex.nv_web_scroll_pull(h, 1, dy);
+		}, {passive: false});
+		const end = (kind) => (e) => {
+			if (pulling) ex.nv_web_scroll_pull(h, kind, e.changedTouches[0].clientY - start);
+			start = null;
+			pulling = false;
+		};
+		el.addEventListener("touchend", end(2));
+		el.addEventListener("touchcancel", end(3));
 	},
 	js_value: (id, bp, bn) => {
 		const b = enc.encode(els[id].value);

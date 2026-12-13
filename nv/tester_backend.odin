@@ -846,6 +846,8 @@ Finger :: struct {
 	canvas:      ^Canvas_State, // nil: not on a canvas
 	serial:      int,           // the canvas's (auto_registered)
 	list:        ^Tv,           // a native list or a Scroll it scrolls
+	pull:        bool,          // on a Scroll with on_refresh at its top: past FINGER_SLOP down, a pull
+	pulling:     bool,          // reported to scroll_pull_notify
 	pos, start:  [2]f64,        // window points
 	moved:       f64,           // the farthest it went from start
 	ignored:     bool,          // a second finger the canvas can't pinch with, a third, or a cancelled pinch's other
@@ -893,6 +895,10 @@ finger_down :: proc(x, y: f64) -> int {
 	if !ok || aw.kind != .Canvas {
 		for t := tv_of(hv); t != nil; t = t.parent do if t.kind == .List || t.kind == .Scroll {
 			f.list = t
+			if t.kind == .Scroll {
+				h := (^Scroll_State)(t.ptr)
+				f.pull = h.scroll.on_refresh != nil && t.scroll == 0 && !g_headless.mouse // the mouse never pulls
+			}
 			break
 		}
 		return f.id
@@ -929,7 +935,12 @@ finger_move :: proc(f: ^Finger, to: [2]f64) {
 		canvas_pointer_notify(h, .Move, l.x, l.y, touch = !g_headless.mouse)
 	} else if f.list != nil && slice.contains(g_headless.views[:], f.list) {
 		if f.list.kind == .Scroll {
+			if !f.pulling && to.y < f.start.y do f.pull = false // going up: a scroll, as on every backend
 			headless_scroll_by(f.list, -dy) // the content follows the finger
+			if f.pull && (f.pulling || to.y - f.start.y >= FINGER_SLOP) {
+				f.pulling = true
+				scroll_pull_notify((^Scroll_State)(f.list.ptr), .Move, to.y - f.start.y)
+			}
 		} else {
 			f.list.scroll -= dy
 			headless_sync()
@@ -988,6 +999,10 @@ finger_up :: proc(f: ^Finger, cancel: bool) {
 		return
 	}
 	if f.ignored || f.interrupted do return
+	if f.pulling && slice.contains(g_headless.views[:], f.list) {
+		scroll_pull_notify((^Scroll_State)(f.list.ptr), cancel ? .Cancel : .Up, f.pos.y - f.start.y)
+		return
+	}
 	if f.canvas != nil {
 		h := finger_canvas(f)
 		if h == nil do return

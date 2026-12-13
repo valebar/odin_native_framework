@@ -72,6 +72,7 @@ jc_nv_canvas_view := Jni_Class{name = "nv/NvCanvasView"}
 jc_nv_dialog := Jni_Class{name = "nv/NvDialog"}
 jc_nv_holder_view := Jni_Class{name = "nv/NvHolderView"}
 jc_scroll_view := Jni_Class{name = "android/widget/ScrollView"}
+jc_nv_refresh_scroll_view := Jni_Class{name = "nv/NvRefreshScrollView"}
 jc_nv_page_view := Jni_Class{name = "nv/NvPageView"}
 jc_nv_fetch := Jni_Class{name = "nv/NvFetch"}
 jc_nv_text := Jni_Class{name = "nv/NvText"}
@@ -1385,6 +1386,12 @@ nv_holder_view_set_fixed_size :: proc "contextless" (env: JNI_Env, self: jobject
 jm_scroll_view_new := Jni_Method{cls = &jc_scroll_view, name = "<init>", sig = "(Landroid/content/Context;)V"}
 scroll_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
 	return jni_new_object(env, &jm_scroll_view_new, jv_obj(ctx))
+}
+
+// nv.NvRefreshScrollView.<init>(android.content.Context, long)
+jm_nv_refresh_scroll_view_new := Jni_Method{cls = &jc_nv_refresh_scroll_view, name = "<init>", sig = "(Landroid/content/Context;J)V"}
+nv_refresh_scroll_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject, handle: i64) -> jobject {
+	return jni_new_object(env, &jm_nv_refresh_scroll_view_new, jv_obj(ctx), jv_long(handle))
 }
 
 // android.view.View.getScrollY()

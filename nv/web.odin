@@ -50,6 +50,7 @@ foreign nv_js {
 	js_input_kind     :: proc(id: Web_Id, keyboard: Keyboard, secure: b32) ---
 	js_icon           :: proc(id: Web_Id, icon: i32) ---
 	js_listen         :: proc(id: Web_Id, kind: Web_Event, h: rawptr, arg: i32) ---
+	js_scroll_pull    :: proc(id: Web_Id, h: rawptr) --- // a touch drag down from the top: nv_web_scroll_pull
 	js_value          :: proc(id: Web_Id, buf: []u8) -> int --- // the value's length in bytes; copied if it fits
 	js_set_value      :: proc(id: Web_Id, text: string) ---
 	js_prop_set       :: proc(id: Web_Id, name: string, value: f64) --- // el[name] = value (checked, selectedIndex, ..)
@@ -289,6 +290,13 @@ nv_web_event :: proc "c" (kind: Web_Event, h: rawptr, arg: i32) {
 		context = m.ctx
 		web_menu_picked(m, int(arg))
 	}
+}
+
+// A Scroll's pull (js_scroll_pull): kind 1 move, 2 up, 3 cancel; dy CSS pixels below where it began.
+@(private, export)
+nv_web_scroll_pull :: proc "c" (h: ^Scroll_State, kind: i32, dy: f64) {
+	context = g_web.ctx
+	scroll_pull_notify(h, kind == 1 ? .Move : kind == 2 ? .Up : .Cancel, dy)
 }
 
 // A list row came into view; `fresh` when nv.js made its elements just now.

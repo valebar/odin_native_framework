@@ -345,6 +345,10 @@ Refresh_Indicator :: struct {
 @(private) PULL_STROKE       :: 2.5
 @(private) PULL_SNAP_S       :: 0.15
 @(private) PULL_SCALE_S      :: 0.2
+@(private) PULL_BOX          :: 48.0 // a Scroll's indicator canvas: the circle and its shadow
+@(private) PULL_SLOP         :: 8.0  // points a Scroll's touch drag goes down before it pulls (GTK, Windows)
+@(private) PULL_FRAME_MS     :: 16   // a Scroll's indicator settling, a frame
+@(private) PULL_BACKGROUND   :: Color{0.98, 0.98, 0.98, 1}
 
 // A drag's scroll target past the top (target < 0) for a list `height` high, when it `can`
 // refresh: true while the indicator follows the drag.
@@ -371,11 +375,24 @@ refresh_indicator_release :: proc(r: ^Refresh_Indicator) -> (pulled, refresh: bo
 // `color` (alpha 0: the accent) is the arc's, `background` (alpha 0: #FAFAFA) the circle's. True
 // while it animates: the caller redraws.
 refresh_indicator_draw :: proc(r: ^Refresh_Indicator, p: ^Painter, width, top: f64, color, background: Color) -> (animating: bool) {
-	pos, scale := r.pos, 1.0
+	pos, scale, shown := refresh_indicator_step(r)
+	if !shown do return false
+	y := top + refresh_indicator_top(pos)
+	arc := color.a > 0 ? color : theme_palette().accent
+	circle := background.a > 0 ? background : PULL_BACKGROUND
+	refresh_progress_draw(p, width / 2, y + PULL_SIZE / 2, pos * 0.75, min(1, pos * PULL_LIMIT), scale, arc, circle)
+	return r.state != .Drag
+}
+
+// The indicator's position and scale now, its animation advanced by the clock; not `shown` when
+// it is idle (it may become idle by this step and still show this frame).
+@(private)
+refresh_indicator_step :: proc(r: ^Refresh_Indicator) -> (pos, scale: f64, shown: bool) {
+	pos, scale = r.pos, 1.0
 	t := time.duration_seconds(time.tick_diff(r.start, clock_tick()))
 	switch r.state {
 	case .None:
-		return false
+		return 0, 0, false
 	case .Drag:
 	case .Cancel:
 		k := min(1, t / PULL_SCALE_S)
@@ -390,12 +407,13 @@ refresh_indicator_draw :: proc(r: ^Refresh_Indicator, p: ^Painter, width, top: f
 		scale = 1 - min(1, t / PULL_SCALE_S)
 		if scale <= 0 do r.state = .None
 	}
-	f := pos * PULL_LIMIT
-	y := top + (PULL_DISPLACEMENT + PULL_SIZE + 2 * PULL_MARGIN) * f - PULL_SIZE - PULL_MARGIN
-	arc := color.a > 0 ? color : theme_palette().accent
-	circle := background.a > 0 ? background : Color{0.98, 0.98, 0.98, 1}
-	refresh_progress_draw(p, width / 2, y + PULL_SIZE / 2, pos * 0.75, min(1, f), scale, arc, circle)
-	return r.state != .Drag
+	return pos, scale, true
+}
+
+// The circle's top below the list's for `pos`.
+@(private)
+refresh_indicator_top :: proc "contextless" (pos: f64) -> f64 {
+	return (PULL_DISPLACEMENT + PULL_SIZE + 2 * PULL_MARGIN) * pos * PULL_LIMIT - PULL_SIZE - PULL_MARGIN
 }
 
 // RefreshProgressIndicator for `value` (0 to 0.75): a light circle (elevation 2) holding the

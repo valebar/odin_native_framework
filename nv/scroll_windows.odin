@@ -6,7 +6,8 @@ package nv
 // holds a content window (an NVFlex holder) at minus the position: the scroll bar, the wheel
 // (SCROLL_LINE points a notch, as a canvas's) and the keyboard's bar commands move it. The bar
 // shows only when the content is taller; the core lays the child out that much narrower then
-// (_scroll_bar_width).
+// (_scroll_bar_width). With on_refresh the loop's scroll_pull_filter follows a touch that went down
+// in it with the content at the top.
 
 import win "core:sys/windows"
 
@@ -93,4 +94,62 @@ scroll_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		if scroll_pos(hwnd) != old do return 0
 	}
 	return holder_proc(hwnd, msg, wparam, lparam)
+}
+
+// The touch a pull may come from: pointer messages are posted to the window under the finger, so
+// the loop (dispatch_message) looks at them first. A touch that went down inside a Scroll with
+// on_refresh at its top and moves down past PULL_SLOP is the pull's from then on: the press it
+// began lets go (ReleaseCapture: a row or a button gets WM_CAPTURECHANGED, no click) and the rest
+// of it never reaches that window.
+@(private = "file") g_pull: struct {
+	h:       ^Scroll_State,
+	wnd:     win.HWND,
+	id:      u32,
+	y:       i32, // screen pixels at the down
+	pulling: bool,
+}
+
+@(private = "file") POINTER_MESSAGE_FLAG_CANCELED :: 0x8000 // in HIWORD(wParam)
+
+// True when the message was the pull's: not dispatched.
+@(private)
+scroll_pull_filter :: proc(msg: ^win.MSG) -> bool {
+	if msg.message != win.WM_POINTERDOWN && msg.message != win.WM_POINTERUPDATE && msg.message != win.WM_POINTERUP do return false
+	id := u32(win.LOWORD(msg.wParam))
+	y := win.GET_Y_LPARAM(msg.lParam)
+	if msg.message == win.WM_POINTERDOWN {
+		if g_pull.pulling && win.IsWindow(g_pull.wnd) do scroll_pull_notify(g_pull.h, .Cancel, 0) // another finger
+		g_pull = {}
+		kind: win.POINTER_INPUT_TYPE
+		if !GetPointerType(id, &kind) || kind != .PT_TOUCH do return false
+		for w := msg.hwnd; w != nil; w = win.GetParent(w) {
+			if !class_is(w, CLASS_SCROLL) do continue
+			h := (^Scroll_State)(uintptr(win.GetWindowLongPtrW(w, win.GWLP_USERDATA)))
+			if h != nil && h.scroll.on_refresh != nil && scroll_pos(w) == 0 do g_pull = {h = h, wnd = w, id = id, y = y}
+			break
+		}
+		return false
+	}
+	if g_pull.h == nil || id != g_pull.id do return false
+	if !win.IsWindow(g_pull.wnd) {
+		g_pull = {}
+		return false
+	}
+	h := g_pull.h
+	dy := dp(y - g_pull.y)
+	if msg.message == win.WM_POINTERUP {
+		pulling := g_pull.pulling
+		g_pull = {}
+		canceled := win.HIWORD(msg.wParam) & POINTER_MESSAGE_FLAG_CANCELED != 0
+		if pulling do scroll_pull_notify(h, canceled ? .Cancel : .Up, dy)
+		return pulling
+	}
+	if !g_pull.pulling {
+		if dy < 0 do g_pull = {} // going up: the Scroll's
+		if dy <= PULL_SLOP || scroll_pos(g_pull.wnd) != 0 do return false
+		g_pull.pulling = true
+		win.ReleaseCapture()
+	}
+	scroll_pull_notify(h, .Move, dy)
+	return true
 }

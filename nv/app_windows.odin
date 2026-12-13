@@ -76,6 +76,7 @@ _run :: proc() {
 // with on_key). Characters skip it: it would read an '&' in a title as a mnemonic and click on a key.
 @(private)
 dispatch_message :: proc(msg: ^win.MSG) {
+	if scroll_pull_filter(msg) do return
 	is_char := msg.message == win.WM_CHAR || msg.message == win.WM_SYSCHAR
 	if !is_char && win.IsDialogMessageW(g_windows.parking, msg) do return
 	win.TranslateMessage(msg)

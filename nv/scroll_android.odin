@@ -3,12 +3,13 @@
 package nv
 
 // Android Scroll backend: a ScrollView around an nv.NvHolderView with the child, measured at the
-// content's size (setFixedSize); the ScrollView scrolls it and clamps its offset on layout.
+// content's size (setFixedSize); the ScrollView scrolls it and clamps its offset on layout. With
+// on_refresh it is an nv.NvRefreshScrollView, which reports a drag down from the top (nativePull).
 
 @(private)
 _scroll_init :: proc(h: ^Scroll_State) {
 	env := g_android.env
-	sv := scroll_view_new(env, g_android.activity)
+	sv := h.scroll.on_refresh != nil ? nv_refresh_scroll_view_new(env, g_android.activity, jlong(uintptr(h))) : scroll_view_new(env, g_android.activity)
 	root := android_own_ref(env, sv)
 	jni_delete_local_ref(env, sv)
 	content := holder_view_new(env)
@@ -35,3 +36,11 @@ _scroll_offset :: proc(h: ^Scroll_State) -> f64 {
 
 @(private)
 _scroll_bar_width :: proc() -> f64 { return 0 } // overlaid
+
+@(export, link_name="Java_nv_NvRefreshScrollView_nativePull")
+jni_on_pull :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, kind: jint, dy: f32) {
+	g_android.env = env
+	context = g_main_ctx
+	h := (^Scroll_State)(uintptr(handle))
+	scroll_pull_notify(h, kind == 1 ? .Move : kind == 2 ? .Up : .Cancel, f64(dy) / android_density())
+}

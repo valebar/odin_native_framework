@@ -3,9 +3,14 @@
 package nv
 
 // iOS Scroll backend: a UIScrollView with the child as its subview, in content coordinates; the
-// core sets the content size and UIKit scrolls it.
+// core sets the content size and UIKit scrolls it. With on_refresh an NVRefreshPan target on its
+// pan recognizer follows a drag that began at the top (its translation) for the pull, while UIKit
+// scrolls and bounces as usual.
 
 import NS "core:sys/darwin/Foundation"
+import OBJC "core:sys/darwin/ObjectiveC"
+
+@(private = "file") pan_class: NS.Class
 
 @(private)
 _scroll_init :: proc(h: ^Scroll_State) {
@@ -14,6 +19,30 @@ _scroll_init :: proc(h: ^Scroll_State) {
 	send(nil, sv, "setAutoresizesSubviews:", NS.BOOL(false))
 	send(nil, sv, "addSubview:", (^NS.Object)(h.scroll.child)) // retains it; the child's +1 belongs to its creator's scope
 	h.root = View(sv)
+	if h.scroll.on_refresh != nil {
+		send(nil, sv, "setAlwaysBounceVertical:", NS.BOOL(true)) // the pan begins over short content too
+		cls := objc_class(&pan_class, "NVRefreshPan", "NSObject", {{"pan:", auto_cast refresh_pan, "v@:@"}})
+		target := objc_own(send(^NS.Object, (^NS.Object)(objc_alloc_with_handle(cls, h)), "init")) // a recognizer doesn't retain its targets
+		send(nil, send(^NS.Object, sv, "panGestureRecognizer"), "addTarget:action:", target, OBJC.sel_registerName("pan:"))
+	}
+}
+
+// UIGestureRecognizerState: Began 1, Changed 2, Ended 3, Cancelled 4, Failed 5.
+@(private = "file")
+refresh_pan :: proc "c" (self: NS.id, _: NS.SEL, g: NS.id) {
+	h := objc_handle(self, Scroll_State)
+	context = g_main_ctx
+	r := (^NS.Object)(g)
+	state := send(NS.Integer, r, "state")
+	if state == 1 do h.drag_top = _scroll_offset(h) <= 0.5
+	if !h.drag_top do return
+	y := f64(send(NS.Point, r, "translationInView:", (^NS.Object)(h.root)).y)
+	switch state {
+	case 1, 2: scroll_pull_notify(h, .Move, y)
+	case 3:    scroll_pull_notify(h, .Up, y)
+	case:      scroll_pull_notify(h, .Cancel, y)
+	}
+	if state >= 3 do h.drag_top = false
 }
 
 @(private)
