@@ -1,6 +1,6 @@
 package nv
 
-// The stock controls: Toggle (a switch or a checkbox), Select (a dropdown), Slider, Segmented, and
+// The stock controls: Toggle (a switch, a checkbox or a radio), Select (a dropdown), Slider, Segmented, and
 // the popup menu (menu_show). Each is the platform's own control; the shape is every widget's:
 // `x_create`, `view(h)`, setters that never call the app back, and callbacks that get `user` first.
 
@@ -9,9 +9,10 @@ import "core:strings"
 
 // ---- Toggle ----
 
-Toggle_Kind :: enum u8 { Switch, Checkbox }
+Toggle_Kind :: enum u8 { Switch, Checkbox, Radio }
 
-// An on / off control with an optional label beside it (iOS has no checkbox: a switch there).
+// An on / off control with an optional label beside it (iOS has no checkbox: a switch there). A
+// radio stands alone: the user only turns it on, and the app turns the rest of its group off.
 Toggle :: struct {
 	kind:      Toggle_Kind,
 	on:        bool,
@@ -29,7 +30,7 @@ Toggle_Handle :: Handle(Toggle_State)
 	scope:    ^Scope,
 	ctx:      runtime.Context,
 	root:     View,   // embedded by the app
-	control:  rawptr, // NSSwitch* or NSButton* / UISwitch* / Switch or CheckBox / GtkSwitch* or GtkCheckButton* / Button HWND / <input>
+	control:  rawptr, // NSSwitch* or NSButton* / UISwitch* or NVRadioRow* / Switch, CheckBox or RadioButton / GtkSwitch* or GtkCheckButton* / Button HWND / <input>
 	target:   rawptr, // target / listener object, where the platform needs one
 	disabled: bool,
 }
@@ -86,10 +87,11 @@ toggle_set_enabled :: proc(handle: Toggle_Handle, enabled: bool, loc := #caller_
 	g_backend.toggle_update(h, {.Enabled})
 }
 
-// Called by the backends when the user flipped it to `on`.
+// Called by the backends when the user flipped it to `on` (a radio's off is dropped: the backend
+// then sets it back).
 @(private)
 toggle_notify :: proc(h: ^Toggle_State, on: bool) {
-	if h.toggle.on == on do return
+	if h.toggle.on == on || (h.toggle.kind == .Radio && !on) do return
 	h.toggle.on = on
 	if h.disabled || h.toggle.on_change == nil || !scope_live(h.scope) do return
 	callback_enter()

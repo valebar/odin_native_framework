@@ -1,6 +1,6 @@
 package main
 
-// The Stock controls page (pushed from Controls): Toggle, Select, Slider, Segmented, the popup
+// The Stock controls page (pushed from Controls): Toggle (a switch, a checkbox, radios), Select, Slider, Segmented, the popup
 // menu, linear progress and a multi-line input. Every callback logs what it got.
 
 import "core:fmt"
@@ -13,6 +13,8 @@ Stock_Demo :: struct {
 	progress: nv.Progress_Handle,
 	slider:   nv.Slider_Handle,
 	notify:   nv.Toggle_Handle,
+	links:    [len(STOCK_LINKS)]nv.Toggle_Handle, // the radios: the page keeps one on
+	link:     int,
 }
 
 g_stock: ^Stock_Demo // the shown page's, for stock_menu_open
@@ -57,6 +59,7 @@ stock_form_open :: proc(menu := false) {
 
 STOCK_SIZES := []string{"Small", "Medium", "Large", "Extra large"}
 STOCK_RANGES := []string{"Day", "Week", "Month"}
+STOCK_LINKS := [3]string{"Wi-Fi", "Ethernet", "USB"}
 
 stock_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 	d := (^Stock_Demo)(user)
@@ -68,6 +71,19 @@ stock_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		log.info("keep on:", on)
 		nv.toggle_set_enabled(d.notify, !on) // shows a disabled switch
 	}})
+	links := make([dynamic]nv.Flex_Child, context.temp_allocator)
+	for name, i in STOCK_LINKS {
+		d.links[i] = nv.toggle_create({kind = .Radio, label = name, on = i == d.link, user = d, on_change = proc(user: rawptr, _: bool) {
+			d := (^Stock_Demo)(user)
+			for r, i in d.links do if i != d.link && nv.toggle_is_on(r) {
+				nv.toggle_set_on(d.links[d.link], false)
+				d.link = i
+				log.info("link:", STOCK_LINKS[i])
+				break
+			}
+		}})
+		append(&links, nv.Flex_Child{nv.view(d.links[i]), 0})
+	}
 	size := nv.select_create({options = STOCK_SIZES, selected = 1, on_change = proc(_: rawptr, i: int) {
 		log.info("size:", STOCK_SIZES[i])
 	}})
@@ -93,6 +109,7 @@ stock_build :: proc(user: rawptr, page: nv.Page_Handle) -> nv.View {
 		child = nv.view(nv.column_create({
 			{nv.view(d.notify), 0},
 			{nv.view(check), 0},
+			{nv.view(nv.row_create(links[:], spacing = 16)), 0},
 			{nv.view(size), 0},
 			{nv.view(d.value), 0},
 			{nv.view(d.slider), 0},

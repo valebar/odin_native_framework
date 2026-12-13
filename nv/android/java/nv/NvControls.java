@@ -3,13 +3,13 @@ package nv;
 import android.content.res.ColorStateList;
 import android.view.View;
 import android.widget.AdapterView;
-import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.SeekBar;
 import android.widget.Switch;
 
-// Forwards the stock controls' events to Odin (controls_android.odin): a Switch / CheckBox flip,
-// a Spinner pick, a SeekBar drag and a segment's click (`index`). `handle` is the control's state.
+// Forwards the stock controls' events to Odin (controls_android.odin): a Switch / CheckBox /
+// RadioButton flip, a Spinner pick, a SeekBar drag and a segment's click (`index`). `handle` is the
+// control's state.
 public final class NvControls implements CompoundButton.OnCheckedChangeListener,
         AdapterView.OnItemSelectedListener, SeekBar.OnSeekBarChangeListener, View.OnClickListener {
     private final long handle;
@@ -41,15 +41,15 @@ public final class NvControls implements CompoundButton.OnCheckedChangeListener,
 
     @Override public void onClick(View v) { nativeOnSegment(handle, index); }
 
-    // The accent where the control is on (a Switch's thumb and track, a CheckBox's box, a SeekBar),
-    // faded while disabled.
+    // The accent where the control is on (a Switch's thumb and track, a CheckBox's box, a
+    // RadioButton's circle, a SeekBar), faded while disabled.
     static void tint(View v, int accent) {
         if (v instanceof Switch) {
             Switch s = (Switch) v;
             s.setThumbTintList(checked(accent, 0xFFECECEC));
             s.setTrackTintList(checked((accent & 0xFFFFFF) | 0x80000000, 0x42808080));
-        } else if (v instanceof CheckBox) {
-            ((CheckBox) v).setButtonTintList(checked(accent, 0x8A808080));
+        } else if (v instanceof CompoundButton) { // CheckBox, RadioButton
+            ((CompoundButton) v).setButtonTintList(checked(accent, 0x8A808080));
         } else if (v instanceof SeekBar) {
             SeekBar s = (SeekBar) v;
             s.setThumbTintList(checked(accent, accent));

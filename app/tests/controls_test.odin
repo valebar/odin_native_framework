@@ -72,6 +72,18 @@ test_stock_controls :: proc(t: ^testing.T) {
 	nv.tester_slide(w, nv.find_type("Slider"), 75)
 	nv.expect_finds(w, nv.find_text("Volume 75"))
 
+	// The radios: one on at a time, a tap on the one that is on does nothing.
+	link := proc(w: ^nv.Tester, name: string) -> nv.Auto_Value {
+		e, _ := nv.tester_element(w, nv.find_text(name))
+		return e.value
+	}
+	testing.expect_value(t, link(w, "Wi-Fi"), nv.Auto_Value.On)
+	nv.tester_tap(w, nv.find_text("Ethernet"))
+	nv.tester_tap(w, nv.find_text("Ethernet"))
+	testing.expect_value(t, link(w, "Ethernet"), nv.Auto_Value.On)
+	testing.expect_value(t, link(w, "Wi-Fi"), nv.Auto_Value.Off)
+	testing.expect_value(t, link(w, "USB"), nv.Auto_Value.Off)
+
 	nv.tester_select(w, nv.find_type("DropdownButton"), 3)
 	testing.expect_value(t, nv.tester_text(w, nv.find_type("DropdownButton")), "Extra large")
 

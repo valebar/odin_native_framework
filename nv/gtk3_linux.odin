@@ -144,6 +144,7 @@ foreign gtk3 {
 	gtk_style_context_get_color       :: proc(ctx: rawptr, state: u32, color: ^GdkRGBA3) ---
 	gtk_radio_button_new              :: proc(group: rawptr) -> ^GtkWidget ---
 	gtk_radio_button_new_from_widget  :: proc(group_member: ^GtkWidget) -> ^GtkWidget ---
+	gtk_radio_button_new_with_label_from_widget :: proc(group_member: ^GtkWidget, label: cstring) -> ^GtkWidget ---
 	gtk_toggle_button_set_mode        :: proc(button: ^GtkWidget, draw_indicator: gboolean) ---
 	gtk_event_box_new                 :: proc() -> ^GtkWidget ---
 	gtk_event_box_set_visible_window  :: proc(box: ^GtkWidget, visible: gboolean) ---
@@ -553,6 +554,14 @@ gx_clipboard_set_text :: proc "contextless" (text: cstring) -> bool {
 gx_check_button_new :: proc "contextless" (label: cstring) -> ^GtkWidget { return shown(gtk_check_button_new_with_label(label)) }
 gx_check_button_get_active :: proc "contextless" (b: ^GtkWidget) -> bool { return bool(gtk_toggle_button_get_active(b)) }
 gx_check_button_set_active :: proc "contextless" (b: ^GtkWidget, on: bool) { gtk_toggle_button_set_active(b, gboolean(on)) }
+
+// A radio in a group with a hidden partner we hold: GTK draws a radio only in a group, and a lone
+// active radio refuses to turn off. Off is the partner's activation.
+gx_radio_new :: proc "contextless" (label: cstring) -> (radio, partner: ^GtkWidget) {
+	partner = gtk_radio_button_new(nil)
+	g_object_ref_sink(partner)
+	return shown(gtk_radio_button_new_with_label_from_widget(partner, label)), partner
+}
 
 // A popover pointing into `anchor` (its relative_to); we hold a reference until gx_popover_detach
 // and an unref. Not shown: gtk_popover_popup shows it.

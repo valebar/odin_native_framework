@@ -11,7 +11,7 @@ import "base:runtime"
 import NS "core:sys/darwin/Foundation"
 import OBJC "core:sys/darwin/ObjectiveC"
 
-@(private = "file") toggle_target_class, select_target_class, slider_target_class, segmented_target_class, menu_target_class, slider_class: NS.Class
+@(private = "file") toggle_target_class, radio_holder_class, select_target_class, slider_target_class, segmented_target_class, menu_target_class, slider_class: NS.Class
 
 @(private = "file")
 control_font :: proc(control: ^NS.Object, s: Text_Style) {
@@ -26,8 +26,9 @@ _toggle_init :: proc(h: ^Toggle_State) {
 	action := intrinsics.objc_find_selector("nvToggle:")
 	t_ := h.toggle
 	control: ^NS.Object
-	if t_.kind == .Checkbox {
-		control = send(^NS.Object, objc_class_object("NSButton"), "checkboxWithTitle:target:action:", ns_string(t_.label), t, action)
+	if t_.kind != .Switch {
+		if t_.kind == .Radio do control = send(^NS.Object, objc_class_object("NSButton"), "radioButtonWithTitle:target:action:", ns_string(t_.label), t, action)
+		else do control = send(^NS.Object, objc_class_object("NSButton"), "checkboxWithTitle:target:action:", ns_string(t_.label), t, action)
 		control_font(control, t_.style)
 		if t_.style.color.a > 0 {
 			attrs := send(^NS.Object, objc_class_object("NSDictionary"), "dictionaryWithObject:forKey:", canvas_color(t_.style.color), ns_string("NSColor"))
@@ -37,6 +38,14 @@ _toggle_init :: proc(h: ^Toggle_State) {
 		}
 		objc_own(control)->retain()
 		h.root = View(control)
+		if t_.kind == .Radio { // AppKit groups radios that share a superview and an action: one each
+			hcls := objc_class(&radio_holder_class, "NVRadioHolder", "NSView", {{"intrinsicContentSize", auto_cast radio_holder_size, "{CGSize=dd}@:"}})
+			holder := objc_own(send(^NS.Object, send(^NS.Object, (^NS.Object)(rawptr(hcls)), "alloc"), "initWithFrame:", NS.Rect{}))
+			send(nil, control, "setFrame:", NS.Rect{}) // else autoresizing adds the holder's size to its fitted one
+			send(nil, control, "setAutoresizingMask:", NS.UInteger(2 | 16)) // width and height sizable
+			send(nil, holder, "addSubview:", control)
+			h.root = View(holder)
+		}
 	} else {
 		control = send(^NS.Object, send(^NS.Object, objc_class_object("NSSwitch"), "alloc"), "init")
 		objc_own(control)
@@ -76,6 +85,12 @@ toggle_clicked :: proc "c" (self: NS.id, _: NS.SEL, sender: NS.id) {
 	defer callback_exit()
 	toggle_notify(h, send(NS.Integer, (^NS.Object)(sender), "state") != 0)
 	_toggle_update(h, {.On}) // the app may have set it back
+}
+
+@(private = "file")
+radio_holder_size :: proc "c" (self: NS.id, _: NS.SEL) -> NS.Size {
+	sub := send(^NS.Array, (^NS.Object)(self), "subviews")
+	return send(NS.Size, send(^NS.Object, sub, "objectAtIndex:", NS.UInteger(0)), "intrinsicContentSize")
 }
 
 // ---- Select ----

@@ -94,6 +94,62 @@ test_toggle :: proc(t: ^testing.T) {
 	expect_log(t)
 }
 
+// A radio: the user only turns it on (a report of off is dropped and the control set back), the
+// app turns it off.
+@(test)
+test_toggle_radio :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root := Mock_Page{name = "Root"}
+	mock_launch(&root)
+	g: Got
+	defer got_free(&g)
+	callback_enter()
+	r := toggle_create({kind = .Radio, label = "Low", on_change = got_on, user = &g})
+	callback_exit()
+	expect_log(t, "toggle_init Radio Low false")
+
+	toggle_notify(state(r), true)
+	expect_calls(t, &g, "on true")
+	toggle_notify(state(r), false)
+	expect_calls(t, &g)
+	testing.expect(t, toggle_is_on(r))
+
+	toggle_set_on(r, false)
+	expect_log(t, "toggle_set_on Low false")
+	testing.expect(t, !toggle_is_on(r))
+}
+
+// The tester: a tap turns a radio on, a tap on the one that is on does nothing; the app keeps the
+// group.
+@(test)
+test_tester_radio :: proc(t: ^testing.T) {
+	@(static) radios: [2]Toggle_Handle
+	@(static) picks: int
+	picks = 0
+	w := tester_begin(t)
+	tester_run(w, {title = "R", build = proc(_: rawptr, _: Page_Handle) -> View {
+		pick :: proc(user: rawptr, on: bool) {
+			picks += 1
+			i := int(uintptr(user))
+			toggle_set_on(radios[1 - i], false)
+		}
+		radios[0] = toggle_create({kind = .Radio, label = "Low", on = true, on_change = pick, user = rawptr(uintptr(0))})
+		radios[1] = toggle_create({kind = .Radio, label = "High", on_change = pick, user = rawptr(uintptr(1))})
+		return view(column_create({{view(radios[0]), 0}, {view(radios[1]), 0}}))
+	}})
+	e, _ := tester_element(w, find_text("High"))
+	testing.expect_value(t, e.type, "Radio")
+	testing.expect_value(t, e.value, Auto_Value.Off)
+	testing.expect(t, tester_tap(w, find_text("High")))
+	testing.expect_value(t, picks, 1)
+	testing.expect(t, toggle_is_on(radios[1]) && !toggle_is_on(radios[0]))
+	testing.expect(t, tester_tap(w, find_text("High")))
+	testing.expect_value(t, picks, 1)
+	testing.expect(t, toggle_is_on(radios[1]))
+	tester_end(w)
+}
+
 // A select copies its options, keeps the selection in range, and calls on_change only for the
 // user's pick of another option; sets go to the backend silent.
 @(test)

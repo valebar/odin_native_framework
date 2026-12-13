@@ -5,7 +5,7 @@ Follows `docs/native_gaps_plan.md` (steps 0 to 8, done 2026-12-12). Inventory of
 what stays drawn, what can move with today's nv, and what waits for an nv gap. `widgets/testkit`
 and `video_smoke.odin` are test and smoke tools and are left out.
 
-## Stays drawn (13)
+## Stays drawn (14)
 
 | Site | What | Why |
 |---|---|---|
@@ -21,6 +21,7 @@ and `video_smoke.odin` are test and smoke tools and are left out.
 | `shell.odin:154` | Ads overlay | Animated, slides over the bodies |
 | `monitor_row_draw.odin:53` | MonitorRow pills | A Wrap; nv has none (low value) |
 | `live_page.odin:1657` | LIVE bar barrier | Draws nothing: a tap catcher |
+| `editor_callable.odin:263` | Callable results | Unbounded rows (3000 in a test): `Scroll` builds them all, the canvas draws the shown ones |
 
 ## Can move with today's nv (3)
 
@@ -36,16 +37,15 @@ The function block options dialog moved first (the consumer app `native-part3`, 
   Container, a Label). Clipped at 20 % of the screen today; with more signals than fit it needs
   the scroll view.
 
-## Waits for an nv gap (9)
+## Waits for an nv gap (8)
 
 | Site | What | Needs |
 |---|---|---|
 | `editor_dialog.odin:738` (`Ed_List`) | Six dialogs' radio / option / suggestion lists, the device filter | Radio, tap row, scroll |
-| `editor_callable.odin:263` | Callable results | Scroll |
 | `shell.odin:516` | Drawer: headings, tiles, dividers | Tap row (scroll when tall) |
 | `marker_bar.odin:251` | DISCONNECTED device list dialog | Plain icon |
 | `marker_bar.odin:55` | Session marker pills in the bar | Tap row (a pill is a tappable Container) |
-| `device_list.odin:91` | CONNECT / group device list | Scroll, tap row |
+| `device_list.odin:91` | CONNECT / group device list | Pull-to-refresh on a `Scroll`, replacing its child, the walkthrough copy (`device_list_draw_row`) |
 | `config_list.odin:133` | CONFIG topology cards | Scroll, tap row; measure the build on GTK 3 |
 | `nav_bar.odin:44` | Bottom bar / side rail / top strip | Icon over title; the open decision |
 | `config_header.odin:62` | Topology / Overview pill | `Segmented`, if the M2 look may go |
@@ -119,8 +119,20 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    (`test_controls_scroll`). Clicked through on macOS (AX scroll, then a tap), GTK 4 and 3 in the
    VM (wheel and click), Windows in the VM (wheel, a scroll before layout, click), the web
    (headless Chrome: wheel and click) and the Android emulator (swipe, a scroll before layout,
-   tap); the iOS simulator by screenshots only (no touch injection). The consumer moves are next.
+   tap); the iOS simulator by screenshots only (no touch injection). Merged to nv `main`
+   (`b6481be`). The legend dialog is native rows in a `Scroll` on the consumer app `master` (`9d16a62`;
+   macOS smoke and a GTK 3 shot in the VM). The results dialog stays drawn (unbounded rows; above).
+   The device list waits for its own nv step: pull-to-refresh on a `Scroll`, replacing a
+   `Scroll`'s child, and the walkthrough overlay's copy of a row.
 5. **nv: radio**, then `Ed_List`; the CONFIG list only if it measures no worse than its canvas.
+   The radio is done on `radio` (`Toggle_Kind.Radio`, `docs/notes/widgets.md`): each stands alone
+   (no native grouping; AppKit's is kept off by a holder view each), the user only turns it on, and
+   the app turns the rest of its group off. Tests: `test_toggle_radio`, `test_tester_radio`, the
+   example's `test_stock_controls` (a Wi-Fi / Ethernet / USB group on the Stock controls page).
+   Clicked through on macOS (AX: the radios' native values, a repeat click, no AppKit grouping with
+   the app's group logic off), GTK 4 and 3 in the VM, Windows in the VM, the web (headless Chrome)
+   and the Android emulator (taps, the checked state from uiautomator); the iOS simulator by a
+   screenshot only (no touch injection). `Ed_List` is next.
 6. The rest as below, each measured on GTK 3 and the web before it lands.
 
 ## Proposed order (before the measurements)
@@ -140,4 +152,4 @@ Each nv step follows `native_gaps_plan.md`'s rules: a failing core test first, t
 headless tester, `nvbuild ci`, a click-through per backend, `docs/notes` updated. The AM62 budget
 (UI thread on LIVE within +5 %, RSS after start within +2 MB) holds at the end.
 
-If all of it lands: 25 → 13 canvases, the 13 that stay drawn above.
+If all of it lands: 25 → 14 canvases, the 14 that stay drawn above.

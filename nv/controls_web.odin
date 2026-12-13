@@ -3,7 +3,7 @@
 package nv
 
 // Web stock controls (controls.odin): a <label> around an <input type=checkbox> (nv.css draws a
-// Material switch for the Switch kind), <select>, <input type=range>, a radiogroup of buttons styled
+// Material switch for the Switch kind) or an <input type=radio> without a name (no group), <select>, <input type=range>, a radiogroup of buttons styled
 // like Material's SegmentedButton, and a DOM menu over #nv-app (nv.js). Their events come back
 // through nv_web_event.
 
@@ -16,12 +16,13 @@ web_ctl :: #force_inline proc "contextless" (p: rawptr) -> Web_Id {
 
 // ---- Toggle ----
 
-// The label's text at the start and the switch at the end (a settings row); a checkbox before it.
+// The label's text at the start and the switch at the end (a settings row); a checkbox or a radio
+// before it.
 _toggle_init :: proc(h: ^Toggle_State) {
 	t := h.toggle
 	root := web_create("label", t.kind == .Switch ? "nv-toggle nv-switch" : "nv-toggle nv-check")
 	box := web_create("input")
-	js_attr(box, "type", "checkbox")
+	js_attr(box, "type", t.kind == .Radio ? "radio" : "checkbox")
 	if t.kind == .Switch do js_attr(box, "role", "switch")
 	web_style_text(root, t.style)
 	text: Web_Id
@@ -31,7 +32,7 @@ _toggle_init :: proc(h: ^Toggle_State) {
 	}
 	if text != 0 && t.kind == .Switch do js_append(root, text)
 	js_append(root, box)
-	if text != 0 && t.kind == .Checkbox do js_append(root, text)
+	if text != 0 && t.kind != .Switch do js_append(root, text)
 	js_listen(box, .Toggle, h, 0)
 	h.root = web_view(root)
 	h.control = rawptr(uintptr(box))

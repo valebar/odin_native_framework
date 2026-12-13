@@ -3,7 +3,7 @@
 package nv
 
 // Android stock controls (controls.odin): a Switch (its text the label, so a stretched one is a
-// settings row) or a CheckBox, a drop-down Spinner over an nv.NvSelectAdapter, a SeekBar in whole
+// settings row), a CheckBox or a RadioButton (outside a RadioGroup: it stands alone), a drop-down Spinner over an nv.NvSelectAdapter, a SeekBar in whole
 // steps, a row of clickable TextViews for Segmented (Material's outlined toggle group), and a
 // PopupMenu (nv.NvMenu). nv.NvControls forwards the events. Programmatic changes fire the
 // listeners too; the core's silent flags and same-value checks drop them.
@@ -29,7 +29,12 @@ controls_tint :: proc(env: JNI_Env, v: jobject) {
 
 _toggle_init :: proc(h: ^Toggle_State) {
 	env := g_android.env
-	b := h.toggle.kind == .Checkbox ? check_box_new(env, g_android.activity) : switch_new(env, g_android.activity)
+	b: jobject
+	switch h.toggle.kind {
+	case .Switch:   b = switch_new(env, g_android.activity)
+	case .Checkbox: b = check_box_new(env, g_android.activity)
+	case .Radio:    b = radio_button_new(env, g_android.activity)
+	}
 	if h.toggle.label != "" do text_view_set_text(env, b, h.toggle.label)
 	android_style_text(env, b, h.toggle.style, 16)
 	controls_tint(env, b)

@@ -3,7 +3,8 @@
 package nv
 
 // Linux stock controls (controls.odin): a GtkSwitch (with a label: a box, the label expanding, the
-// switch at the end) or a GtkCheckButton; a GtkDropDown (GTK 3: GtkComboBoxText); a GtkScale; a
+// switch at the end), a GtkCheckButton, or one as a radio grouped with a hidden partner (GTK 3: a
+// GtkRadioButton); a GtkDropDown (GTK 3: GtkComboBoxText); a GtkScale; a
 // linked box of toggle buttons; and a GtkPopover of flat buttons for the menu. A programmatic set
 // fires the native change signals too: the core's silent flag, or its comparison with the state
 // it has, keeps those quiet. The parents own the widgets, as everywhere in this backend.
@@ -35,6 +36,11 @@ _toggle_init :: proc(h: ^Toggle_State) {
 		c := gx_check_button_new(label)
 		style_widget(c, t.style)
 		h.root, h.control = View(c), c
+	} else if t.kind == .Radio {
+		r, partner := gx_radio_new(label)
+		scope_on_dispose(unref_widget, partner)
+		style_widget(r, t.style)
+		h.root, h.control, h.target = View(r), r, partner
 	} else {
 		sw := gtk_switch_new()
 		gx_show(sw)
@@ -54,15 +60,18 @@ _toggle_init :: proc(h: ^Toggle_State) {
 		}
 	}
 	_toggle_update(h, ~{})
-	if t.kind == .Checkbox do g_signal_connect(h.control, "toggled", rawptr(on_toggle_toggled), h)
+	if t.kind != .Switch do g_signal_connect(h.control, "toggled", rawptr(on_toggle_toggled), h)
 	else do g_signal_connect(h.control, "notify::active", rawptr(on_switch_active), h)
 }
 
 _toggle_update :: proc(h: ^Toggle_State, parts: Toggle_Parts) {
 	c := (^GtkWidget)(h.control)
 	if .On in parts {
-		if h.toggle.kind == .Checkbox do gx_check_button_set_active(c, h.toggle.on)
-		else do gtk_switch_set_active(c, gboolean(h.toggle.on))
+		switch h.toggle.kind {
+		case .Checkbox: gx_check_button_set_active(c, h.toggle.on)
+		case .Radio:    gx_check_button_set_active(h.toggle.on ? c : (^GtkWidget)(h.target), true)
+		case .Switch:   gtk_switch_set_active(c, gboolean(h.toggle.on))
+		}
 	}
 	if .Enabled in parts do gtk_widget_set_sensitive((^GtkWidget)(h.root), !h.disabled)
 }
@@ -70,7 +79,7 @@ _toggle_update :: proc(h: ^Toggle_State, parts: Toggle_Parts) {
 @(private = "file")
 toggle_changed :: proc(h: ^Toggle_State) {
 	c := (^GtkWidget)(h.control)
-	on := h.toggle.kind == .Checkbox ? gx_check_button_get_active(c) : bool(gtk_switch_get_active(c))
+	on := h.toggle.kind == .Switch ? bool(gtk_switch_get_active(c)) : gx_check_button_get_active(c)
 	callback_enter()
 	defer callback_exit()
 	toggle_notify(h, on) // a programmatic set reports what the core already has: ignored

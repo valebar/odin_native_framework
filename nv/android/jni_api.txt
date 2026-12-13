@@ -253,6 +253,7 @@ nv.NvTimer                        start(long timer, long ms)
 # ---- Stock controls (controls_android.odin) and the multi-line input ----
 android.widget.Switch             <init>(android.content.Context ctx)
 android.widget.CheckBox           <init>(android.content.Context ctx)
+android.widget.RadioButton        <init>(android.content.Context ctx)
 android.widget.CompoundButton     setChecked(boolean checked)
 android.widget.CompoundButton     setOnCheckedChangeListener(android.widget.CompoundButton$OnCheckedChangeListener listener)
 android.widget.Spinner            <init>(android.content.Context ctx, int mode)

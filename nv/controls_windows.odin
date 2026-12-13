@@ -15,6 +15,7 @@ import "base:runtime"
 import "core:strings"
 import win "core:sys/windows"
 
+@(private = "file") BP_RADIOBUTTON :: 2
 @(private = "file") BP_CHECKBOX :: 3
 @(private = "file") TS_DRAW     :: 2
 @(private = "file") TOGGLE_GAP  :: 8.0  // dp between the box or the switch and the label
@@ -120,7 +121,8 @@ control_measure :: proc(hwnd: win.HWND) -> [2]i32 {
 
 _toggle_init :: proc(h: ^Toggle_State) {
 	box := control_container(CLASS_TOGGLE, h)
-	b := win.CreateWindowExW(0, wstr("Button"), wstr(h.toggle.label), win.WS_CHILD | win.WS_VISIBLE | win.WS_TABSTOP | win.BS_AUTOCHECKBOX,
+	kind := u32(h.toggle.kind == .Radio ? win.BS_AUTORADIOBUTTON : win.BS_AUTOCHECKBOX) // alone in its box: no group
+	b := win.CreateWindowExW(0, wstr("Button"), wstr(h.toggle.label), win.WS_CHILD | win.WS_VISIBLE | win.WS_TABSTOP | kind,
 		0, 0, 0, 0, box, nil, g_windows.hinstance, nil)
 	win.SendMessageW(b, win.WM_SETFONT, win.WPARAM(uintptr(style_font(h.toggle.style, g_windows.font))), 0)
 	theme_control(b)
@@ -135,13 +137,19 @@ _toggle_update :: proc(h: ^Toggle_State, parts: Toggle_Parts) {
 	win.InvalidateRect(b, nil, false)
 }
 
-// The box's (the theme's part size) or the switch's size in px.
+// The theme's part for a checkbox or a radio.
+@(private = "file")
+toggle_part :: proc(h: ^Toggle_State) -> i32 {
+	return h.toggle.kind == .Radio ? BP_RADIOBUTTON : BP_CHECKBOX
+}
+
+// The box's or the radio's (the theme's part size) or the switch's size in px.
 @(private = "file")
 toggle_mark :: proc(h: ^Toggle_State, b: win.HWND, dc: win.HDC) -> [2]i32 {
 	if h.toggle.kind == .Switch do return {px(SWITCH_W), px(SWITCH_H)}
 	if theme := win.GetWindowTheme(b); theme != nil {
 		sz: win.SIZE
-		if GetThemePartSize(theme, dc, BP_CHECKBOX, 1, nil, TS_DRAW, &sz) == 0 && sz.cx > 0 do return {sz.cx, sz.cy}
+		if GetThemePartSize(theme, dc, toggle_part(h), 1, nil, TS_DRAW, &sz) == 0 && sz.cx > 0 do return {sz.cx, sz.cy}
 	}
 	return {px(13), px(13)}
 }
@@ -158,7 +166,7 @@ toggle_measure :: proc(h: ^Toggle_State) -> [2]i32 {
 	return {mark.x + gap + text + px(1), max(mark.y, font_height(font)) + px(8)}
 }
 
-// The box (themed) at the start or the switch at the end, the label, and the focus cue around the
+// The box or the radio (themed) at the start or the switch at the end, the label, and the focus cue around the
 // label (the switch without one).
 @(private = "file")
 toggle_draw :: proc(h: ^Toggle_State, kp: Key_Button_Paint, state: win.UINT) {
@@ -173,17 +181,19 @@ toggle_draw :: proc(h: ^Toggle_State, kp: Key_Button_Paint, state: win.UINT) {
 	mark := toggle_mark(h, kp.button, m.dc)
 	text := win.RECT{0, 0, rc.right, rc.bottom}
 	focus := win.RECT{}
-	if h.toggle.kind == .Checkbox {
+	if h.toggle.kind != .Switch {
 		y := (rc.bottom - mark.y) / 2
 		box := win.RECT{0, y, mark.x, y + mark.y}
 		if theme := win.GetWindowTheme(kp.button); theme != nil {
-			s := on ? 5 : 1 // CBS_UNCHECKEDNORMAL / CBS_CHECKEDNORMAL, then HOT, PRESSED, DISABLED
+			s := on ? 5 : 1 // CBS_ / RBS_UNCHECKEDNORMAL, CHECKEDNORMAL, then HOT, PRESSED, DISABLED
 			switch {
 			case disabled: s += 3
 			case pressed:  s += 2
 			case hot:      s += 1
 			}
-			DrawThemeBackground(theme, m.dc, BP_CHECKBOX, i32(s), &box, nil)
+			DrawThemeBackground(theme, m.dc, toggle_part(h), i32(s), &box, nil)
+		} else if h.toggle.kind == .Radio {
+			radio_draw(m.dc, box, on, on ? pal.accent : pal.secondary_text)
 		} else {
 			frame := win.CreateSolidBrush(colorref(on ? pal.accent : pal.secondary_text))
 			win.FrameRect(m.dc, &box, frame)
@@ -253,6 +263,25 @@ switch_draw :: proc(dc: win.HDC, x, y: i32, on, hot, disabled: bool, pal: Palett
 	brush := with_brush(knob)
 	GdipFillEllipse(g, brush, cx - d / 2, fy + (hh - d) / 2, d, d)
 	GdipDeleteBrush(brush)
+}
+
+// An unthemed radio: a ring, a dot inside while on.
+@(private = "file")
+radio_draw :: proc(dc: win.HDC, box: win.RECT, on: bool, color: Color) {
+	g: GpGraphics
+	GdipCreateFromHDC(dc, &g)
+	defer GdipDeleteGraphics(g)
+	GdipSetSmoothingMode(g, GP_SMOOTHING_ANTIALIAS)
+	x, y, d := f32(box.left) - 0.5, f32(box.top) - 0.5, f32(box.right - box.left)
+	bw := f32(max(px(1), 1))
+	pen := with_pen(color, f64(bw))
+	GdipDrawEllipse(g, pen, x + bw / 2, y + bw / 2, d - bw, d - bw)
+	GdipDeletePen(pen)
+	if on {
+		brush := with_brush(color)
+		GdipFillEllipse(g, brush, x + d / 4, y + d / 4, d / 2, d / 2)
+		GdipDeleteBrush(brush)
+	}
 }
 
 toggle_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM) -> win.LRESULT {

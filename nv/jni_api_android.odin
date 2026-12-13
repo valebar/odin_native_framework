@@ -80,6 +80,7 @@ jc_nv_tap_listener := Jni_Class{name = "nv/NvTapListener"}
 jc_nv_timer := Jni_Class{name = "nv/NvTimer"}
 jc_switch := Jni_Class{name = "android/widget/Switch"}
 jc_check_box := Jni_Class{name = "android/widget/CheckBox"}
+jc_radio_button := Jni_Class{name = "android/widget/RadioButton"}
 jc_compound_button := Jni_Class{name = "android/widget/CompoundButton"}
 jc_spinner := Jni_Class{name = "android/widget/Spinner"}
 jc_abs_spinner := Jni_Class{name = "android/widget/AbsSpinner"}
@@ -1520,6 +1521,12 @@ switch_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
 jm_check_box_new := Jni_Method{cls = &jc_check_box, name = "<init>", sig = "(Landroid/content/Context;)V"}
 check_box_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
 	return jni_new_object(env, &jm_check_box_new, jv_obj(ctx))
+}
+
+// android.widget.RadioButton.<init>(android.content.Context)
+jm_radio_button_new := Jni_Method{cls = &jc_radio_button, name = "<init>", sig = "(Landroid/content/Context;)V"}
+radio_button_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
+	return jni_new_object(env, &jm_radio_button_new, jv_obj(ctx))
 }
 
 // android.widget.CompoundButton.setChecked(boolean)

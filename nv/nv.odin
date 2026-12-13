@@ -1542,6 +1542,10 @@ button_auto_type :: proc "contextless" (k: Button_Kind) -> string {
 	return ""
 }
 
+// Flutter's class for a toggle kind, as automation reports it.
+@(private)
+TOGGLE_AUTO_TYPE := [Toggle_Kind]string{.Switch = "Switch", .Checkbox = "Checkbox", .Radio = "Radio"}
+
 // RGBA, each 0..1.
 Color :: [4]f32
 
@@ -3726,7 +3730,7 @@ automation_snapshot :: proc(allocator := context.allocator) -> []Auto_Element {
 		case .Toggle:
 			h := (^Toggle_State)(w.ptr)
 			if !scope_live(h.scope) do continue
-			append(&out, Auto_Element{kind = .Control, type = h.toggle.kind == .Switch ? "Switch" : "Checkbox", text = strings.clone(h.toggle.label, allocator),
+			append(&out, Auto_Element{kind = .Control, type = TOGGLE_AUTO_TYPE[h.toggle.kind], text = strings.clone(h.toggle.label, allocator),
 				value = h.toggle.on ? .On : .Off, rect = r, view = w.root, disabled = h.disabled})
 		case .Select:
 			h := (^Select_State)(w.ptr)
@@ -3823,7 +3827,7 @@ automation_tap :: proc(x, y: f64) -> bool {
 	case .Toggle:
 		h := (^Toggle_State)(w.ptr)
 		if h.disabled do return false
-		toggle_notify(h, !h.toggle.on)
+		toggle_notify(h, h.toggle.kind == .Radio || !h.toggle.on)
 		g_backend.toggle_update(h, {.On}) // a real click flips the control itself
 	case .Select:
 		return !(^Select_State)(w.ptr).disabled // opens the list; tester_select picks

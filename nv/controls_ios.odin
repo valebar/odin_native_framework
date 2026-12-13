@@ -2,8 +2,9 @@
 #+private
 package nv
 
-// iOS stock controls (controls.odin): a UISwitch for both toggle kinds (iOS has no checkbox), beside
-// its label in an NVToggleRow; a UIButton whose UIMenu picks the option (changesSelectionAsPrimaryAction);
+// iOS stock controls (controls.odin): a UISwitch for a switch and a checkbox (iOS has no checkbox),
+// beside its label in an NVToggleRow; a radio as an NVRadioRow control (the label, then iOS's
+// selection mark: an empty circle, filled with a check while on); a UIButton whose UIMenu picks the option (changesSelectionAsPrimaryAction);
 // an NVSlider UISlider; UISegmentedControl; and the popup menu as a UIAlertController action sheet
 // (a popover at the anchor on iPad). Control events go to target objects holding the handle.
 
@@ -14,7 +15,7 @@ import "core:strings"
 import NS "core:sys/darwin/Foundation"
 import OBJC "core:sys/darwin/ObjectiveC"
 
-@(private = "file") toggle_target_class, toggle_row_class, slider_target_class, slider_class, segmented_target_class: NS.Class
+@(private = "file") toggle_target_class, toggle_row_class, radio_row_class, slider_target_class, slider_class, segmented_target_class: NS.Class
 @(private = "file") select_block, menu_block: ^NS.Block // the UIAction / UIAlertAction handlers, for the run
 
 @(private = "file") TOGGLE_GAP :: 12
@@ -22,8 +23,15 @@ import OBJC "core:sys/darwin/ObjectiveC"
 // ---- Toggle ----
 
 _toggle_init :: proc(h: ^Toggle_State) {
-	cls := objc_class(&toggle_target_class, "NVToggleTarget", "NSObject", {{"nvToggle:", auto_cast toggle_changed, "v@:@"}})
+	cls := objc_class(&toggle_target_class, "NVToggleTarget", "NSObject", {
+		{"nvToggle:", auto_cast toggle_changed, "v@:@"},
+		{"nvRadio:", auto_cast radio_tapped, "v@:@"},
+	})
 	t := objc_own(objc_alloc_with_handle(cls, h))
+	if h.toggle.kind == .Radio {
+		radio_init(h, t)
+		return
+	}
 	sw := objc_own(send(^UI_View, objc_class_object("UISwitch"), "new"))
 	ui_control_add_target(sw, t, intrinsics.objc_find_selector("nvToggle:"), UI_CONTROL_EVENT_VALUE_CHANGED)
 	h.root = View(sw)
@@ -47,6 +55,10 @@ _toggle_init :: proc(h: ^Toggle_State) {
 }
 
 _toggle_update :: proc(h: ^Toggle_State, parts: Toggle_Parts) {
+	if h.toggle.kind == .Radio {
+		radio_update(h, parts)
+		return
+	}
 	sw := (^NS.Object)(h.control)
 	if .On in parts do send(nil, sw, "setOn:", NS.BOOL(h.toggle.on))
 	if .Enabled in parts {
@@ -70,26 +82,85 @@ toggle_row_child :: proc "c" (row: ^NS.Object, i: int) -> ^NS.Object {
 	return send(^NS.Object, send(^NS.Array, row, "subviews"), "objectAtIndex:", NS.UInteger(i))
 }
 
-// The label's size, the gap, then the switch's.
+// The label's size, the gap, then the switch's (or the checkmark's).
 @(private = "file")
 toggle_row_size :: proc "c" (self: NS.id, _: NS.SEL) -> NS.Size {
 	row := (^NS.Object)(self)
 	l := send(NS.Size, toggle_row_child(row, 0), "intrinsicContentSize")
 	s := send(NS.Size, toggle_row_child(row, 1), "intrinsicContentSize")
-	return {l.width + TOGGLE_GAP + s.width, max(l.height, s.height)}
+	return {l.width + (l.width > 0 ? TOGGLE_GAP : 0) + s.width, max(l.height, s.height)}
 }
 
-// The label from the leading edge, the switch at the trailing one, both centred vertically.
 @(private = "file")
 toggle_row_layout :: proc "c" (self: NS.id, cmd: NS.SEL) {
 	objc_send_super(self, toggle_row_class, cmd)
-	row := (^NS.Object)(self)
+	row_layout((^NS.Object)(self))
+}
+
+@(private = "file")
+radio_row_layout :: proc "c" (self: NS.id, cmd: NS.SEL) {
+	objc_send_super(self, radio_row_class, cmd)
+	row_layout((^NS.Object)(self))
+}
+
+// The label from the leading edge, the switch (or the checkmark) at the trailing one, both centred
+// vertically.
+@(private = "file")
+row_layout :: proc "c" (row: ^NS.Object) {
 	b := send(NS.Rect, row, "bounds").size
 	label, sw := toggle_row_child(row, 0), toggle_row_child(row, 1)
 	l := send(NS.Size, label, "intrinsicContentSize")
 	s := send(NS.Size, sw, "intrinsicContentSize")
 	send(nil, sw, "setFrame:", NS.Rect{{b.width - s.width, (b.height - s.height) / 2}, s})
 	send(nil, label, "setFrame:", NS.Rect{{0, (b.height - l.height) / 2}, {max(b.width - s.width - TOGGLE_GAP, 0), l.height}})
+}
+
+// A UIControl: the whole row takes the tap, the label and the checkmark take none.
+@(private = "file")
+radio_init :: proc(h: ^Toggle_State, t: NS.id) {
+	s := h.toggle.style
+	label := objc_own(ui_label_new())
+	ui_label_set_text(label, ns_string(h.toggle.label))
+	ui_label_set_font(label, (^UI_Font)(apple_font(s, 17, false)))
+	if s.color.a > 0 do send(nil, label, "setTextColor:", canvas_color(s.color))
+	check := objc_own(send(^UI_View, send(^NS.Object, objc_class_object("UIImageView"), "alloc"), "initWithImage:", ui_image_system(ns_string("circle"))))
+	rcls := objc_class(&radio_row_class, "NVRadioRow", "UIControl", {
+		{"intrinsicContentSize", auto_cast toggle_row_size, "{CGSize=dd}@:"},
+		{"layoutSubviews", auto_cast radio_row_layout, "v@:"},
+	})
+	row := objc_own(send(^UI_View, send(^NS.Object, (^NS.Object)(rawptr(rcls)), "alloc"), "initWithFrame:", NS.Rect{}))
+	ui_view_add_subview(row, label)
+	ui_view_add_subview(row, check)
+	ui_control_add_target(row, t, intrinsics.objc_find_selector("nvRadio:"), UI_CONTROL_EVENT_TOUCH_UP_INSIDE)
+	send(nil, row, "setIsAccessibilityElement:", NS.BOOL(true))
+	send(nil, row, "setAccessibilityLabel:", ns_string(h.toggle.label))
+	h.root, h.control, h.target = View(row), row, t
+	radio_update(h, ~{})
+}
+
+@(private = "file")
+radio_update :: proc(h: ^Toggle_State, parts: Toggle_Parts) {
+	row := (^NS.Object)(h.control)
+	check := toggle_row_child(row, 1)
+	if .On in parts {
+		send(nil, check, "setImage:", ui_image_system(ns_string(h.toggle.on ? "checkmark.circle.fill" : "circle")))
+		send(nil, check, "setTintColor:", h.toggle.on ? NS.id(nil) : NS.id(send(^NS.Object, objc_class_object("UIColor"), "tertiaryLabelColor"))) // nil: the window's accent
+		send(nil, row, "setAccessibilityTraits:", NS.UInteger(h.toggle.on ? 1 | 8 : 1)) // button, selected
+	}
+	if .Enabled in parts {
+		send(nil, row, "setEnabled:", NS.BOOL(!h.disabled))
+		send(nil, toggle_row_child(row, 0), "setEnabled:", NS.BOOL(!h.disabled))
+		send(nil, check, "setAlpha:", NS.Float(h.disabled ? 0.38 : 1))
+	}
+}
+
+@(private = "file")
+radio_tapped :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
+	h := objc_handle(self, Toggle_State)
+	context = h.ctx
+	callback_enter()
+	defer callback_exit()
+	toggle_notify(h, true)
 }
 
 // ---- Select ----
