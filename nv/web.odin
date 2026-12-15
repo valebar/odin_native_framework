@@ -276,7 +276,7 @@ nv_web_event :: proc "c" (kind: Web_Event, h: rawptr, arg: i32) {
 	case .Select:
 		s := (^Select_State)(h)
 		context = s.ctx
-		select_notify(s, int(arg))
+		select_pick_notify(s, int(arg)) // a <select>'s change: no event for the current option
 	case .Slider:
 		s := (^Slider_State)(h)
 		context = s.ctx

@@ -77,6 +77,7 @@ foreign gtk4 {
 	gtk_editable_set_text :: proc(editable: ^GtkWidget, text: cstring) ---
 
 	gtk_list_view_new                :: proc(model: ^GtkSingleSelection, factory: ^GtkListItemFactory) -> ^GtkWidget ---
+	gtk_list_view_get_type           :: proc() -> GType ---
 	gtk_signal_list_item_factory_new :: proc() -> ^GtkListItemFactory ---
 	gtk_list_item_get_position       :: proc(self: ^GtkListItem) -> guint ---
 	gtk_list_item_set_child          :: proc(self: ^GtkListItem, child: ^GtkWidget) ---

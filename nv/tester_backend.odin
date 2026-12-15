@@ -812,8 +812,8 @@ headless_tip_bubble :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
 	b.rect = tip_bubble_box(centre, tip_bubble_size({f64(len(text)) * 8, TIP_FONT_SIZE}), g_headless.size)
 }
 
-// A click on what the backends make themselves; a canvas with on_key also takes the focus here
-// (and then its pointer events, false).
+// A click on what the backends make themselves; a canvas with on_key and a Select also take the
+// focus here (and then their own events, false).
 headless_chrome_tap :: proc(v: View) -> bool {
 	t := tv_of(v)
 	if t == nil do return false
@@ -832,6 +832,9 @@ headless_chrome_tap :: proc(v: View) -> bool {
 	case .Canvas:
 		h := (^Canvas_State)(t.ptr)
 		if h.canvas.on_key != nil && scope_live(h.scope) do g_headless.focus = v
+		return false
+	case .Select:
+		g_headless.focus = v
 		return false
 	case:
 		return false

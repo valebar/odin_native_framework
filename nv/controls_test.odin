@@ -190,6 +190,44 @@ test_select :: proc(t: ^testing.T) {
 	testing.expect_value(t, select_selected(s), 0)
 }
 
+@(private = "file")
+got_pick :: proc(user: rawptr, index: int) {
+	g := (^Got)(user)
+	append(&g.calls, fmt.aprintf("pick %d", index))
+}
+
+// A pick calls on_change for another option, then on_pick, the current option's too; a set or a
+// change event calls no on_pick, a disabled select nothing.
+@(test)
+test_select_pick :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root := Mock_Page{name = "Root"}
+	mock_launch(&root)
+	g: Got
+	defer got_free(&g)
+	callback_enter()
+	s := select_create({options = {"A", "B"}, selected = 0, on_change = got_index, on_pick = got_pick, user = &g})
+	callback_exit()
+	expect_log(t, "select_init [\"A\", \"B\"] 0")
+
+	select_pick_notify(state(s), 1)
+	expect_calls(t, &g, "index 1", "pick 1")
+	select_pick_notify(state(s), 1)
+	expect_calls(t, &g, "pick 1")
+	select_pick_notify(state(s), 2) // out of range
+	select_notify(state(s), 0)
+	expect_calls(t, &g, "index 0")
+	select_set_selected(s, 1)
+	expect_log(t, "select_set_selected 1")
+	expect_calls(t, &g)
+
+	select_set_enabled(s, false)
+	expect_log(t, "select_set_enabled false")
+	select_pick_notify(state(s), 1)
+	expect_calls(t, &g)
+}
+
 // A slider snaps to its range and steps; a drag calls on_change per new value and on_end once; a
 // jump (a tap, a key) calls on_change then on_end; a set calls nothing.
 @(test)

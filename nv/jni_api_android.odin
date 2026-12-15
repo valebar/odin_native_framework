@@ -83,12 +83,12 @@ jc_switch := Jni_Class{name = "android/widget/Switch"}
 jc_check_box := Jni_Class{name = "android/widget/CheckBox"}
 jc_radio_button := Jni_Class{name = "android/widget/RadioButton"}
 jc_compound_button := Jni_Class{name = "android/widget/CompoundButton"}
-jc_spinner := Jni_Class{name = "android/widget/Spinner"}
 jc_abs_spinner := Jni_Class{name = "android/widget/AbsSpinner"}
 jc_array_adapter := Jni_Class{name = "android/widget/ArrayAdapter"}
 jc_seek_bar := Jni_Class{name = "android/widget/SeekBar"}
 jc_progress_bar := Jni_Class{name = "android/widget/ProgressBar"}
 jc_nv_controls := Jni_Class{name = "nv/NvControls"}
+jc_nv_spinner := Jni_Class{name = "nv/NvSpinner"}
 jc_nv_select_adapter := Jni_Class{name = "nv/NvSelectAdapter"}
 jc_nv_menu := Jni_Class{name = "nv/NvMenu"}
 
@@ -1554,12 +1554,6 @@ compound_button_set_on_checked_change_listener :: proc "contextless" (env: JNI_E
 	jni_call_void(env, self, &jm_compound_button_set_on_checked_change_listener, jv_obj(listener))
 }
 
-// android.widget.Spinner.<init>(android.content.Context, int)
-jm_spinner_new := Jni_Method{cls = &jc_spinner, name = "<init>", sig = "(Landroid/content/Context;I)V"}
-spinner_new :: proc "contextless" (env: JNI_Env, ctx: jobject, mode: int) -> jobject {
-	return jni_new_object(env, &jm_spinner_new, jv_obj(ctx), jv_int(mode))
-}
-
 // android.widget.AbsSpinner.setAdapter(android.widget.SpinnerAdapter)
 jm_abs_spinner_set_adapter := Jni_Method{cls = &jc_abs_spinner, name = "setAdapter", sig = "(Landroid/widget/SpinnerAdapter;)V"}
 abs_spinner_set_adapter :: proc "contextless" (env: JNI_Env, self: jobject, adapter: jobject) {
@@ -1654,6 +1648,12 @@ nv_controls_new :: proc "contextless" (env: JNI_Env, handle: i64, index: int) ->
 jm_nv_controls_tint := Jni_Method{cls = &jc_nv_controls, name = "tint", sig = "(Landroid/view/View;I)V", static = true}
 nv_controls_tint :: proc "contextless" (env: JNI_Env, v: jobject, accent: int) {
 	jni_call_void(env, nil, &jm_nv_controls_tint, jv_obj(v), jv_int(accent))
+}
+
+// nv.NvSpinner.<init>(android.content.Context, long)
+jm_nv_spinner_new := Jni_Method{cls = &jc_nv_spinner, name = "<init>", sig = "(Landroid/content/Context;J)V"}
+nv_spinner_new :: proc "contextless" (env: JNI_Env, ctx: jobject, handle: i64) -> jobject {
+	return jni_new_object(env, &jm_nv_spinner_new, jv_obj(ctx), jv_long(handle))
 }
 
 // nv.NvSelectAdapter.<init>(android.content.Context)

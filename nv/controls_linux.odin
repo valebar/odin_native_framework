@@ -10,7 +10,10 @@ package nv
 // it has, keeps those quiet. The parents own the widgets, as everywhere in this backend.
 
 import "core:math"
+import "core:strconv"
 import "core:strings"
+
+_ :: strconv // GTK 3 only
 
 // The rules below, added to the theme's provider once.
 @(private = "file") g_controls_css: bool
@@ -115,6 +118,51 @@ _select_init :: proc(h: ^Select_State) {
 	h.root, h.control = View(c), c
 	_select_update(h, ~{})
 	g_signal_connect(c, NV_GTK == 3 ? "changed" : "notify::selected", rawptr(on_select_changed), h)
+	// A pick, the current option's too, which changes nothing: GTK 3's popup GtkTreeMenu's
+	// "menu-activate" (the row's path; hooked once it shows), GTK 4's popup GtkListView's "activate".
+	when NV_GTK == 3 {
+		g_signal_connect(c, "notify::popup-shown", rawptr(on_select_popup_shown), h)
+	} else {
+		if list := select_find_list(c); list != nil do g_signal_connect(list, "activate", rawptr(on_select_list_activate), h)
+	}
+}
+
+when NV_GTK == 3 {
+	@(private = "file")
+	on_select_popup_shown :: proc "c" (c: ^GtkWidget, _: rawptr, h: ^Select_State) {
+		menu := gtk_accessible_get_widget(gtk_combo_box_get_popup_accessible(c))
+		if menu == nil || g_object_get_data(menu, "nv-select") != nil || g_type_name_from_instance(menu) != "GtkTreeMenu" do return
+		g_object_set_data(menu, "nv-select", h)
+		g_signal_connect(menu, "menu-activate", rawptr(on_select_menu_activate), h)
+	}
+
+	@(private = "file")
+	on_select_menu_activate :: proc "c" (_: rawptr, path: cstring, h: ^Select_State) {
+		context = h.ctx
+		i, ok := strconv.parse_int(string(path))
+		if !ok do return
+		callback_enter()
+		defer callback_exit()
+		select_pick_notify(h, i, changed = true) // "changed" ran first
+	}
+} else {
+	// The GtkListView in the dropdown's popover.
+	@(private = "file")
+	select_find_list :: proc(w: ^GtkWidget) -> ^GtkWidget {
+		for c := gtk_widget_get_first_child(w); c != nil; c = gtk_widget_get_next_sibling(c) {
+			if g_type_check_instance_is_a(c, gtk_list_view_get_type()) do return c
+			if found := select_find_list(c); found != nil do return found
+		}
+		return nil
+	}
+
+	@(private = "file")
+	on_select_list_activate :: proc "c" (_: rawptr, position: guint, h: ^Select_State) {
+		context = h.ctx
+		callback_enter()
+		defer callback_exit()
+		select_pick_notify(h, int(position), changed = true) // "notify::selected" ran first
+	}
 }
 
 _select_update :: proc(h: ^Select_State, parts: Select_Parts) {

@@ -414,8 +414,9 @@ tester_tap_at :: proc(w: ^Tester, x, y: f64, loc := #caller_location) -> bool {
 	return taken
 }
 
-// Picks option `index` of the Select or Segmented `f` finds, as the user would (on_change). Fails
-// the test for anything else or a disabled one.
+// Picks option `index` of the Select or Segmented `f` finds, as the user would (on_change; a
+// Select takes the focus, then its on_pick, the current option's too). Fails the test for anything
+// else or a disabled one.
 tester_select :: proc(w: ^Tester, f: Finder, index: int, loc := #caller_location) -> bool {
 	aw, ok := tester_control(w, f, "tester_select", loc)
 	if !ok do return false
@@ -423,7 +424,8 @@ tester_select :: proc(w: ^Tester, f: Finder, index: int, loc := #caller_location
 	case .Select:
 		h := (^Select_State)(aw.ptr)
 		if !h.disabled {
-			select_notify(h, index)
+			headless_chrome_tap(h.root) // the click that opens it
+			select_pick_notify(h, index)
 			tester_frame(w, loc)
 			return true
 		}

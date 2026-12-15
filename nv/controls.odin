@@ -108,6 +108,9 @@ Select :: struct {
 	options:   []string, // copied
 	selected:  int,      // -1 for none
 	on_change: proc(user: rawptr, index: int), // optional; when the user picks another option
+	// Optional; every pick by the user, the current option's too, after `on_change` (Flutter's
+	// DropdownButton.onChanged). The web's <select> reports only a change.
+	on_pick:   proc(user: rawptr, index: int),
 	user:      rawptr,
 	style:     Text_Style, // over the theme's body style
 }
@@ -199,7 +202,21 @@ select_set_enabled :: proc(handle: Select_Handle, enabled: bool, loc := #caller_
 	g_backend.select_update(h, {.Enabled})
 }
 
-// Called by the backends when the user picked option `index`.
+// Called by the backends when the user picked option `index`, the current one too: `on_change`
+// for another option, then `on_pick`. For a platform event that also follows a set, select_notify.
+// `changed`: the backend's change event, which comes first there, already ran select_notify.
+@(private)
+select_pick_notify :: proc(h: ^Select_State, index: int, changed := false) {
+	if h.silent || index < 0 || index >= len(h.select.options) do return
+	callback_enter() // keeps h's scope if on_change retires it
+	defer callback_exit()
+	if !changed do select_notify(h, index)
+	if h.disabled || h.select.on_pick == nil || !scope_live(h.scope) do return
+	callback_in(h.slot, "on_pick")
+	h.select.on_pick(h.select.user, index)
+}
+
+// Called by the backends when the selection became `index`: `on_change` if it is another option.
 @(private)
 select_notify :: proc(h: ^Select_State, index: int) {
 	if h.silent || index < 0 || index >= len(h.select.options) || h.select.selected == index do return

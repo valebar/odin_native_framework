@@ -373,10 +373,12 @@ select_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 	case win.WM_COMMAND:
 		if win.HWND(uintptr(lparam)) != cb do break
 		switch win.HIWORD(u32(wparam)) {
-		case win.CBN_SELCHANGE:
+		case win.CBN_SELCHANGE, win.CBN_SELENDOK: // SELENDOK: a pick that closes the list, the current item's too
 			callback_enter()
 			defer callback_exit()
-			select_notify(h, int(win.SendMessageW(cb, win.CB_GETCURSEL, 0, 0)))
+			i := int(win.SendMessageW(cb, win.CB_GETCURSEL, 0, 0))
+			if win.HIWORD(u32(wparam)) == win.CBN_SELENDOK do select_pick_notify(h, i)
+			else do select_notify(h, i)
 			return 0
 		}
 	}

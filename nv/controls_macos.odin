@@ -126,7 +126,7 @@ select_picked :: proc "c" (self: NS.id, _: NS.SEL, sender: NS.id) {
 	context = h.ctx
 	callback_enter()
 	defer callback_exit()
-	select_notify(h, int(send(NS.Integer, (^NS.Object)(sender), "indexOfSelectedItem")))
+	select_pick_notify(h, int(send(NS.Integer, (^NS.Object)(sender), "indexOfSelectedItem"))) // the current item's too
 }
 
 // ---- Slider ----

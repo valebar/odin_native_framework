@@ -215,6 +215,8 @@ foreign gtk3 {
 
 	gtk_widget_destroy                 :: proc(widget: ^GtkWidget) ---
 	gtk_combo_box_text_new             :: proc() -> ^GtkWidget ---
+	gtk_combo_box_get_popup_accessible :: proc(combo_box: ^GtkWidget) -> rawptr --- // AtkObject*
+	gtk_accessible_get_widget          :: proc(accessible: rawptr) -> ^GtkWidget ---
 	gtk_combo_box_text_append_text     :: proc(combo_box: ^GtkWidget, text: cstring) ---
 	gtk_combo_box_text_remove_all      :: proc(combo_box: ^GtkWidget) ---
 	gtk_combo_box_set_active           :: proc(combo_box: ^GtkWidget, index: i32) ---

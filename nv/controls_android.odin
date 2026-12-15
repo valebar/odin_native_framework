@@ -3,12 +3,11 @@
 package nv
 
 // Android stock controls (controls.odin): a Switch (its text the label, so a stretched one is a
-// settings row), a CheckBox or a RadioButton (outside a RadioGroup: it stands alone), a drop-down Spinner over an nv.NvSelectAdapter, a SeekBar in whole
+// settings row), a CheckBox or a RadioButton (outside a RadioGroup: it stands alone), a drop-down nv.NvSpinner over an nv.NvSelectAdapter, a SeekBar in whole
 // steps, a row of clickable TextViews for Segmented (Material's outlined toggle group), and a
 // PopupMenu (nv.NvMenu). nv.NvControls forwards the events. Programmatic changes fire the
 // listeners too; the core's silent flags and same-value checks drop them.
 
-@(private = "file") SPINNER_MODE_DROPDOWN :: 1
 @(private = "file") SHOW_DIVIDER_MIDDLE :: 2
 @(private = "file") SLIDER_CONTINUOUS_STEPS :: 1000
 
@@ -68,7 +67,7 @@ jni_toggle_on_change :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, on: jb
 
 _select_init :: proc(h: ^Select_State) {
 	env := g_android.env
-	sp := spinner_new(env, g_android.activity, SPINNER_MODE_DROPDOWN)
+	sp := nv_spinner_new(env, g_android.activity, i64(uintptr(h)))
 	adapter := nv_select_adapter_new(env, g_android.activity)
 	s := h.select.style
 	nv_select_adapter_style(env, adapter, f32(s.size > 0 ? s.size : 16), s.color.a > 0 ? android_argb(s.color) : 0, android_style_typeface(env, s, false))
@@ -108,6 +107,17 @@ jni_select_on_change :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, index:
 	callback_enter()
 	defer callback_exit()
 	select_notify(h, int(index))
+}
+
+// A pick in the Spinner's popup, the current item's too (nv.NvSpinner.setSelection).
+@(export, link_name="Java_nv_NvSpinner_nativeOnPick")
+jni_select_on_pick :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, index: jint) {
+	h := (^Select_State)(uintptr(handle))
+	context = h.ctx
+	g_android.env = env
+	callback_enter()
+	defer callback_exit()
+	select_pick_notify(h, int(index))
 }
 
 // ---- Slider ----

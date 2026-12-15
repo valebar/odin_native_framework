@@ -238,7 +238,7 @@ select_action :: proc "c" (_: rawptr, action: NS.id) {
 	h := state(Select_Handle{u32(slot), u32(gen)})
 	if h == nil do return
 	context = h.ctx
-	select_notify(h, i)
+	select_pick_notify(h, i) // the current action's too
 	_select_update(h, {.Selected}) // the app may have set it back
 }
 
