@@ -227,3 +227,7 @@ colorref_color :: proc "contextless" (c: win.COLORREF) -> Color {
 	v := u32(c)
 	return {f32(v & 0xff) / 255, f32(v >> 8 & 0xff) / 255, f32(v >> 16 & 0xff) / 255, 1}
 }
+
+// Just a stub; this has to change for on screen keyboards
+@(private)
+_input_blur :: proc(h: ^Input_State) {}

@@ -165,3 +165,7 @@ _input_focus :: proc(h: ^Input_State, select_all: bool) {
 		gtk_editable_set_position(entry, -1)
 	}
 }
+
+// Just a stub; this has to change for on screen keyboards
+@(private)
+_input_blur :: proc(h: ^Input_State) {}

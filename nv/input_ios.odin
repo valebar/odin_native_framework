@@ -89,6 +89,11 @@ input_submit :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
 	input_notify(h, h.input.on_submit)
 }
 
+@(private)
+_input_blur :: proc(h: ^Input_State) {
+	ui_view_end_editing()
+}
+
 // The caret lands at the end. A selectAll: right after becomeFirstResponder may be dropped while
 // the keyboard comes up, so it runs from the next turn of the main queue (the field retained).
 @(private)

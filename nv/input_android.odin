@@ -129,3 +129,9 @@ jni_input_on_submit :: proc "c" (env: JNI_Env, _: jclass, handle: jlong) {
 _input_focus :: proc(h: ^Input_State, select_all: bool) {
 	nv_input_listener_focus(g_android.env, jobject(h.field), select_all)
 }
+
+// Hide the keyboard
+@(private)
+_input_blur :: proc(h: ^Input_State) {
+	nv_input_listener_blur(g_android.env, jobject(h.field))
+}

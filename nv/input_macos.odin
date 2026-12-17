@@ -125,6 +125,11 @@ _input_focus :: proc(h: ^Input_State, select_all: bool) {
 	send(nil, editor, "setSelectedRange:", select_all ? NS.Range{0, n} : NS.Range{n, 0})
 }
 
+@(private)
+_input_blur :: proc(h: ^Input_State) {
+	// TODO (vasja) - implement
+}
+
 // The plain field's box: the field across it, one line high and centred.
 @(private)
 input_box_new :: proc(field: ^Text_Field) -> ^AK.View {

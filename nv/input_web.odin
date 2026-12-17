@@ -60,3 +60,9 @@ _input_set_text :: proc(h: ^Input_State, text: string) {
 _input_focus :: proc(h: ^Input_State, select_all: bool) {
 	js_input_focus(Web_Id(uintptr(h.field)), b32(select_all))
 }
+
+// Just a stub; this has to change for on screen keyboards
+@(private)
+_input_blur :: proc(h: ^Input_State) {
+	js_blur(Web_Id(uintptr(h.field)))
+}

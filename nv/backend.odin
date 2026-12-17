@@ -45,6 +45,7 @@ package nv
 	input_text:          proc(h: ^Input_State, allocator := context.allocator) -> string,
 	input_set_text:      proc(h: ^Input_State, text: string),
 	input_focus:         proc(h: ^Input_State, select_all: bool), // keyboard focus (+ the soft keyboard), all text selected
+	input_blur:			 proc(h: ^Input_State),
 	button_init:         proc(h: ^Button_State),
 	button_update:       proc(h: ^Button_State, parts: Button_Parts), // re-apply those parts of h.button
 	toggle_init:         proc(h: ^Toggle_State),
@@ -119,6 +120,7 @@ package nv
 }
 
 @(private) g_backend := Backend{
+	input_blur          = _input_blur,
 	run                 = _run,
 	nav_push            = _nav_push,
 	nav_pop             = _nav_pop,
