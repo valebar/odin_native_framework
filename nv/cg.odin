@@ -254,20 +254,26 @@ _draw_image :: proc(p: ^Painter, b: ^Bitmap, x, y, w, h: f64, smooth: bool, alph
 // Downloads: runs on the worker thread (fetch_darwin.odin), which has no autorelease pool of its
 // own; allocates on the heap only. NSURLConnection's synchronous send, on that thread: the body
 // (an error status's too) and the NSHTTPURLResponse's status; a response that isn't HTTP's (a
-// file: URL) counts as 200. The method, headers and body as http_request gave them.
+// file: URL) counts as 200. The method, headers and body as http_request gave them. Only a GET
+// uses the URL cache: a cached POST goes out again with If-None-Match, which servers may refuse.
+// The policy only skips the read; no-store stops the write (a body-less POST would replace the GET's),
+// appended after the app's headers, since its own Cache-Control would replace it.
 @(private)
 _http_get :: proc(f: ^Fetch) {
 	NS.scoped_autoreleasepool()
 	ns_url := send(^NS.URL, NS.URL, "URLWithString:", ns_string(f.url))
 	if ns_url == nil do return
 	timeout := NS.TimeInterval(f.timeout_ms > 0 ? f64(f.timeout_ms) / 1000 : 60)
-	req := send(^NS.Object, objc_class_object("NSMutableURLRequest"), "requestWithURL:cachePolicy:timeoutInterval:", ns_url, NS.UInteger(0), timeout)
+	is_get := f.method == "" || f.method == "GET"
+	policy: NS.URLRequestCachePolicy = is_get ? .UseProtocolCachePolicy : .ReloadIgnoringLocalCacheData
+	req := send(^NS.Object, objc_class_object("NSMutableURLRequest"), "requestWithURL:cachePolicy:timeoutInterval:", ns_url, policy, timeout)
 	if f.user_agent != "" do send(nil, req, "setValue:forHTTPHeaderField:", ns_string(f.user_agent), ns_string("User-Agent"))
 	if f.method != "" do send(nil, req, "setHTTPMethod:", ns_string(f.method))
 	rest := f.headers
 	for name, value in http_header_next(&rest) {
 		send(nil, req, "setValue:forHTTPHeaderField:", ns_string(value), ns_string(name))
 	}
+	if !is_get do send(nil, req, "addValue:forHTTPHeaderField:", ns_string("no-store"), ns_string("Cache-Control"))
 	if len(f.body) > 0 {
 		body := send(^NS.Object, objc_class_object("NSData"), "dataWithBytes:length:", raw_data(f.body), NS.UInteger(len(f.body)))
 		send(nil, req, "setHTTPBody:", body)
