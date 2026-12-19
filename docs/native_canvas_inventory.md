@@ -1,6 +1,6 @@
 # Native widgets, part 3: the canvases left in the consumer app
 
-Follows `docs/native_gaps_plan.md` (steps 0 to 8, done 2026-12-12). Inventory of the consumer app
+Follows `docs/native_gaps_plan.md` (steps 0 to 8, done 2026-12-12). Inventory of the consumer app's
 `master` at `2f95c90`: every `canvas_create` / `canvas_list_create` in `src/` (25), sorted into
 what stays drawn, what can move with today's nv, and what waits for an nv gap. `widgets/testkit`
 and `video_smoke.odin` are test and smoke tools and are left out.
@@ -25,7 +25,7 @@ and `video_smoke.odin` are test and smoke tools and are left out.
 
 ## Can move with today's nv (3)
 
-The function block options dialog moved first (the consumer app `native-part3`, `60a7331`).
+The function block options dialog moved first (the consumer's `native-part3`, `60a7331`).
 
 - **`component_page.odin:937`, function block options dialog.** Title, divider, CONFIGURE
   (Filled) and REMOVE (Outlined), 200 × 40: a Label, a 1 px Container, two Buttons in sized
@@ -39,7 +39,7 @@ The function block options dialog moved first (the consumer app `native-part3`, 
 
 ## Waits for an nv gap (3)
 
-The drawer, the marker pills, the DISCONNECTED list and the nav bar are native on the consumer app
+The drawer, the marker pills, the DISCONNECTED list and the nav bar are native on the consumer's
 `master` (step 3 below).
 
 | Site | What | Needs |
@@ -73,7 +73,7 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
 
 - **Linux, a GL canvas (`gpu`):** about 2 MB of malloc while shown (its own GL context, nanovg
   context and font uploads). GTK 3 in the VM, `cycle:simulator:3:live:8`, the nav bar as GL vs
-  cairo, two runs each: 143.90 / 143.86 MB against 141.85 / 141.87 MB after cycle 1; consumer's pool
+  cairo, two runs each: 143.90 / 143.86 MB against 141.85 / 141.87 MB after cycle 1; the consumer's pool
   29.47 against 29.16 MB. Before the connect (no nav bar shown) equal. RSS too noisy to tell. A
   cairo canvas costs next to nothing on GTK 3. Shown GL canvases: the nav bar on every tab,
   LIVE's canvas and MonitorRow on LIVE, the pane and SETUP lists, the Overview grid, the drawer's
@@ -99,7 +99,7 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
 3. **nv: tap row**, then **consumer: the nav bar** (a GL canvas on every tab) **and the drawer**, then
    the marker pills with the pane bar. The tap row is done on `tap-row` (`Container.on_tap`, every
    backend; clicked on macOS, the web, GTK 3 and 4, Windows and Android, iOS built only). The
-   drawer is native rows on the consumer app `native-part3`: GTK 3 in the VM, opening it adds 0.2–0.3 MB
+   drawer is native rows on the consumer's `native-part3`: GTK 3 in the VM, opening it adds 0.2–0.3 MB
    of RSS against 7.3–9.3 MB for the drawn one (three runs each); malloc on CONNECT +0.1 MB (its
    rows are built with the shell). The nav bar is native too (three bars: one rail serves both
    sides): no memory gain on GTK 3 (RSS on LIVE within noise; the bars' widgets ~170 KB). Its real
@@ -107,7 +107,7 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    decoding to the shown size would save ~5 MB. Drawer and bar clicked through in the consumer app on
    macOS, the web, GTK 3 and 4, Windows, the Android emulator and a Pixel 8a (real input); on the
    iOS simulator and an iPhone 12 mini driven by smoke steps (no touch injection there). The marker
-   pills, the DISCONNECTED list and the pane bar are native on the consumer app `master` (`a0e1c6a`,
+   pills, the DISCONNECTED list and the pane bar are native on the consumer's `master` (`a0e1c6a`,
    `2bcd967`).
 4. **nv: scroll view**, then the device list, the results and legend dialogs. The scroll view is
    done on `scroll-view` (`Scroll`, `docs/notes/widgets.md`): the core lays the child out once and
@@ -118,7 +118,7 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    VM (wheel and click), Windows in the VM (wheel, a scroll before layout, click), the web
    (headless Chrome: wheel and click) and the Android emulator (swipe, a scroll before layout,
    tap); the iOS simulator by screenshots only (no touch injection). Merged to nv `main`
-   (`b6481be`). The legend dialog is native rows in a `Scroll` on the consumer app `master` (`9d16a62`;
+   (`b6481be`). The legend dialog is native rows in a `Scroll` on the consumer's `master` (`9d16a62`;
    macOS smoke and a GTK 3 shot in the VM). The results dialog stays drawn (unbounded rows; above).
    The device list waits for its own nv step: pull-to-refresh on a `Scroll`, replacing a
    `Scroll`'s child, and the walkthrough overlay's copy of a row. Pull-to-refresh is done on nv
@@ -133,14 +133,14 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    Clicked through on macOS (AX: the radios' native values, a repeat click, no AppKit grouping with
    the app's group logic off), GTK 4 and 3 in the VM, Windows in the VM, the web (headless Chrome)
    and the Android emulator (taps, the checked state from uiautomator); the iOS simulator by a
-   screenshot only (no touch injection). `Ed_List` is native on the consumer app `native-edlist`: one
+   screenshot only (no touch injection). `Ed_List` is native on the consumer's `native-edlist`: one
    proc still serves the six dialogs (seven lists), each tile a tap row in a `Scroll`, a native
    radio (`ed_radio_item`) or checkbox (`ed_check_item`) where the dialog has one; every tile is
    built (a property's options, an enum's names, the grid's devices: tens, not thousands). Tests:
-   consumer's existing dialog tests unchanged, plus `test_enum_options_are_radios` and
+   the consumer's existing dialog tests unchanged, plus `test_enum_options_are_radios` and
    `test_grid_devices_checkboxes`. macOS smoke (`options=12`) and GTK 3 in the VM (a real click on
    a radio picks it); GTK's light card drew unchecked radios dark, fixed in NV_CSS. Merged to
-   The consumer app `master` (`68e24a4`). Real clicks on a row's text on every platform found a Stack
+   the consumer's `master` (`68e24a4`). Real clicks on a row's text on every platform found a Stack
    bug: a label in a Stack inside a tap row swallowed the press on Android, GTK 3 and Windows
    (nv `eb600c2`); clicked through after the fix on macOS, GTK 4 and 3, Windows, the web and the
    Android emulator (iOS by smoke steps only).
@@ -159,7 +159,7 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
 ## Proposed order (before the measurements)
 
 1. **consumer, no nv change:** the FB options dialog, the pane bar, the legend dialog. Each with its
-   widget tests, `appbuild check` / `test`, `cycle:simulator:3`, a GTK 3 screenshot.
+   widget tests, its `check` / `test`, `cycle:simulator:3`, a GTK 3 screenshot.
 2. **nv: tap row**, then **consumer: the drawer, the marker pills** (the pane bar's markers go with
    them).
 3. **nv: scroll view**, then **consumer: the results dialog, the device list**.

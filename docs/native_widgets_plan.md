@@ -7,8 +7,8 @@ order.
 - Each step is its own branch and lands with its tests. Write a failing test first where the core
   changes.
 - `odin run tools/nvbuild -- ci` passes before a step is done.
-- The consumer app (`~/projects/consumer_app`) still passes `odin run tools/appbuild --
-  check` and `-- test`. A public API change is mirrored there on a branch of its own.
+- The consumer app still passes its own `check` and `test`. A public API change is mirrored
+  there on a branch of its own.
 - Backend work that tests can't reach gets a click-through on each platform it touches. The step
   names that click-through, and the report says which platforms it was not done on.
 - Each step updates its topic notes: `docs/notes/api.md`, `widgets.md`, and the widget list in
@@ -75,7 +75,7 @@ answer. Step 5 moves the app only as far as the decision allows.
     canvases, and the login buttons.
   - `native-widgets-step3` (`460454a` … `585e89b`): toggles, Selects, the ⋮ and dropdown menus, the
     transfer strip and export progress, and the CA certificate input.
-  - Canvases went 57 → 27. `appbuild check` / `test` pass, along with `cycle:simulator:3`; the
+  - Canvases went 57 → 27. Its `check` / `test` pass, along with `cycle:simulator:3`; the
     app has to build with `NV_ROOT` at `new-widgets` for step 3.
   - Left for step 4: the checkboxes, switches and selects inside canvas lists.
   - nv gaps it hit:
@@ -370,6 +370,6 @@ scroll performance on GTK (the AM62's PowerVR too) and its tests carry over.
 **Tests for each move:**
 - The page's widget tests in `src/widget_tests/` pass unchanged or are updated in the same commit.
   `find_text` already finds native labels and buttons.
-- `appbuild check` and `appbuild test` pass.
+- The app's `check` and `test` pass.
 - A `cycle:simulator:3` smoke run.
 - A screenshot comparison with the Flutter app for the moved page.

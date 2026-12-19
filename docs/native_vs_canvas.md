@@ -1,13 +1,13 @@
 # Native components instead of canvas: investigation
 
 TODO item (8.12.2026): "Investigate what can be drawn with the native components instead of using canvas".
-Investigated 2026-12-10 over nv (this repo) and its main consumer, the consumer app. Nothing was changed.
+Investigated 2026-12-10 over nv (this repo) and its main consumer app. Nothing was changed.
 
 ## Summary
 
 - **nv itself draws little.** Most self-painted pieces are Windows chrome, where Win32 has no stock
   control. A few are worth replacing (below). Progress should stay drawn.
-- **The consumer draws almost everything.** The consumer app has 57 `canvas_create` sites and 2
+- **The consumer draws almost everything.** It has 57 `canvas_create` sites and 2
   `canvas_list_create` sites. The two lists host 22 pages plus the SETUP tab. Against that it uses
   3 files with `label_create`, 5 `button_create`, 16 `input_create` and 0 `list_create`. Much of it
   is data visualisation and has to stay drawn. A large share, though, is plain chrome: dialog

@@ -4,13 +4,13 @@ Follows `docs/native_widgets_plan.md` (steps 1 to 5, merged 2026-12-11). The con
 canvases to 27. Of those, the charts, map, colour picker and the Canvas_Lists stay (step 4b said no
 to native cells). What is left is small controls and bars, and the gaps in nv they hit.
 
-**Branches.** nv: `native-gaps` (worktree `~/testing/odin/odin_native-gaps`). The consumer app:
-`native-widgets-step4` (worktree `~/projects/consumer_app-native4`), built with
+**Branches.** nv: `native-gaps` (worktree `~/testing/odin/odin_native-gaps`). consumer app:
+`native-widgets-step4` (a worktree of its own), built with
 `NV_ROOT` at the nv worktree.
 
 **Rules for every step:**
 - Its own commit(s) with its tests; a core change gets a failing test first.
-- nv: `nvbuild ci` passes. The consumer app: `appbuild check` and `test` pass, plus `cycle:simulator:3`.
+- nv: `nvbuild ci` passes. consumer app: its `check` and `test` pass, plus `cycle:simulator:3`.
 - A public API change is mirrored in the consumer app in the same round; `docs/notes/api.md` and
   `widgets.md` updated.
 - Backend work gets a click-through; the report names the platforms not clicked.
@@ -28,15 +28,15 @@ to native cells). What is left is small controls and bars, and the gaps in nv th
 On the AM62 (GTK 3, release, fullscreen), the pre-merge build (`gtk3.pre-merge/`) against the
 merged one (`gtk3/`):
 - CPU on LIVE View1 for 30 s, twice: the app, its UI thread, Weston, the system. Against the
-  the board when it is reachable, else the simulator (noted: its own thread is ~90 % of a core).
+  board when it is reachable, else the simulator (noted: its own thread is ~90 % of a core).
 - RSS after start, on CONFIG, and after `cycle:simulator:3`.
 - CONFIG's first build: the time from the tab switch to its first layout, from the smoke log.
 
-Numbers go into this file. Scripts in `consumer_app/build/vmsync/` (the board loses `/tmp` on
+Numbers go into this file. Scripts in the consumer app's `build/vmsync/` (the board loses `/tmp` on
 reboot).
 
-**Results (2026-12-11, the board, kiosk stopped; `/opt/consumer-app/bench/meas.sh`).**
-Pre-merge is the build `gtk3/` held before the merge; merged is consumer `master` with nv `fc952b2`.
+**Results (2026-12-11, the board, kiosk stopped; its `bench/meas.sh`).**
+Pre-merge is the build `gtk3/` held before the merge; merged is the consumer's `master` with nv `fc952b2`.
 
 | | Pre-merge | Merged |
 |---|---|---|
@@ -66,7 +66,7 @@ on LIVE is the one difference; checked again after step 1 (fewer CSS restyles).
     they are tested on every host.
 - *Tests.* The rule text for colour / border / radius combinations; one rule for equal decorations;
   none for an undecorated Container.
-- *Measure.* the consumer app's CONFIG first build in the VM on GTK 4 and 3, before and after; then the
+- *Measure.* The consumer app's CONFIG first build in the VM on GTK 4 and 3, before and after; then the
   AM62.
 
 **Done (`c8fa374`).** The consumer app makes 75 to 100 Containers per screen, 9 to 13 of them decorated;
@@ -109,7 +109,7 @@ iOS.
   map, GDI+ on a screen DC, the web's canvas `measureText`. No cache in nv; the app keeps what it
   needs.
 - *Tests.* The mock's metrics, equal to `measure_text`'s.
-- *the consumer app.* `marker_label_width` uses it; the estimate and its correction after the first draw
+- *Consumer app.* `marker_label_width` uses it; the estimate and its correction after the first draw
   go.
 
 **Done (`64bbb49`).** A Backend operation (the mock's and tester's metrics are measure_text's). A
@@ -137,7 +137,7 @@ AX tree from here (`setState:` on).
 **Done (`5c7b962`).** Plus `test_web_icons_match` (nv.js's paths equal Odin's). Seen on macOS,
 Android, GTK 4 and 3 and Windows (Lock_Reset is MDL2's plain lock).
 
-## 6. The consumer app moves (`native-widgets-step4`, one commit each)
+## 6. Consumer app moves (`native-widgets-step4`, one commit each)
 
 - **6a.** `connect_page`'s four icon canvases (search, clear, manual close / connect) to Icon
   buttons.
@@ -149,10 +149,10 @@ Android, GTK 4 and 3 and Windows (Lock_Reset is MDL2's plain lock).
 - **6e.** The marker bar measures with `text_size`.
 - **6f.** COPY TO CLIPBOARD gets `Icon.Copy`; menus whose Flutter items show a check use `checked`.
 
-Each: its widget tests updated in the same commit, `appbuild check` / `test`, `cycle:simulator:3`,
+Each: its widget tests updated in the same commit, its `check` / `test`, `cycle:simulator:3`,
 and a GTK 3 screenshot in the VM against the previous build.
 
-**Done (`c95ad84`, `ff159f9`, `8805e88`, `3f5e708`, `6939cbb`, `42f55e8`).** `appbuild check` and
+**Done (`c95ad84`, `ff159f9`, `8805e88`, `3f5e708`, `6939cbb`, `42f55e8`).** Its `check` and
 `test` (20 suites) pass after each. VM, GTK 3:
 - 6a: `manual` and `search:Sim` match the previous build; a click on ✕ closes the search. The
   search glyph is a Label, not a button.
@@ -178,7 +178,7 @@ before anything else lands.
 
 **Results (2026-12-11, the board, kiosk stopped and started again).** Main is `gaps-main` (consumer
 `master`, nv `main`); final is `gaps-final` (consumer `42f55e8`, nv `a360aec`), the AM62 release build.
-Raw output in `consumer_app/build/vmsync/am62bench/step7.txt`.
+Raw output in the consumer app's `build/vmsync/am62bench/step7.txt`.
 
 | | Main | Final |
 |---|---|---|
@@ -272,22 +272,22 @@ non-wrapping label two lines high (GTK 3.24.52, Pango 1.57; reproduced without n
 ellipsizing label avoids; GDI's character extra is whole px and DrawText ignores it, hence
 `ExtTextOutW`. The tight label clips its glyphs' tops at the frame, as Flutter's Text does.
 
-**8c. The consumer app.** The recovery key's `letter_spacing = 2` (the hair spaces go); the storing
+**8c. Consumer app.** The recovery key's `letter_spacing = 2` (the hair spaces go); the storing
 panel's and SETUPS' letter spacing; the audit log page's line heights; the settings rows' line
-height from `measure_text`. Widget tests updated, `appbuild check` / `test`, `cycle:simulator:3`,
+height from `measure_text`. Widget tests updated, its `check` / `test`, `cycle:simulator:3`,
 a GTK 3 screenshot against the previous build.
 
-**Done** (the consumer app `text-spacing`). The recovery key's label spaces by 2 (`spaced_key` gone); the
+**Done** (consumer `text-spacing`). The recovery key's label spaces by 2 (`spaced_key` gone); the
 audit about page's body, secondary, name and example styles carry 1.5 / 1.45 / 1.55 / 1.45
 (`Theme_Audit_Pages.heights`) and its line boxes come from them; its code runs take the base's
 box, so they share its baseline (they sat about 2.5 high before; both faces' baselines are at
 0.79 of a box), the background the box's lower 80%; its section labels space by 1.2; the settings
 subtitles' line is `measure_text`'s (Open Sans 14: 19.1 for the guessed 20). The storing panel
-and the SETUPS title are not ported yet, so they have nothing to space. `appbuild check` and
+and the SETUPS title are not ported yet, so they have nothing to space. Its `check` and
 `test` (2486) pass; `cycle:simulator:3` holds its pool at 29.65 MB; the recovery dialog, the
 about page and settings compared before and after on macOS (E2E mode, so the stores stay in
 memory) and on Windows (VM, the same E2E run), and the about page and settings on GTK 3 (VM,
-host captures). On Windows `appbuild test` fails 5 `sftp_repository_test` widget tests ("still
+host captures). On Windows its `test` fails 5 `sftp_repository_test` widget tests ("still
 drawing after 10000 ms") with master's files too, and the recovery key's Container fill
 (`shadow_26`, translucent) paints opaque black behind the label there, before and after. `NV_COMMIT` stays until
 nv's branch is merged.
