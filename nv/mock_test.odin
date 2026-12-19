@@ -90,6 +90,7 @@ mock_backend := Backend{
 	input_set_text      = mock_input_set_text,
 	input_focus         = mock_input_focus,
 	input_unfocus       = mock_input_unfocus,
+	input_focused       = proc(h: ^Input_State) -> bool { return false }, // the mock keeps no focus
 	button_init         = mock_button_init,
 	button_update       = mock_button_update,
 	toggle_init         = mock_toggle_init,

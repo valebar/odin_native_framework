@@ -1071,6 +1071,80 @@ test_tester_automation_drag_scroll :: proc(t: ^testing.T) {
 	testing.expect(t, !automation_drag(head.rect[0] + 5, head.rect[1] + 5, 0, -100, 100), "no Scroll around the header")
 }
 
+// The soft keyboard shrinking a Scroll brings its focused input into what is left (Flutter's
+// showOnScreen); an unfocused one stays put.
+@(test)
+test_tester_keyboard_reveals_focused_input :: proc(t: ^testing.T) {
+	S :: struct {
+		scroll: Scroll_Handle,
+		field:  Input_Handle,
+	}
+	s: S
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, {title = "S", user = &s, build = proc(user: rawptr, _: Page_Handle) -> View {
+		s := (^S)(user)
+		s.field = input_create({placeholder = "address"})
+		s.scroll = scroll_create({child = view(column_create({
+			{view(container_create({height = 400})), 0},
+			{view(s.field), 0},
+		}))})
+		return view(s.scroll)
+	}})
+	testing.expect(t, tester_tap(w, find_kind(.Field)))
+	testing.expect(t, input_focused(s.field), "a tap focuses it")
+	tester_set_keyboard_inset(w, 300)
+	e, _ := tester_element(w, find_kind(.Field))
+	testing.expectf(t, scroll_offset(s.scroll) > 0 && e.rect[1] + e.rect[3] == 56 + 244, "revealed at the viewport's bottom: offset %v, %v", scroll_offset(s.scroll), e.rect)
+
+	scroll_to(s.scroll, 0)
+	tester_resize(w, 400, 560)
+	testing.expect_value(t, scroll_offset(s.scroll), 0) // a shrink with the keyboard as it was
+	tester_set_keyboard_inset(w, 320)
+	e, _ = tester_element(w, find_kind(.Field))
+	testing.expectf(t, e.rect[1] + e.rect[3] == 56 + 184, "revealed as the keyboard grew: %v", e.rect)
+	tester_resize(w, 400, 600)
+	tester_set_keyboard_inset(w, 0)
+
+	scroll_to(s.scroll, 0)
+	input_unfocus(s.field)
+	testing.expect(t, !input_focused(s.field), "unfocused")
+	tester_set_keyboard_inset(w, 300)
+	testing.expect_value(t, scroll_offset(s.scroll), 0)
+}
+
+// A field in a fixed-height Scroll inside the shrinking one: the outer brings the inner's
+// showing part of it into view.
+@(test)
+test_tester_keyboard_reveals_nested_input :: proc(t: ^testing.T) {
+	S :: struct {
+		outer, inner: Scroll_Handle,
+		field:        Input_Handle,
+	}
+	s: S
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, {title = "S", user = &s, build = proc(user: rawptr, _: Page_Handle) -> View {
+		s := (^S)(user)
+		s.field = input_create({placeholder = "address"})
+		s.inner = scroll_create({max_height = 100, child = view(column_create({
+			{view(container_create({height = 40})), 0},
+			{view(s.field), 0},
+			{view(container_create({height = 200})), 0},
+		}))})
+		s.outer = scroll_create({child = view(column_create({
+			{view(container_create({height = 400})), 0},
+			{view(s.inner), 0},
+		}))})
+		return view(s.outer)
+	}})
+	testing.expect(t, tester_tap(w, find_kind(.Field)))
+	tester_set_keyboard_inset(w, 300)
+	testing.expect_value(t, scroll_offset(s.inner), 0)
+	e, _ := tester_element(w, find_kind(.Field))
+	testing.expectf(t, scroll_offset(s.outer) > 0 && e.rect[1] + e.rect[3] == 56 + 244, "revealed through the inner Scroll: offset %v, %v", scroll_offset(s.outer), e.rect)
+}
+
 // A drag on a canvas with no on_pointer and no on_scroll moves the Scroll around it. A key-only
 // canvas is hit (it takes focus by a press), so the headless hit test reaches it too.
 @(test)

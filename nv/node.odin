@@ -33,6 +33,7 @@ Node_Leaf :: struct {
 	stale:   bool, // measure again before the next use
 	wrap:    proc(n: ^Node, width: f64) -> f64, // the height at a width (a wrapping label); nil: natural.y
 	wrap_at: [2]f64, // the last width asked and its height, until stale
+	input:   ^Input_State, // an Input's leaf (scroll_reveal_focused)
 }
 
 // Row / Column: flex 0 hugs its natural size, flex > 0 shares the spare main axis by weight, the
@@ -215,6 +216,9 @@ node_place :: proc(n: ^Node, slot: Rect) {
 // backend hears only a change of the content or viewport size.
 @(private = "file")
 scroll_place :: proc(h: ^Scroll_State, child: ^Node, w, vh: f64) {
+	// The keyboard came up or grew since the viewport last changed (Flutter's didChangeMetrics).
+	shrunk := vh < h.viewport.y && g_keyboard_inset > h.keyboard
+	if vh != h.viewport.y do h.keyboard = g_keyboard_inset
 	cw := w
 	ch := node_height_for(child, cw)
 	if ch > vh {
@@ -229,6 +233,49 @@ scroll_place :: proc(h: ^Scroll_State, child: ^Node, w, vh: f64) {
 	}
 	if h.pending do scroll_apply_offset(h)
 	node_place(child, {0, 0, cw, ch})
+	if shrunk do scroll_reveal_focused(h, child)
+}
+
+// Scrolls the focused input in the content into the viewport.
+@(private = "file")
+scroll_reveal_focused :: proc(h: ^Scroll_State, child: ^Node) {
+	r, found := focused_input_rect(child, {})
+	if !found do return
+	top := g_backend.scroll_offset(h)
+	y := top
+	if r.y + r.h > y + h.viewport.y do y = r.y + r.h - h.viewport.y
+	if r.y < y do y = r.y // a field taller than the viewport shows its top
+	if y == top do return
+	h.offset = y
+	scroll_apply_offset(h)
+}
+
+// The focused input's rect in the content's space, its node's rects summed down from `n` (in a
+// nested Scroll, what of it shows there).
+@(private = "file")
+focused_input_rect :: proc(n: ^Node, origin: [2]f64) -> (Rect, bool) {
+	if n == nil || n.hidden do return {}, false
+	at := origin + {n.rect.x, n.rect.y}
+	switch k in n.kind {
+	case Node_Leaf:
+		if k.input != nil && input_has_focus(k.input) do return {at.x, at.y, n.rect.w, n.rect.h}, true
+	case Node_Flex:
+		for c in k.children do if r, ok := focused_input_rect(c.node, at); ok do return r, true
+	case Node_Box:
+		return focused_input_rect(k.child, at)
+	case Node_Overlay:
+		if r, ok := focused_input_rect(k.base, at); ok do return r, true
+		for l in k.layers do if r, ok := focused_input_rect(l.node, at); ok do return r, true
+	case Node_Builder:
+		return focused_input_rect(k.child, at)
+	case Node_Scroll:
+		r, ok := focused_input_rect(k.child, at - {0, g_backend.scroll_offset(k.h)})
+		if !ok do return {}, false
+		top := clamp(r.y, at.y, at.y + k.h.viewport.y)
+		bottom := clamp(r.y + r.h, at.y, at.y + k.h.viewport.y)
+		return {r.x, top, r.w, bottom - top}, true
+	}
+	return {}, false
 }
 
 @(private = "file")

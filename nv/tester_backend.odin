@@ -140,6 +140,7 @@ HEADLESS_BACKEND :: Backend{
 	input_set_text      = headless_input_set_text,
 	input_focus         = proc(h: ^Input_State, select_all: bool) { g_headless.focus = h.root },
 	input_unfocus       = proc(h: ^Input_State) { if g_headless.focus == h.root do g_headless.focus = nil },
+	input_focused       = proc(h: ^Input_State) -> bool { return g_headless.focus == h.root },
 	button_init         = proc(h: ^Button_State) { h.root = View(tv_new(.Button, h)) },
 	button_update       = proc(h: ^Button_State, parts: Button_Parts) {},
 	toggle_init         = proc(h: ^Toggle_State) { h.root = View(tv_new(.Toggle, h)) },

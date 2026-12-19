@@ -212,14 +212,20 @@ linux_header_update :: proc(fullscreen: bool) {
 @(private)
 _immersive_changed :: proc() {}
 
+// Whether the window's focus is w or inside it (GTK 4: an entry's is its GtkText).
+@(private)
+linux_focus_within :: proc "contextless" (w: ^GtkWidget) -> bool {
+	f := gx_window_get_focus(g_linux.window)
+	return f != nil && (f == w || bool(gtk_widget_is_ancestor(f, w)))
+}
+
 // Drops the window's focus if it is w or inside it. GTK's Wayland input method binds its protocol
 // after the first focus, asynchronously; a focus-out before that keeps the entry's context as its
 // current one, which the protocol's next event uses after the entry is gone. The sync (a roundtrip)
 // binds it, so the focus-out clears it.
 @(private)
 linux_unfocus_within :: proc "contextless" (w: ^GtkWidget) {
-	f := gx_window_get_focus(g_linux.window)
-	if f == nil || (f != w && !gtk_widget_is_ancestor(f, w)) do return
+	if !linux_focus_within(w) do return
 	gdk_display_sync(gdk_display_get_default())
 	gx_window_set_focus(g_linux.window, nil)
 }

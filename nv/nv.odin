@@ -1198,6 +1198,7 @@ Scroll_Handle :: Handle(Scroll_State)
 	native:   rawptr, // backend: the content holder (the child's parent), else nil
 	content:  [2]f64, // the child's laid out size
 	viewport: [2]f64, // the view's
+	keyboard: f64,    // g_keyboard_inset when the viewport's height last changed
 	offset:   f64,    // scroll_to's, clamped (the Offset part)
 	pending:  bool,   // scroll_to before the first layout
 	wanted:   Maybe(f64), // backend: an offset the platform can't take yet (GTK before its allocation)
@@ -1508,7 +1509,8 @@ input_create :: proc(i: Input, loc := #caller_location) -> Input_Handle {
 	font_retain(h.input.style.font)
 	scope_on_dispose(input_dispose, h)
 	g_backend.input_init(h)
-	node_new_measured(h.root)
+	leaf := &node_new_measured(h.root).kind.(Node_Leaf)
+	leaf.input = h // a Scroll keeps it in view as the soft keyboard comes up
 	auto_register(.Input, h, h.root, View(h.field))
 	return handle_of(h)
 }
@@ -1567,6 +1569,18 @@ input_unfocus :: proc(handle: Input_Handle, loc := #caller_location) {
 	if !ok do return
 	if !scope_live(h.scope) do return
 	g_backend.input_unfocus(h)
+}
+
+// Whether the field is the window's focus, kept while the window is inactive. False once its
+// scope is detached (a rebuilt Scroll's old child).
+input_focused :: proc(handle: Input_Handle, loc := #caller_location) -> bool {
+	h, ok := handle_get(handle, "input_focused", loc)
+	return ok && input_has_focus(h)
+}
+
+@(private)
+input_has_focus :: proc(h: ^Input_State) -> bool {
+	return scope_live(h.scope) && g_backend.input_focused(h)
 }
 
 // Called by the backends when the text changed or was submitted; `cb` is on_change or on_submit.

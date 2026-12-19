@@ -46,6 +46,7 @@ package nv
 	input_set_text:      proc(h: ^Input_State, text: string),
 	input_focus:         proc(h: ^Input_State, select_all: bool), // keyboard focus (+ the soft keyboard), all text selected
 	input_unfocus:       proc(h: ^Input_State),
+	input_focused:       proc(h: ^Input_State) -> bool, // the window's focus, kept while the window is inactive
 	button_init:         proc(h: ^Button_State),
 	button_update:       proc(h: ^Button_State, parts: Button_Parts), // re-apply those parts of h.button
 	toggle_init:         proc(h: ^Toggle_State),
@@ -144,6 +145,7 @@ package nv
 	input_set_text      = _input_set_text,
 	input_focus         = _input_focus,
 	input_unfocus       = _input_unfocus,
+	input_focused       = _input_focused,
 	button_init         = _button_init,
 	button_update       = _button_update,
 	toggle_init         = _toggle_init,

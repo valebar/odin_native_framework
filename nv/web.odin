@@ -48,6 +48,7 @@ foreign nv_js {
 	js_focus          :: proc(id: Web_Id) ---
 	js_input_focus    :: proc(id: Web_Id, select_all: b32) ---
 	js_blur           :: proc(id: Web_Id) ---
+	js_focused        :: proc(id: Web_Id) -> b32 --- // document.activeElement
 	js_input_kind     :: proc(id: Web_Id, keyboard: Keyboard, secure: b32) ---
 	js_icon           :: proc(id: Web_Id, icon: i32) ---
 	js_listen         :: proc(id: Web_Id, kind: Web_Event, h: rawptr, arg: i32) ---

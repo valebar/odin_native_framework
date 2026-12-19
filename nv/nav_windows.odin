@@ -373,7 +373,7 @@ nav_bar_focused :: proc() -> bool {
 	if f == nil do return false
 	if f == g_windows.nav_back || f == g_windows.nav_menu || slice.contains(g_windows.nav_actions[:], f) do return true
 	for v in ([2]win.HWND{g_windows.nav_leading, g_windows.nav_trailing}) {
-		if v != nil && (f == v || bool(win.IsChild(v, f))) do return true
+		if v != nil && windows_within(v, f) do return true
 	}
 	return false
 }

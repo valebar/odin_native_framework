@@ -331,12 +331,18 @@ in_light_dialog :: proc "contextless" (hwnd: win.HWND) -> bool {
 	return false
 }
 
+// Whether f is w or inside it.
+@(private)
+windows_within :: proc "contextless" (w, f: win.HWND) -> bool {
+	return f == w || bool(win.IsChild(w, f))
+}
+
 // Moves the focus to the main window if it is w or inside it, and drops it as the focus to restore
 // on activation.
 @(private)
 windows_unfocus_within :: proc "contextless" (w: win.HWND) {
-	if f := win.GetFocus(); f == w || win.IsChild(w, f) do win.SetFocus(g_windows.parking)
-	if f := g_windows.focus; f == w || win.IsChild(w, f) do g_windows.focus = nil
+	if windows_within(w, win.GetFocus()) do win.SetFocus(g_windows.parking)
+	if windows_within(w, g_windows.focus) do g_windows.focus = nil
 }
 
 // WM_CHANGEUISTATE: show the keyboard cues (focus), as the dialog manager does on Tab.

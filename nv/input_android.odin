@@ -134,3 +134,8 @@ _input_focus :: proc(h: ^Input_State, select_all: bool) {
 _input_unfocus :: proc(h: ^Input_State) {
 	nv_input_listener_blur(g_android.env, jobject(h.field))
 }
+
+@(private)
+_input_focused :: proc(h: ^Input_State) -> bool {
+	return nv_input_listener_focused(g_android.env, jobject(h.field))
+}

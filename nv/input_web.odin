@@ -65,3 +65,8 @@ _input_focus :: proc(h: ^Input_State, select_all: bool) {
 _input_unfocus :: proc(h: ^Input_State) {
 	js_blur(Web_Id(uintptr(h.field)))
 }
+
+@(private)
+_input_focused :: proc(h: ^Input_State) -> bool {
+	return bool(js_focused(Web_Id(uintptr(h.field))))
+}

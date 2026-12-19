@@ -94,6 +94,11 @@ _input_unfocus :: proc(h: ^Input_State) {
 	ui_view_end_editing((^UI_View)(h.field))
 }
 
+@(private)
+_input_focused :: proc(h: ^Input_State) -> bool {
+	return bool(send(NS.BOOL, (^NS.Object)(h.field), "isFirstResponder"))
+}
+
 // The caret lands at the end. A selectAll: right after becomeFirstResponder may be dropped while
 // the keyboard comes up, so it runs from the next turn of the main queue (the field retained).
 @(private)

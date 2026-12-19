@@ -138,10 +138,13 @@ window_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 		if win.LOWORD(wparam) == 0 { // WA_INACTIVE
 			f := win.GetFocus()
 			g_windows.focus = f != nil && win.IsChild(hwnd, f) ? f : nil
-		} else if f := g_windows.focus; f != nil && win.HIWORD(wparam) == 0 && win.IsWindow(f) && win.IsChild(hwnd, f) && win.IsWindowVisible(f) {
+		} else if win.HIWORD(wparam) == 0 { // not minimized: the saved focus is given back or dropped
+			f := g_windows.focus
 			g_windows.focus = nil
-			win.SetFocus(f)
-			return 0
+			if f != nil && win.IsWindow(f) && win.IsChild(hwnd, f) && win.IsWindowVisible(f) {
+				win.SetFocus(f)
+				return 0
+			}
 		}
 	case win.WM_DESTROY:
 		win.PostQuitMessage(0)

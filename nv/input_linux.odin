@@ -170,3 +170,8 @@ _input_focus :: proc(h: ^Input_State, select_all: bool) {
 _input_unfocus :: proc(h: ^Input_State) {
 	linux_unfocus_within((^GtkWidget)(h.field)) // GTK 4: the focus is the entry's GtkText
 }
+
+@(private)
+_input_focused :: proc(h: ^Input_State) -> bool {
+	return linux_focus_within((^GtkWidget)(h.field))
+}

@@ -232,3 +232,10 @@ colorref_color :: proc "contextless" (c: win.COLORREF) -> Color {
 _input_unfocus :: proc(h: ^Input_State) {
 	windows_unfocus_within(win.HWND(h.field))
 }
+
+// The focus, or the one the inactive window gives back as it activates (g_windows.focus).
+@(private)
+_input_focused :: proc(h: ^Input_State) -> bool {
+	edit := win.HWND(h.field)
+	return windows_within(edit, win.GetFocus()) || windows_within(edit, g_windows.focus)
+}

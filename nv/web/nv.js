@@ -783,6 +783,7 @@ const imports = {
 	},
 	js_focus: (id) => els[id].focus(),
 	js_blur: (id) => els[id].blur(),
+	js_focused: (id) => document.activeElement === els[id],
 	js_input_focus: (id, all) => {
 		const el = els[id];
 		el.focus();

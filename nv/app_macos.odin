@@ -83,12 +83,17 @@ _run :: proc() {
 @(private)
 _immersive_changed :: proc() {}
 
-// Resigns the first responder if it is v or inside it (an edited field's field editor is).
+// Whether the first responder is v or inside it (an edited field's field editor is).
+@(private)
+macos_focus_within :: proc(v: ^NS.Object) -> bool {
+	first := send(^NS.Object, g_macos.window, "firstResponder")
+	if first == nil || !send(NS.BOOL, first, "isKindOfClass:", intrinsics.objc_find_class("NSView")) do return false
+	return bool(send(NS.BOOL, first, "isDescendantOf:", v))
+}
+
 @(private)
 macos_unfocus_within :: proc(v: ^NS.Object) {
-	first := send(^NS.Object, g_macos.window, "firstResponder")
-	if first == nil || !send(NS.BOOL, first, "isKindOfClass:", intrinsics.objc_find_class("NSView")) do return
-	if send(NS.BOOL, first, "isDescendantOf:", v) do g_macos.window->makeFirstResponder(nil)
+	if macos_focus_within(v) do g_macos.window->makeFirstResponder(nil)
 }
 
 // The standard menus (app, Edit, Window): AppKit's key equivalents (⌘Q, ⌘H, ⌘C, ⌘M, …) live in them.

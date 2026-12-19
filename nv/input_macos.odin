@@ -130,6 +130,11 @@ _input_unfocus :: proc(h: ^Input_State) {
 	macos_unfocus_within((^NS.Object)(h.field))
 }
 
+@(private)
+_input_focused :: proc(h: ^Input_State) -> bool {
+	return macos_focus_within((^NS.Object)(h.field))
+}
+
 // The plain field's box: the field across it, one line high and centred.
 @(private)
 input_box_new :: proc(field: ^Text_Field) -> ^AK.View {
