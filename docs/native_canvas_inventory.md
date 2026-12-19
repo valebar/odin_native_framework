@@ -118,13 +118,13 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    VM (wheel and click), Windows in the VM (wheel, a scroll before layout, click), the web
    (headless Chrome: wheel and click) and the Android emulator (swipe, a scroll before layout,
    tap); the iOS simulator by screenshots only (no touch injection). Merged to nv `main`
-   (`b6481be`). The legend dialog is native rows in a `Scroll` on the consumer's `master` (`9d16a62`;
+   (`1600af2`). The legend dialog is native rows in a `Scroll` on the consumer's `master` (`9d16a62`;
    macOS smoke and a GTK 3 shot in the VM). The results dialog stays drawn (unbounded rows; above).
    The device list waits for its own nv step: pull-to-refresh on a `Scroll`, replacing a
    `Scroll`'s child, and the walkthrough overlay's copy of a row. Pull-to-refresh is done on nv
    branch `scroll-refresh` (`Scroll.on_refresh`, Material's indicator on every platform, touch
    and the macOS touchpad; `docs/notes/widgets.md`), with real input on every backend but iOS
-   (no simulator touch here), merged to nv `main` (`ffab4cb`). Replacing a `Scroll`'s child is done on nv branch `scroll-rebuild` (`Scroll.build` / `scroll_rebuild`: each child in a scope of its own, freed once replaced), rebuilt by tap and pull on every backend (the iPhone by hand) with memory flat over hundreds of rebuilds. The walkthrough step stays one drawn canvas (the row copy, the tint, the card) over the native list: nv's part is `Canvas.see_through` (Windows drew every canvas opaque; now a layered window for those that ask), done on nv branch `see-through`. Next: the device list on native rows in the consumer app, the walkthrough step a see-through canvas layer over it.
+   (no simulator touch here), merged to nv `main` (`d9fd937`). Replacing a `Scroll`'s child is done on nv branch `scroll-rebuild` (`Scroll.build` / `scroll_rebuild`: each child in a scope of its own, freed once replaced), rebuilt by tap and pull on every backend (the iPhone by hand) with memory flat over hundreds of rebuilds. The walkthrough step stays one drawn canvas (the row copy, the tint, the card) over the native list: nv's part is `Canvas.see_through` (Windows drew every canvas opaque; now a layered window for those that ask), done on nv branch `see-through`. Next: the device list on native rows in the consumer app, the walkthrough step a see-through canvas layer over it.
 5. **nv: radio**, then `Ed_List`; the CONFIG list only if it measures no worse than its canvas.
    The radio is done on `radio` (`Toggle_Kind.Radio`, `docs/notes/widgets.md`): each stands alone
    (no native grouping; AppKit's is kept off by a holder view each), the user only turns it on, and
@@ -142,7 +142,7 @@ Speed and memory decide the order. A canvas that stays a canvas is fine where it
    a radio picks it); GTK's light card drew unchecked radios dark, fixed in NV_CSS. Merged to
    the consumer's `master` (`68e24a4`). Real clicks on a row's text on every platform found a Stack
    bug: a label in a Stack inside a tap row swallowed the press on Android, GTK 3 and Windows
-   (nv `eb600c2`); clicked through after the fix on macOS, GTK 4 and 3, Windows, the web and the
+   (nv `1ff6736`); clicked through after the fix on macOS, GTK 4 and 3, Windows, the web and the
    Android emulator (iOS by smoke steps only).
    The CONFIG list, measured on 2026-12-13 with a stand-in (n tap rows of an icon, a title and a
    trailing ⋮, 48 high, in a fullscreen `Scroll`, against one canvas drawing the same rows; GTK 3 in

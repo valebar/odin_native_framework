@@ -1,12 +1,12 @@
 # Spike 4a: a native list with custom cells
 
-Step 4a of `docs/native_widgets_plan.md`, done on the throwaway branch `list-cells` (from 5eb0fa7)
+Step 4a of `docs/native_widgets_plan.md`, done on the throwaway branch `list-cells` (from d84991b)
 on 2026-12-10. It answers the plan's seven questions with code that runs, measures the result against
 the Canvas_List on GTK (and, less reliably, on macOS), and recommends what to do in 4b.
 
 **Status (2026-12-12).** The code stays on `list-cells`, unmerged. The three "worth landing anyway"
-items below are on `main`: shared GTK Container CSS rules (`c8fa374`), `Label.wrap` on every backend
-(`0a18ca0`) and `Text_Style` line height (`c07cf7b`, `d1523cb`). The numbers here predate them.
+items below are on `main`: shared GTK Container CSS rules (`d4d980c`), `Label.wrap` on every backend
+(`b58ed9f`) and `Text_Style` line height (`7c47a10`, `8995fae`). The numbers here predate them.
 
 ## What was built
 
@@ -29,7 +29,7 @@ items below are on `main`: shared GTK Container CSS rules (`c8fa374`), `Label.wr
     opens a page and runs the scroll bench. `app/cells_env.odin` reads these variables, in any build.
 - **Two GTK fixes the spike needed:**
   - GTK `Label.wrap` (`_label_measure_wrapped`, `gx_label_wrap`). It was missing on every backend but
-    macOS at 5eb0fa7, and is still missing on the other four.
+    macOS at d84991b, and is still missing on the other four.
   - A GTK Container no longer adds a CSS provider unless it draws something (`container_linux.odin`).
     See the measurements.
 

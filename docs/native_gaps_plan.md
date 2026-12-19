@@ -36,7 +36,7 @@ Numbers go into this file. Scripts in the consumer app's `build/vmsync/` (the bo
 reboot).
 
 **Results (2026-12-11, the board, kiosk stopped; its `bench/meas.sh`).**
-Pre-merge is the build `gtk3/` held before the merge; merged is the consumer's `master` with nv `fc952b2`.
+Pre-merge is the build `gtk3/` held before the merge; merged is the consumer's `master` with nv `65d360b`.
 
 | | Pre-merge | Merged |
 |---|---|---|
@@ -69,7 +69,7 @@ on LIVE is the one difference; checked again after step 1 (fewer CSS restyles).
 - *Measure.* The consumer app's CONFIG first build in the VM on GTK 4 and 3, before and after; then the
   AM62.
 
-**Done (`c8fa374`).** The consumer app makes 75 to 100 Containers per screen, 9 to 13 of them decorated;
+**Done (`d4d980c`).** The consumer app makes 75 to 100 Containers per screen, 9 to 13 of them decorated;
 each had a display-wide provider. Same consumer (`master` 1e2d641), nv `main` against this step:
 - VM screenshots of CONFIG and its ⋮ dialog: byte-identical on GTK 3 and 4. UI CPU over
   `cycle:Simulator:4:config:3`: within noise (GTK 3 1.3–1.7 s, GTK 4 1.1 s, both).
@@ -95,7 +95,7 @@ each had a display-wide provider. Same consumer (`master` 1e2d641), nv `main` ag
 - *Click-through.* An icon-button row on the example's Controls page: tap, disabled, colour flip,
   light and dark.
 
-**Done (`bdc37d3` and the tester test after it).** Clicked through on macOS, GTK 4 and 3 (VM,
+**Done (`1a9ef58` and the tester test after it).** Clicked through on macOS, GTK 4 and 3 (VM,
 Mutter input), Android (emulator), Windows (VM) and the web (headless Chrome): the star turns
 orange on a tap, Delete is red, Settings greyed, the glyph bold; a round ink on hover or press
 (GTK 3 needed its flat hover border cleared; Android's unbounded ripple filled the 48 box, now an
@@ -112,7 +112,7 @@ iOS.
 - *Consumer app.* `marker_label_width` uses it; the estimate and its correction after the first draw
   go.
 
-**Done (`64bbb49`).** A Backend operation (the mock's and tester's metrics are measure_text's). A
+**Done (`bdfb5d8`).** A Backend operation (the mock's and tester's metrics are measure_text's). A
 temporary check in the example compared `text_size` (called from `post_main`, outside any draw)
 with `measure_text` for four styles × four texts: equal on macOS, iOS (simulator), Android
 (emulator), Windows (VM), the web and GTK 4. GTK 3 differed until its scratch surface took the
@@ -124,7 +124,7 @@ window's scale (the VM's is 2: the canvas's hinted advances are half pixels); eq
   check in the GTK popover row, `MF_CHECKED`, a ✓ on the web. `.Done` as the icon stays as it is.
 - *Tests.* The flag reaches the backend (mock log) and `tester_menu_*` reports it.
 
-**Done (`2695023`).** `tester_menu_checked`. Seen on Android, GTK 4 and 3, Windows, the web and
+**Done (`4054ba1`).** `tester_menu_checked`. Seen on Android, GTK 4 and 3, Windows, the web and
 iOS ("✓ Pinned": an action sheet has no check mark). macOS not seen: the popup menu is not in the
 AX tree from here (`setState:` on).
 
@@ -134,7 +134,7 @@ AX tree from here (`setState:` on).
   and `nv.js`, SF Symbol names, GTK icon names with the path fallback.
 - *Tests.* `test_svg_material_icons` already requires a path for every `Icon`.
 
-**Done (`5c7b962`).** Plus `test_web_icons_match` (nv.js's paths equal Odin's). Seen on macOS,
+**Done (`fe19b56`).** Plus `test_web_icons_match` (nv.js's paths equal Odin's). Seen on macOS,
 Android, GTK 4 and 3 and Windows (Lock_Reset is MDL2's plain lock).
 
 ## 6. Consumer app moves (`native-widgets-step4`, one commit each)
@@ -177,7 +177,7 @@ Step 0's numbers for the final build, in this file. If the budget is exceeded, f
 before anything else lands.
 
 **Results (2026-12-11, the board, kiosk stopped and started again).** Main is `gaps-main` (consumer
-`master`, nv `main`); final is `gaps-final` (consumer `42f55e8`, nv `a360aec`), the AM62 release build.
+`master`, nv `main`); final is `gaps-final` (consumer `42f55e8`, nv `ad5a29c`), the AM62 release build.
 Raw output in the consumer app's `build/vmsync/am62bench/step7.txt`.
 
 | | Main | Final |
