@@ -126,8 +126,8 @@ _input_focus :: proc(h: ^Input_State, select_all: bool) {
 }
 
 @(private)
-_input_blur :: proc(h: ^Input_State) {
-	// TODO (vasja) - implement
+_input_unfocus :: proc(h: ^Input_State) {
+	macos_unfocus_within((^NS.Object)(h.field))
 }
 
 // The plain field's box: the field across it, one line high and centred.

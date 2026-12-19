@@ -89,6 +89,7 @@ mock_backend := Backend{
 	input_text          = mock_input_text,
 	input_set_text      = mock_input_set_text,
 	input_focus         = mock_input_focus,
+	input_unfocus       = mock_input_unfocus,
 	button_init         = mock_button_init,
 	button_update       = mock_button_update,
 	toggle_init         = mock_toggle_init,
@@ -567,6 +568,10 @@ mock_input_set_text :: proc(h: ^Input_State, text: string) {
 
 mock_input_focus :: proc(h: ^Input_State, select_all: bool) {
 	mock_log("input_focus %s%s", mock_view_of(h.root).text, select_all ? " all" : "")
+}
+
+mock_input_unfocus :: proc(h: ^Input_State) {
+	mock_log("input_unfocus %s", mock_view_of(h.root).text)
 }
 
 mock_button_init :: proc(h: ^Button_State) {

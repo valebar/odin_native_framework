@@ -31,11 +31,7 @@ _view_set_enabled :: proc(v: View, enabled: bool) {
 	}
 	root := (^NS.Object)(v)
 	walk(root, enabled)
-	if enabled do return
-	first := send(^NS.Object, g_macos.window, "firstResponder")
-	if first != nil && send(NS.BOOL, first, "isKindOfClass:", intrinsics.objc_find_class("NSView")) && send(NS.BOOL, first, "isDescendantOf:", root) {
-		g_macos.window->makeFirstResponder(nil)
-	}
+	if !enabled do macos_unfocus_within(root)
 }
 
 @(private)

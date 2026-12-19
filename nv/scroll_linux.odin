@@ -40,10 +40,7 @@ _scroll_init :: proc(h: ^Scroll_State) {
 // signals), and its scope goes in an idle queued after that.
 _scroll_set_child :: proc(h: ^Scroll_State, old: View, old_scope: ^Scope) {
 	o := (^GtkWidget)(old)
-	if f := gx_window_get_focus(g_linux.window); f != nil && (f == o || gtk_widget_is_ancestor(f, o)) {
-		gdk_display_sync(gdk_display_get_default()) // see _dialog_close
-		gx_window_set_focus(g_linux.window, nil)
-	}
+	linux_unfocus_within(o)
 	g_object_ref(o)
 	gx_box_remove((^GtkWidget)(h.native), o)
 	gx_box_append((^GtkWidget)(h.native), (^GtkWidget)(h.scroll.child))

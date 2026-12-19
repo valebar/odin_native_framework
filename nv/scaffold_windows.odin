@@ -32,7 +32,7 @@ _view_set_hidden :: proc(v: View, hidden: bool) {
 @(private)
 _view_set_enabled :: proc(v: View, enabled: bool) {
 	hwnd := win.HWND(v)
-	if !enabled && win.IsChild(hwnd, win.GetFocus()) do win.SetFocus(g_windows.parking)
+	if !enabled do windows_unfocus_within(hwnd)
 	win.EnableWindow(hwnd, win.BOOL(enabled))
 }
 

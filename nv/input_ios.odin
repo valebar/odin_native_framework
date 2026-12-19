@@ -90,8 +90,8 @@ input_submit :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
 }
 
 @(private)
-_input_blur :: proc(h: ^Input_State) {
-	ui_view_end_editing()
+_input_unfocus :: proc(h: ^Input_State) {
+	ui_view_end_editing((^UI_View)(h.field))
 }
 
 // The caret lands at the end. A selectAll: right after becomeFirstResponder may be dropped while

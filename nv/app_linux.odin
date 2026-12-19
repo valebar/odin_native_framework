@@ -212,6 +212,18 @@ linux_header_update :: proc(fullscreen: bool) {
 @(private)
 _immersive_changed :: proc() {}
 
+// Drops the window's focus if it is w or inside it. GTK's Wayland input method binds its protocol
+// after the first focus, asynchronously; a focus-out before that keeps the entry's context as its
+// current one, which the protocol's next event uses after the entry is gone. The sync (a roundtrip)
+// binds it, so the focus-out clears it.
+@(private)
+linux_unfocus_within :: proc "contextless" (w: ^GtkWidget) {
+	f := gx_window_get_focus(g_linux.window)
+	if f == nil || (f != w && !gtk_widget_is_ancestor(f, w)) do return
+	gdk_display_sync(gdk_display_get_default())
+	gx_window_set_focus(g_linux.window, nil)
+}
+
 // A press outside the focused entry unfocuses it (Flutter's onTapOutside), which hides an on-screen keyboard.
 @(private)
 on_window_pressed :: proc "c" (gesture: ^GtkEventController, _: i32, x, y: f64, _: gpointer) {
@@ -222,8 +234,7 @@ on_window_pressed :: proc "c" (gesture: ^GtkEventController, _: i32, x, y: f64, 
 	if entry == nil do return
 	target := gx_press_target(gesture, x, y)
 	if target != nil && gtk_widget_get_ancestor(target, gtk_entry_get_type()) == entry do return
-	gdk_display_sync(gdk_display_get_default()) // binds the input method first, as _dialog_close does
-	gx_window_set_focus(wnd, nil)
+	linux_unfocus_within(entry)
 }
 
 @(private)

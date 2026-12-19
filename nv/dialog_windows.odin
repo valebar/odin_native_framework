@@ -57,7 +57,7 @@ _dialog_show :: proc(h: ^Dialog_State) {
 @(private)
 _dialog_close :: proc(h: ^Dialog_State) {
 	card := win.HWND(h.card)
-	if win.IsChild(card, win.GetFocus()) do win.SetFocus(g_windows.parking) // the focus would die with the card
+	windows_unfocus_within(card) // the focus would die with the card
 	win.SetWindowLongPtrW(card, win.GWLP_USERDATA, 0) // the handle is freed before the destroy message arrives
 	for w in ([]rawptr{h.card, h.scrim}) {
 		if w == nil do continue

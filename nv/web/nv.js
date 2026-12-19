@@ -782,6 +782,7 @@ const imports = {
 		else for (const b of el.querySelectorAll("button")) b.disabled = !!on;
 	},
 	js_focus: (id) => els[id].focus(),
+	js_blur: (id) => els[id].blur(),
 	js_input_focus: (id, all) => {
 		const el = els[id];
 		el.focus();
@@ -802,7 +803,6 @@ const imports = {
 		if (kind === 1) el.setAttribute("autocapitalize", "sentences");
 		if (kind >= 2) { el.setAttribute("autocapitalize", "off"); el.setAttribute("autocorrect", "off"); }
 	},
-	js_blur: () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); },
 	js_icon: (id, icon) => els[id].append(iconSvg(icon)),
 	js_listen: (id, kind, h, arg) => {
 		const el = els[id];

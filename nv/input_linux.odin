@@ -166,6 +166,7 @@ _input_focus :: proc(h: ^Input_State, select_all: bool) {
 	}
 }
 
-// Just a stub; this has to change for on screen keyboards
 @(private)
-_input_blur :: proc(h: ^Input_State) {}
+_input_unfocus :: proc(h: ^Input_State) {
+	linux_unfocus_within((^GtkWidget)(h.field)) // GTK 4: the focus is the entry's GtkText
+}

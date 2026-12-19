@@ -31,7 +31,7 @@ _scroll_init :: proc(h: ^Scroll_State) {
 // one of its messages), which then retires its scope.
 _scroll_set_child :: proc(h: ^Scroll_State, old: View, old_scope: ^Scope) {
 	o := win.HWND(old)
-	if f := win.GetFocus(); f == o || win.IsChild(o, f) do win.SetFocus(g_windows.parking)
+	windows_unfocus_within(o)
 	win.ShowWindow(o, win.SW_HIDE)
 	win.SetParent(win.HWND(h.scroll.child), win.HWND(h.native))
 	win.PostMessageW(g_windows.root, WM_NV_DESTROY, win.WPARAM(uintptr(old_scope)), win.LPARAM(uintptr(o)))

@@ -8,6 +8,8 @@ import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.TextView;
+import java.util.Objects;
+import java.util.WeakHashMap;
 
 // Forwards EditText edits and the keyboard's action key to Odin; `handle` is a ^Input_State.
 public final class NvInputListener implements TextWatcher, TextView.OnEditorActionListener {
@@ -27,11 +29,16 @@ public final class NvInputListener implements TextWatcher, TextView.OnEditorActi
         return false;
     }
 
+    // Blurs per view (UI thread only), so a blur cancels a focus posted before it.
+    private static final WeakHashMap<View, Integer> blurs = new WeakHashMap<>();
+
     // Focus, selection and the soft keyboard once the field is attached (a dialog's field is
     // focused right after it was added: post runs once it is in the window).
     static void focus(EditText et, boolean selectAll) {
+        Integer blurred = blurs.get(et);
         et.post(() -> {
             if (!et.isAttachedToWindow()) return; // its dialog closed first
+            if (!Objects.equals(blurs.get(et), blurred)) return; // unfocused since
             et.requestFocus();
             if (selectAll) et.selectAll();
             else et.setSelection(et.length());
@@ -40,10 +47,11 @@ public final class NvInputListener implements TextWatcher, TextView.OnEditorActi
         });
     }
 
-    // Hides the soft keyboard and drops the focus when it is inside `v`, which is about to be removed
-    // (a dialog's card): removing a focused view leaves the keyboard up and moves the focus to the
-    // page's next field.
+    // Hides the soft keyboard and drops the focus when it is inside `v`: a field to unfocus, or a view
+    // about to be removed (a dialog's card), since removing a focused view leaves the keyboard up and
+    // moves the focus to the page's next field.
     static void blur(View v) {
+        blurs.merge(v, 1, Integer::sum);
         View f = v.findFocus();
         if (f == null) return;
         InputMethodManager imm = (InputMethodManager) v.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);

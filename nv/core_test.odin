@@ -436,11 +436,12 @@ test_input_keyboard_and_focus :: proc(t: ^testing.T) {
 	plain := input_create({text = "a"})
 	input_focus(pin, select_all = true)
 	input_focus(plain)
+	input_unfocus(plain)
 	pop()
 	input_focus(pin) // its page is gone
 	callback_exit()
 	expect_log(t, "build B", "label_init B", "nav_push B", "input_init 12 Number secure", "input_init a", "input_focus 12 all", "input_focus a",
-		"nav_pop B -> Root", "nav_release B", "on_pop B", "release input a", "release input 12", "release label B")
+		"input_unfocus a", "nav_pop B -> Root", "nav_release B", "on_pop B", "release input a", "release input 12", "release label B")
 }
 
 // Pixels make a bitmap whose pixels can be replaced in place at the same size; a decoded one's can't.

@@ -1551,13 +1551,6 @@ input_set_fill :: proc(handle: Input_Handle, color: Color, loc := #caller_locati
 	when ODIN_OS == .Windows do input_fill_changed(h)
 }
 
-input_blur :: proc(handle: Input_Handle, loc := #caller_location) {
-	h, ok := handle_get(handle, "input_blur", loc)
-	if !ok do return
-	if !scope_live(h.scope) do return
-	g_backend.input_blur(h)
-}
-
 // Gives the field the keyboard focus (and shows the soft keyboard on iOS / Android), selecting all
 // of its text with `select_all`. Call it once the field is shown: after `build` returned, or after
 // `dialog_show` for a field in the dialog.
@@ -1566,6 +1559,14 @@ input_focus :: proc(handle: Input_Handle, select_all := false, loc := #caller_lo
 	if !ok do return
 	if !scope_live(h.scope) do return
 	g_backend.input_focus(h, select_all)
+}
+
+// Takes the keyboard focus, and with it the soft keyboard, from the field; nothing when it doesn't have it.
+input_unfocus :: proc(handle: Input_Handle, loc := #caller_location) {
+	h, ok := handle_get(handle, "input_unfocus", loc)
+	if !ok do return
+	if !scope_live(h.scope) do return
+	g_backend.input_unfocus(h)
 }
 
 // Called by the backends when the text changed or was submitted; `cb` is on_change or on_submit.
