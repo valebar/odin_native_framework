@@ -13,7 +13,7 @@ package nv
 // compiler's odin.js, app.wasm and the assets) and serves it.
 
 import "base:runtime"
-import "core:fmt"
+import fmt "fmt"
 
 foreign import nv_js "nv"
 

@@ -3,8 +3,8 @@ package main
 // The Stock controls page (pushed from Controls): Toggle (a switch, a checkbox, radios), Select, Slider, Segmented, the popup
 // menu, linear progress and a multi-line input. Every callback logs what it got.
 
-import "core:fmt"
-import "core:log"
+import fmt "../nv/fmt"
+import log "../nv/log"
 import nv "../nv"
 
 Stock_Demo :: struct {

@@ -32,8 +32,8 @@ package nv
 
 import "base:builtin"
 import "base:runtime"
-import "core:fmt"
-import "core:log"
+import fmt "fmt" // nv/fmt and nv/log: core:fmt and core:log natively, smaller on the web
+import log "log"
 import "core:slice"
 import "core:strconv"
 import "core:strings"

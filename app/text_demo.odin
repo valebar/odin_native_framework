@@ -4,8 +4,8 @@ package main
 // gives it, then as labels, each in a red frame (a bordered Container) of the label's size. Logs
 // measure_text against text_size and the spacing per character, then the labels' sizes.
 
-import "core:fmt"
-import "core:log"
+import fmt "../nv/fmt"
+import log "../nv/log"
 import nv "../nv"
 
 TEXT_SPACED :: "LETTERS 2"

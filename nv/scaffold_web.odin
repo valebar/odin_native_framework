@@ -7,7 +7,7 @@ package nv
 // click; the tab bar is a row of buttons; the timer is setTimeout. Hidden is `display: none`, and
 // a disabled subtree is `inert` (no pointer, focus or keyboard).
 
-import "core:fmt"
+import fmt "fmt"
 
 @(private)
 _view_set_hidden :: proc(v: View, hidden: bool) {

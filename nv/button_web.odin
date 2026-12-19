@@ -2,7 +2,7 @@
 #+private
 package nv
 
-import "core:fmt"
+import fmt "fmt"
 
 // Web button backend: a <button>, in the accent color when the theme sets one (as on GTK). The
 // other kinds are classes over it (nv.css), their colour `--nv-btn` inline; an icon is Material's

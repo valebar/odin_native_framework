@@ -16,8 +16,7 @@ package nv
 // assertion_failure_proc; an app with its own can add `callback_context` to what it reports.
 
 import "base:runtime"
-import "core:fmt"
-import "core:log"
+import "core:strconv"
 import "core:strings"
 
 // -define:NV_LOG_LEVEL=debug|info|warn|error; else debug in debug builds, warnings and up in
@@ -30,7 +29,7 @@ LOG_LEVEL :: #config(NV_LOG_LEVEL, "")
 Log_Error_Proc :: #type proc(text, origin: string)
 
 // nv's logger. `tag` is logcat's (at most 31 bytes; elsewhere unused).
-logger :: proc(tag := "nv", on_error: Log_Error_Proc = nil) -> log.Logger {
+logger :: proc(tag := "nv", on_error: Log_Error_Proc = nil) -> runtime.Logger {
 	n := copy(g_log_cfg.tag[:len(g_log_cfg.tag) - 1], tag)
 	g_log_cfg.tag[n] = 0
 	g_log_cfg.on_error = on_error
@@ -39,7 +38,7 @@ logger :: proc(tag := "nv", on_error: Log_Error_Proc = nil) -> log.Logger {
 }
 
 // The lowest level `logger` lets through: NV_LOG_LEVEL, else by the build's optimization.
-log_lowest :: proc() -> log.Level {
+log_lowest :: proc() -> runtime.Logger_Level {
 	switch LOG_LEVEL {
 	case "debug": return .Debug
 	case "info":  return .Info
@@ -83,7 +82,7 @@ g_log_in_hook: bool
 
 // The error hook for a logged error, unless this thread is already inside it.
 @(private)
-log_dispatch_error :: proc(text: string, level: log.Level, loc: runtime.Source_Code_Location) {
+log_dispatch_error :: proc(text: string, level: runtime.Logger_Level, loc: runtime.Source_Code_Location) {
 	if level < .Error || g_log_cfg.on_error == nil || g_log_in_hook do return
 	g_log_in_hook = true
 	defer g_log_in_hook = false
@@ -96,7 +95,7 @@ log_dispatch_error :: proc(text: string, level: log.Level, loc: runtime.Source_C
 
 // " (in ..)" for a warning or worse logged inside a callback, else "": what the sinks add to the line.
 @(private)
-log_callback_suffix :: proc(buf: []u8, level: log.Level) -> string {
+log_callback_suffix :: proc(buf: []u8, level: runtime.Logger_Level) -> string {
 	if level < .Warning || g_log_callback_context == nil do return ""
 	b := strings.builder_from_bytes(buf)
 	strings.write_string(&b, " (")
@@ -112,7 +111,11 @@ log_assertion_failure :: proc(prefix, message: string, loc: runtime.Source_Code_
 	l := context.logger
 	if l.procedure == log_proc && l.lowest_level <= .Fatal {
 		buf: [1024]u8
-		text := message == "" ? prefix : fmt.bprintf(buf[:], "%s: %s", prefix, message)
+		b := strings.builder_from_bytes(buf[:])
+		strings.write_string(&b, prefix)
+		if message != "" do strings.write_string(&b, ": ")
+		strings.write_string(&b, message)
+		text := strings.to_string(b)
 		l.procedure(l.data, .Fatal, text, l.options, loc)
 		runtime.trap()
 	}
@@ -120,7 +123,7 @@ log_assertion_failure :: proc(prefix, message: string, loc: runtime.Source_Code_
 }
 
 @(private)
-log_level_letter :: proc(level: log.Level) -> string {
+log_level_letter :: proc(level: runtime.Logger_Level) -> string {
 	switch {
 	case level >= .Fatal:   return "F"
 	case level >= .Error:   return "E"
@@ -137,7 +140,7 @@ log_level_letter :: proc(level: log.Level) -> string {
 @(private) LOG_WHERE  :: "\x1b[34m"
 
 @(private)
-log_level_color :: proc(level: log.Level) -> (letter, text: string) {
+log_level_color :: proc(level: runtime.Logger_Level) -> (letter, text: string) {
 	switch {
 	case level >= .Error:   return "\x1b[1;31m", "\x1b[31m"
 	case level >= .Warning: return "\x1b[1;33m", "\x1b[33m"
@@ -159,15 +162,26 @@ log_proc_name :: proc(name: string) -> string {
 // The header before the text, coloured with `color` (the text's colour left set). local_ms < 0
 // leaves the time out. A fixed builder drops what doesn't fit.
 @(private)
-log_format_header :: proc(b: ^strings.Builder, level: log.Level, local_ms: i64, thread: string, loc: runtime.Source_Code_Location, color := false) -> string {
+log_format_header :: proc(b: ^strings.Builder, level: runtime.Logger_Level, local_ms: i64, thread: string, loc: runtime.Source_Code_Location, color := false) -> string {
 	paint :: proc(b: ^strings.Builder, color: bool, code: string) {
 		if color do strings.write_string(b, code != "" ? code : LOG_RESET)
+	}
+	// `n` zero-padded to `width` digits, then `after`.
+	digits :: proc(b: ^strings.Builder, n: i64, width: int, after: u8) {
+		buf: [20]u8
+		s := strconv.write_int(buf[:], n, 10)
+		for _ in len(s) ..< width do strings.write_byte(b, '0')
+		strings.write_string(b, s)
+		strings.write_byte(b, after)
 	}
 	letter_color, text_color := log_level_color(level)
 	if local_ms >= 0 {
 		d := local_ms % 86_400_000
 		paint(b, color, LOG_DIM)
-		fmt.sbprintf(b, "%02d:%02d:%02d.%03d ", d / 3_600_000, d / 60_000 % 60, d / 1000 % 60, d % 1000)
+		digits(b, d / 3_600_000, 2, ':')
+		digits(b, d / 60_000 % 60, 2, ':')
+		digits(b, d / 1000 % 60, 2, '.')
+		digits(b, d % 1000, 3, ' ')
 	}
 	paint(b, color, letter_color)
 	strings.write_string(b, log_level_letter(level))
@@ -175,14 +189,20 @@ log_format_header :: proc(b: ^strings.Builder, level: log.Level, local_ms: i64, 
 	strings.write_byte(b, ' ')
 	if thread != "" {
 		paint(b, color, LOG_THREAD)
-		fmt.sbprintf(b, "[%s] ", thread)
+		strings.write_byte(b, '[')
+		strings.write_string(b, thread)
+		strings.write_string(b, "] ")
 	}
 	file := loc.file_path
 	if i := strings.last_index_any(file, "/\\"); i >= 0 do file = file[i + 1:]
 	paint(b, color, LOG_WHERE)
-	fmt.sbprintf(b, "%s:%d", file, loc.line)
+	strings.write_string(b, file)
+	strings.write_byte(b, ':')
+	strings.write_int(b, int(loc.line))
 	paint(b, color, LOG_DIM)
-	fmt.sbprintf(b, " %s:", log_proc_name(loc.procedure))
+	strings.write_byte(b, ' ')
+	strings.write_string(b, log_proc_name(loc.procedure))
+	strings.write_byte(b, ':')
 	paint(b, color, text_color)
 	strings.write_byte(b, ' ')
 	return strings.to_string(b^)

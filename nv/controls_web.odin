@@ -7,7 +7,7 @@ package nv
 // like Material's SegmentedButton, and a DOM menu over #nv-app (nv.js). Their events come back
 // through nv_web_event.
 
-import "core:fmt"
+import fmt "fmt"
 
 @(private = "file")
 web_ctl :: #force_inline proc "contextless" (p: rawptr) -> Web_Id {

@@ -7,7 +7,7 @@ package nv
 // the rounded box. The margin, padding and size are the core's (node.odin). A tap row (on_tap) is
 // pressed and tapped in nv.js (EV.TAP): the ink is CSS, no call into the app until the click.
 
-import "core:fmt"
+import fmt "fmt"
 
 @(private)
 _container_init :: proc(h: ^Container_State) {

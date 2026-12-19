@@ -260,7 +260,7 @@ path :: proc(elems: ..string) -> string {
 
 // The targets `check` covers per platform. iOS is two: the simulator and the device are separate
 // subtargets, and `#+build darwin:ios` (not in Odin's docs, see CLAUDE.md) has to pick the iOS
-// backend for both.
+// backend for both. The web's are also its build's.
 target_flags := [Platform][][]string{
 	.host    = {},
 	.windows = {{"-target:windows_amd64"}},
@@ -269,14 +269,17 @@ target_flags := [Platform][][]string{
 	.android = {{"-target:linux_arm64", "-subtarget:android"}},
 	// GTK 4 and 3 (gtk.odin's NV_GTK), the second also for the arm64 kiosk boards that only ship GTK 3.
 	.linux   = {{"-target:linux_amd64"}, {"-target:linux_amd64", "-define:NV_GTK=3"}, {"-target:linux_arm64", "-define:NV_GTK=3"}},
-	.web     = {{"-target:js_wasm32"}},
+	// Without strconv's fast float formatting and its table (about 13 KB brotli); same output.
+	.web     = {{"-target:js_wasm32", "-define:STRCONV_FAST_FLOAT=false"}},
 	.all     = {},
 }
 
 // Type-checks nv, app and app/tests with -vet and -strict-style for the platform, or for every one with `all`,
 // which also checks the two host programs; failures are listed at the end. An Android check only
-// needs the ODIN_ANDROID_* variables to be set, not a real SDK.
+// needs the ODIN_ANDROID_* variables to be set, not a real SDK. The web app is linked too, and
+// fails when its wasm carries core:fmt.
 check :: proc(opt: Options) {
+	CHECK_WASM :: "build/check/app.wasm"
 	platforms: []Platform = {opt.platform}
 	if opt.platform == .all do platforms = {.windows, .macos, .ios, .android, .linux, .web}
 	failed := make([dynamic]string)
@@ -297,16 +300,23 @@ check :: proc(opt: Options) {
 			for pkg in ([]string{"nv", "app", "app/tests"}) {
 				if pkg == "app/tests" && p == .web do continue
 				cmd := make([dynamic]string)
+				web_app := p == .web && pkg == "app"
 				if cross_windows {
 					obj, _ := strings.replace_all(pkg, "/", "_")
 					append(&cmd, "odin", "build", pkg, "-vet", "-strict-style", "-build-mode:obj",
 						"-windows-sdk-root:build/check/winsdk", fmt.tprintf("-out:build/check/%s.obj", obj))
+				} else if web_app {
+					mkdir("build/check")
+					append(&cmd, "odin", "build", pkg, "-vet", "-strict-style", "-out:" + CHECK_WASM)
 				} else {
 					append(&cmd, "odin", "check", pkg, "-vet", "-strict-style")
 				}
 				if pkg != "app" do append(&cmd, "-no-entry-point")
 				append(&cmd, ..flags)
 				if !try_run(..cmd[:]) do append(&failed, fmt.tprintf("%s for %s", pkg, strings.join(flags, " ")))
+				else if web_app && wasm_links_core_fmt(CHECK_WASM) {
+					append(&failed, "app for the web: its wasm links core:fmt (files that build for js import nv/fmt and nv/log)")
+				}
 			}
 		}
 	}
@@ -321,7 +331,8 @@ check :: proc(opt: Options) {
 // ---- test ----
 
 // Builds and runs the core's tests (nv/*_test.odin, against the mock backend in mock_test.odin) on
-// this host, on one thread since the core is package globals, then the app's widget tests
+// this host, on one thread since the core is package globals, nv/fmt's (its web printing
+// against core:fmt), then the app's widget tests
 // (app/tests, in nv's headless tester, which locks per test, so on the runner's threads); a
 // leak fails its test. The binaries go under build/<host>/ (odin deletes them after the run), not
 // into the cwd as `nv`. g_backend still binds this host's backend, so Linux links it the way
@@ -331,11 +342,12 @@ test :: proc(opt: Options) {
 	if opt.platform != host do fail("test runs on this host only, not for %v", opt.platform)
 	out := host == .linux ? linux_out(opt.gtk) : path("build", fmt.tprint(host))
 	mkdir(out)
-	for pkg, i in ([]string{"nv", "app/tests"}) {
+	Suite :: struct { pkg, bin: string, one_thread: bool }
+	for suite in ([]Suite{{"nv", "nv_test", true}, {"nv/fmt", "nv_fmt_test", false}, {"app/tests", "app_test", false}}) {
 		cmd := make([dynamic]string)
-		append(&cmd, "odin", "test", pkg, opt_flag(opt), "-vet", "-strict-style", "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true",
-			strings.concatenate({"-out:", exe(path(out, i == 0 ? "nv_test" : "app_test"))}))
-		if pkg == "nv" do append(&cmd, "-define:ODIN_TEST_THREADS=1")
+		append(&cmd, "odin", "test", suite.pkg, opt_flag(opt), "-vet", "-strict-style", "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true",
+			strings.concatenate({"-out:", exe(path(out, suite.bin))}))
+		if suite.one_thread do append(&cmd, "-define:ODIN_TEST_THREADS=1")
 		if host == .linux do append(&cmd, ..linux_flags(opt.gtk))
 		run(..cmd[:])
 	}

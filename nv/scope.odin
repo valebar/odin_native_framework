@@ -3,7 +3,7 @@ package nv
 
 import "base:intrinsics"
 import "base:runtime"
-import "core:log"
+import log "log"
 import "core:mem"
 
 // What a page (or a dialog's body) owns: an arena for the handles its widgets allocate, and the

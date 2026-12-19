@@ -21,8 +21,8 @@ package main
 // pixels, which every tap re-tints in place, clipped to a strip with a zigzag. The Ask dialog is
 // light, builds its input itself (numeric keyboard, focused) and the root page logs being covered.
 
-import "core:fmt"
-import "core:log"
+import fmt "../nv/fmt"
+import log "../nv/log"
 import "core:strconv"
 import "core:strings"
 import "core:time"

@@ -20,7 +20,10 @@ PORT_DEFAULT :: 8000
 build_web :: proc(opt: Options) {
 	OUT :: "build/web"
 	mkdir(OUT)
-	odin_build(opt, OUT + "/app.wasm", "-target:js_wasm32")
+	odin_build(opt, OUT + "/app.wasm", ..target_flags[.web][0])
+	if wasm_links_core_fmt(OUT + "/app.wasm") {
+		fmt.eprintln("nvbuild: warning: app.wasm links core:fmt (about 40 KB brotli): a file that builds for js imports core:fmt or core:log, not nv/fmt and nv/log")
+	}
 
 	root, ok := capture("odin", "root")
 	if !ok do fail("`odin root` failed: odin.js comes from the compiler's core/sys/wasm/js")
@@ -36,6 +39,13 @@ build_web :: proc(opt: Options) {
 	write(OUT + "/assets.json", assets_json(path(OUT, "assets")))
 
 	if !opt.no_run do serve_web(OUT, opt.port > 0 ? opt.port : PORT_DEFAULT, !opt.no_open)
+}
+
+// Whether a wasm links core:fmt: its name section has `fmt::` procedures besides nv/fmt's `nvfmt::`.
+wasm_links_core_fmt :: proc(file: string) -> bool {
+	data, err := os.read_entire_file(file, context.allocator)
+	if err != nil do fail("cannot read %s: %v", file, err)
+	return strings.count(string(data), "fmt::") > strings.count(string(data), "nvfmt::")
 }
 
 copy_file :: proc(src, dst: string) {

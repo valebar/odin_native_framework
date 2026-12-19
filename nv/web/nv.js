@@ -1218,16 +1218,32 @@ function devLog(text) {
 	logChain = logChain.then(() => fetch("/__nv/log", {method: "POST", body}).catch(() => {}));
 }
 
-// opts: {wasm, devLog, imports}. `imports(env)`, optional, returns the app's own import modules
-// ({"app": {js_x: (...) => ...}}) for its `foreign import x "app"` blocks; `env` gives them the
-// memory (env.mem, odin.js's WasmMemoryInterface: loadString / loadBytes) and, once instantiated,
-// the wasm's exports (env.exports()), so they can call the app's @(export) procs.
-async function start(opts) {
+// Compiles as it downloads when the server sends application/wasm (instantiateStreaming refuses any
+// other type, and a consumed body can't be retried), else from the whole bytes.
+async function instantiate(response, imports) {
+	const r = await response;
+	if (WebAssembly.instantiateStreaming && (r.headers.get("Content-Type") || "").startsWith("application/wasm")) {
+		return WebAssembly.instantiateStreaming(r, imports);
+	}
+	return WebAssembly.instantiate(await r.arrayBuffer(), imports);
+}
+
+async function loadAssets() {
 	const list = await fetch("assets.json").then((r) => (r.ok ? r.json() : []), () => []);
 	await Promise.all(list.map(async (p) => {
 		const r = await fetch(`assets/${p}`);
 		if (r.ok) assets.set(p, new Uint8Array(await r.arrayBuffer()));
 	}));
+}
+
+// opts: {wasm, devLog, imports}. `imports(env)`, optional, returns the app's own import modules
+// ({"app": {js_x: (...) => ...}}) for its `foreign import x "app"` blocks; `env` gives them the
+// memory (env.mem, odin.js's WasmMemoryInterface: loadString / loadBytes) and, once instantiated,
+// the wasm's exports (env.exports()), so they can call the app's @(export) procs.
+async function start(opts) {
+	// The wasm downloads (and compiles, see instantiate) while the assets load.
+	const wasm = fetch(opts.wasm);
+	const loaded = loadAssets();
 
 	mem = new odin.WasmMemoryInterface();
 	mem.setIntSize(4);
@@ -1241,8 +1257,8 @@ async function start(opts) {
 	if (opts.imports) Object.assign(all, opts.imports({mem, exports: () => ex}));
 	all.nv = imports;
 
-	const bytes = await fetch(opts.wasm).then((r) => r.arrayBuffer());
-	const {instance} = await WebAssembly.instantiate(bytes, all);
+	const {instance} = await instantiate(wasm, all);
+	await loaded; // main reads them (asset_read)
 	ex = instance.exports;
 	mem.setExports(ex);
 	if (ex.memory) mem.setMemory(ex.memory);

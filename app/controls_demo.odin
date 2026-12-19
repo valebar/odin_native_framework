@@ -4,8 +4,8 @@ package main
 // click-through for the native widgets plan, in a Scroll whose content a pull or the Rebuild
 // button builds again. Every callback logs what it got.
 
-import "core:fmt"
-import "core:log"
+import fmt "../nv/fmt"
+import log "../nv/log"
 import nv "../nv"
 
 Controls_Demo :: struct {

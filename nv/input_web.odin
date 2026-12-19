@@ -7,7 +7,7 @@ package nv
 // fires nothing, h.silent is moot) and Enter submits. `lines` > 1: a <textarea> that many rows high,
 // which wraps and takes Enter as a newline (no submit).
 
-import "core:fmt"
+import fmt "fmt"
 import "core:strings"
 
 @(private)

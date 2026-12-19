@@ -7,7 +7,7 @@ package nv
 // do, with the heading class for a heading and the style inline over it (letter-spacing and a
 // unitless line-height too; CSS splits a line's leading evenly, Flutter in proportion).
 
-import "core:fmt"
+import fmt "fmt"
 
 @(private)
 _label_init :: proc(h: ^Label_State) {

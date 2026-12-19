@@ -8,7 +8,7 @@ package nv
 // only when something is logged; the rest is copied, as it may go during the call.
 
 import "base:runtime"
-import "core:fmt"
+import fmt "fmt"
 import "core:strings"
 
 Callback_Frame :: struct {

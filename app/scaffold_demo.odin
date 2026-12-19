@@ -5,8 +5,8 @@ package main
 // pushed page has a back button instead of the bar's menu button (as in Flutter), so the Home tab
 // opens the drawer with a button.
 
-import "core:fmt"
-import "core:log"
+import fmt "../nv/fmt"
+import log "../nv/log"
 import nv "../nv"
 
 Scaffold_Demo :: struct {

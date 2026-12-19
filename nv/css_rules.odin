@@ -4,7 +4,7 @@ package nv
 // A GTK Container's decoration as a CSS rule shared by every Container that looks the same
 // (container_linux.odin). Plain Odin, so the tests run on every host.
 
-import "core:fmt"
+import fmt "fmt"
 import "core:strings"
 
 // What a Container's rule depends on; equal keys share one rule.
