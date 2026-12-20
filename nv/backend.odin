@@ -69,6 +69,12 @@ package nv
 	render_offscreen:    proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool, // see render_offscreen
 	image_init:          proc(h: ^Image_State),
 	native_init:         proc(h: ^Native_State), // h.root = the app's view, retained (see native_supported)
+	// A View_List's holders (view_list.odin): a plain view in the current scope that clips to its
+	// bounds and whose children the core adds and places (view_place); holder_remove takes `child`
+	// out and retires its scope (as scroll_set_child: now, or once the platform let go of it).
+	holder_create:       proc() -> View,
+	holder_add:          proc(holder, child: View),
+	holder_remove:       proc(holder, child: View, scope: ^Scope),
 	image_set_bitmap:    proc(h: ^Image_State),
 
 	// Bitmaps, fonts, assets and downloads
@@ -168,6 +174,9 @@ package nv
 	render_offscreen    = _render_offscreen,
 	image_init          = _image_init,
 	native_init         = _native_init,
+	holder_create       = _holder_create,
+	holder_add          = _holder_add,
+	holder_remove       = _holder_remove,
 	image_set_bitmap    = _image_set_bitmap,
 	bitmap_decode       = _bitmap_decode,
 	bitmap_free         = _bitmap_free,

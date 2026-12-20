@@ -41,6 +41,7 @@ _canvas_init :: proc(h: ^Canvas_State) {
 	// Transparent like the other backends: an opaque UIView is not cleared before drawRect:, so
 	// undrawn pixels show black or the previous frame instead of what is behind it.
 	send(nil, view, "setOpaque:", NS.BOOL(false))
+	if canvas_passive(h.canvas) do send(nil, view, "setUserInteractionEnabled:", NS.BOOL(false)) // touches go to what is under it
 	// CG queues the draw calls and rasterizes them off the main thread, instead of on it after drawRect:.
 	send(nil, send(^NS.Object, view, "layer"), "setDrawsAsynchronously:", NS.BOOL(true))
 

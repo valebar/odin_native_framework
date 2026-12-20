@@ -337,8 +337,9 @@ gx_on_press :: proc "contextless" (w: ^GtkWidget, handler: rawptr, data: gpointe
 	gtk_widget_add_controller(w, click) // takes it
 }
 
-// A drag gesture on `w`, which owns it ("drag-begin", "drag-update", "drag-end", "cancel").
-gx_drag_gesture :: proc "contextless" (w: ^GtkWidget) -> ^GtkEventController {
+// A drag gesture on `w`, which owns it ("drag-begin", "drag-update", "drag-end", "cancel"); the
+// key is GTK 3's.
+gx_drag_gesture :: proc "contextless" (w: ^GtkWidget, _: cstring = "nv-drag") -> ^GtkEventController {
 	drag := gtk_gesture_drag_new()
 	gtk_widget_add_controller(w, drag) // takes it
 	return drag

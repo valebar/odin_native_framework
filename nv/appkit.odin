@@ -57,6 +57,12 @@ objc_send_super_bool :: proc "c" (self: NS.id, cls: NS.Class, cmd: NS.SEL) -> NS
 	return (proc "c" (^OBJC.objc_super, NS.SEL) -> NS.BOOL)(rawptr(OBJC.objc_msgSendSuper))(&sup, cmd)
 }
 
+// [super cmd a] for a void method of one object (sendEvent:, scrollWheel:).
+objc_send_super_1 :: proc "c" (self: NS.id, cls: NS.Class, cmd: NS.SEL, a: NS.id) {
+	sup := OBJC.objc_super{receiver = self, super_class = OBJC.class_getSuperclass(cls)}
+	(proc "c" (^OBJC.objc_super, NS.SEL, NS.id))(rawptr(OBJC.objc_msgSendSuper))(&sup, cmd, a)
+}
+
 // [super cmd a b] for a void method of two objects (pressesBegan:withEvent:).
 objc_send_super_2 :: proc "c" (self: NS.id, cls: NS.Class, cmd: NS.SEL, a, b: NS.id) {
 	sup := OBJC.objc_super{receiver = self, super_class = OBJC.class_getSuperclass(cls)}
@@ -75,6 +81,23 @@ objc_alloc_with_handle :: proc(cls: NS.Class, h: ^$T) -> NS.id {
 // set `context = h.ctx`.
 objc_handle :: #force_inline proc "c" (self: NS.id, $T: typeid) -> ^T {
 	return (^^T)(OBJC.object_getIndexedIvars(self))^
+}
+
+// A Scroll's NVScrollWatch (scroll_macos.odin: the clip view's bounds; scroll_ios.odin: the
+// delegate's scrollViewDidScroll:): the offset last reported.
+Scroll_Watch :: struct {
+	h:    ^Scroll_State,
+	last: f64,
+}
+
+// The offset moved: reported when it changed.
+scroll_watch :: proc "c" (self: NS.id, _: NS.SEL, _: NS.id) {
+	w := objc_handle(self, Scroll_Watch)
+	context = g_main_ctx
+	off := _scroll_offset(w.h)
+	if off == w.last do return
+	w.last = off
+	scroll_scrolled(w.h)
 }
 
 // Hands the creator's +1 on `obj` to the current scope (see Scope), which autoreleases it when

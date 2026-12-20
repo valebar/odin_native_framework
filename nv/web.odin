@@ -53,6 +53,9 @@ foreign nv_js {
 	js_icon           :: proc(id: Web_Id, icon: i32) ---
 	js_listen         :: proc(id: Web_Id, kind: Web_Event, h: rawptr, arg: i32) ---
 	js_scroll_pull    :: proc(id: Web_Id, h: rawptr) --- // a touch drag down from the top: nv_web_scroll_pull
+	js_scroll_watch   :: proc(id: Web_Id, h: rawptr, flags: i32) --- // nv_web_scrolled; flags 1 hdrag, 2 hwheel, 4 barrier
+	js_remove         :: proc(id: Web_Id) --- // out of the document, not released
+	js_label_run      :: proc(label, run: Web_Id) --- // `run` before the label's text
 	js_value          :: proc(id: Web_Id, buf: []u8) -> int --- // the value's length in bytes; copied if it fits
 	js_set_value      :: proc(id: Web_Id, text: string) ---
 	js_prop_set       :: proc(id: Web_Id, name: string, value: f64) --- // el[name] = value (checked, selectedIndex, ..)
@@ -81,6 +84,8 @@ foreign nv_js {
 	js_tip_bubble_show :: proc(canvas: Web_Id, text: string, x, y, w, h: f64, fill, ink: u32) ---
 	js_tip_bubble_hide :: proc() ---
 	js_canvas_redraw  :: proc(id: Web_Id) ---
+	js_semantics      :: proc() -> b32 --- // nv.start's `semantics`
+	js_sem_sync       :: proc(canvas: Web_Id, items: rawptr, n: i32, text: rawptr) --- // n SEM_STRIDE f64 items into `text`
 	js_place          :: proc(id: Web_Id, x, y, w, h: f64) ---
 	js_measure        :: proc(id: Web_Id, out: ^[2]f64) --- // the natural (max-content) size
 	js_measure_wrapped :: proc(id: Web_Id, width: f64) -> f64 --- // the height at that width
@@ -140,6 +145,9 @@ foreign nv_js {
 	buttons: [dynamic]Web_Id, // those buttons
 	pages:   Web_Id, // one .nv-page per page on the stack
 	size:    [2]f64, // the pages' content box (nv_web_resize)
+	semantics: bool,  // the semantics mirror (semantics_web.odin)
+	sem:     [dynamic]f64, // semantics_sync's items
+	sem_bars: [dynamic]int, // and the record's barriers, by index
 }
 
 @(private)
@@ -301,6 +309,27 @@ nv_web_scroll_pull :: proc "c" (h: ^Scroll_State, kind: i32, dy: f64) {
 	scroll_pull_notify(h, kind == 1 ? .Move : kind == 2 ? .Up : .Cancel, dy)
 }
 
+// A Scroll's offset moved (js_scroll_watch).
+@(private, export)
+nv_web_scrolled :: proc "c" (h: ^Scroll_State) {
+	context = g_web.ctx
+	scroll_scrolled(h)
+}
+
+// The primary press on a Scroll with barrier or hdrag (CSS pixels in its box), kind in Pointer's
+// order; the verdict is Press_Verdict's.
+@(private, export)
+nv_web_scroll_press :: proc "c" (h: ^Scroll_State, kind: i32, x, y: f64) -> i32 {
+	context = g_web.ctx
+	return i32(scroll_press(h, Pointer(clamp(kind, 0, 3)), x, y))
+}
+
+@(private, export)
+nv_web_scroll_hwheel :: proc "c" (h: ^Scroll_State, x, y, dx: f64) -> b32 {
+	context = g_web.ctx
+	return b32(scroll_hwheel_notify(h, x, y, dx))
+}
+
 // A list row came into view; `fresh` when nv.js made its elements just now.
 @(private, export)
 nv_web_list_bind :: proc "c" (h: ^List_State, index: i32, title, subtitle: Web_Id, fresh: b32) {
@@ -321,6 +350,7 @@ nv_web_list_bind :: proc "c" (h: ^List_State, index: i32, title, subtitle: Web_I
 nv_web_draw :: proc "c" (h: ^Canvas_State, width, height: f64) {
 	context = h.ctx
 	canvas_draw_notify(h, nil, width, height)
+	if g_web.semantics do semantics_sync(h)
 }
 
 // The page host's size changed: every page has that size, the top one is laid out again.

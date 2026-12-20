@@ -34,6 +34,8 @@ jc_shape_drawable := Jni_Class{name = "android/graphics/drawable/ShapeDrawable"}
 jc_spannable_string := Jni_Class{name = "android/text/SpannableString"}
 jc_spannable := Jni_Class{name = "android/text/Spannable"}
 jc_typeface_span := Jni_Class{name = "android/text/style/TypefaceSpan"}
+jc_foreground_color_span := Jni_Class{name = "android/text/style/ForegroundColorSpan"}
+jc_relative_size_span := Jni_Class{name = "android/text/style/RelativeSizeSpan"}
 jc_view := Jni_Class{name = "android/view/View"}
 jc_color_state_list := Jni_Class{name = "android/content/res/ColorStateList"}
 jc_view_group_margin_layout_params := Jni_Class{name = "android/view/ViewGroup$MarginLayoutParams"}
@@ -43,6 +45,7 @@ jc_linear_layout := Jni_Class{name = "android/widget/LinearLayout"}
 jc_linear_layout_layout_params := Jni_Class{name = "android/widget/LinearLayout$LayoutParams"}
 jc_layout_inflater := Jni_Class{name = "android/view/LayoutInflater"}
 jc_text_view := Jni_Class{name = "android/widget/TextView"}
+jc_text_utils_truncate_at := Jni_Class{name = "android/text/TextUtils$TruncateAt"}
 jc_image_span := Jni_Class{name = "android/text/style/ImageSpan"}
 jc_drawable := Jni_Class{name = "android/graphics/drawable/Drawable"}
 jc_button := Jni_Class{name = "android/widget/Button"}
@@ -71,7 +74,7 @@ jc_nv_list_adapter := Jni_Class{name = "nv/NvListAdapter"}
 jc_nv_canvas_view := Jni_Class{name = "nv/NvCanvasView"}
 jc_nv_dialog := Jni_Class{name = "nv/NvDialog"}
 jc_nv_holder_view := Jni_Class{name = "nv/NvHolderView"}
-jc_scroll_view := Jni_Class{name = "android/widget/ScrollView"}
+jc_nv_scroll_view := Jni_Class{name = "nv/NvScrollView"}
 jc_nv_refresh_scroll_view := Jni_Class{name = "nv/NvRefreshScrollView"}
 jc_nv_page_view := Jni_Class{name = "nv/NvPageView"}
 jc_nv_fetch := Jni_Class{name = "nv/NvFetch"}
@@ -490,6 +493,18 @@ spannable_set_span :: proc "contextless" (env: JNI_Env, self: jobject, what: job
 jm_typeface_span_new := Jni_Method{cls = &jc_typeface_span, name = "<init>", sig = "(Landroid/graphics/Typeface;)V"}
 typeface_span_new :: proc "contextless" (env: JNI_Env, typeface: jobject) -> jobject {
 	return jni_new_object(env, &jm_typeface_span_new, jv_obj(typeface))
+}
+
+// android.text.style.ForegroundColorSpan.<init>(int)
+jm_foreground_color_span_new := Jni_Method{cls = &jc_foreground_color_span, name = "<init>", sig = "(I)V"}
+foreground_color_span_new :: proc "contextless" (env: JNI_Env, color: int) -> jobject {
+	return jni_new_object(env, &jm_foreground_color_span_new, jv_int(color))
+}
+
+// android.text.style.RelativeSizeSpan.<init>(float)
+jm_relative_size_span_new := Jni_Method{cls = &jc_relative_size_span, name = "<init>", sig = "(F)V"}
+relative_size_span_new :: proc "contextless" (env: JNI_Env, proportion: f32) -> jobject {
+	return jni_new_object(env, &jm_relative_size_span_new, jv_float(proportion))
 }
 
 // android.view.View.<init>(android.content.Context)
@@ -918,6 +933,26 @@ text_view_set_all_caps :: proc "contextless" (env: JNI_Env, self: jobject, allCa
 	jni_call_void(env, self, &jm_text_view_set_all_caps, jv_bool(allCaps))
 }
 
+// android.widget.TextView.setMaxLines(int)
+jm_text_view_set_max_lines := Jni_Method{cls = &jc_text_view, name = "setMaxLines", sig = "(I)V"}
+text_view_set_max_lines :: proc "contextless" (env: JNI_Env, self: jobject, max_lines: int) {
+	jni_call_void(env, self, &jm_text_view_set_max_lines, jv_int(max_lines))
+}
+
+// android.widget.TextView.setEllipsize(android.text.TextUtils$TruncateAt)
+jm_text_view_set_ellipsize := Jni_Method{cls = &jc_text_view, name = "setEllipsize", sig = "(Landroid/text/TextUtils$TruncateAt;)V"}
+text_view_set_ellipsize :: proc "contextless" (env: JNI_Env, self: jobject, at: jobject) {
+	jni_call_void(env, self, &jm_text_view_set_ellipsize, jv_obj(at))
+}
+
+// static android.text.TextUtils$TruncateAt.valueOf(java.lang.String)
+jm_text_utils_truncate_at_value_of := Jni_Method{cls = &jc_text_utils_truncate_at, name = "valueOf", sig = "(Ljava/lang/String;)Landroid/text/TextUtils$TruncateAt;", static = true}
+text_utils_truncate_at_value_of :: proc (env: JNI_Env, name: string) -> jobject {
+	name_ := jni_string(env, strings.clone_to_cstring(name, context.temp_allocator))
+	defer jni_delete_local_ref(env, name_)
+	return jni_call_object(env, nil, &jm_text_utils_truncate_at_value_of, jv_obj(name_))
+}
+
 // android.text.style.ImageSpan.<init>(android.graphics.drawable.Drawable, int)
 jm_image_span_new := Jni_Method{cls = &jc_image_span, name = "<init>", sig = "(Landroid/graphics/drawable/Drawable;I)V"}
 image_span_new :: proc "contextless" (env: JNI_Env, drawable: jobject, vertical_alignment: int) -> jobject {
@@ -1322,10 +1357,10 @@ nv_list_adapter_new :: proc "contextless" (env: JNI_Env, handle: i64) -> jobject
 	return jni_new_object(env, &jm_nv_list_adapter_new, jv_long(handle))
 }
 
-// nv.NvCanvasView.<init>(android.content.Context, long, boolean)
-jm_nv_canvas_view_new := Jni_Method{cls = &jc_nv_canvas_view, name = "<init>", sig = "(Landroid/content/Context;JZ)V"}
-nv_canvas_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject, handle: i64, keys: bool) -> jobject {
-	return jni_new_object(env, &jm_nv_canvas_view_new, jv_obj(ctx), jv_long(handle), jv_bool(keys))
+// nv.NvCanvasView.<init>(android.content.Context, long, boolean, boolean)
+jm_nv_canvas_view_new := Jni_Method{cls = &jc_nv_canvas_view, name = "<init>", sig = "(Landroid/content/Context;JZZ)V"}
+nv_canvas_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject, handle: i64, keys: bool, passive: bool) -> jobject {
+	return jni_new_object(env, &jm_nv_canvas_view_new, jv_obj(ctx), jv_long(handle), jv_bool(keys), jv_bool(passive))
 }
 
 // nv.NvCanvasView.focus()
@@ -1388,28 +1423,28 @@ nv_holder_view_set_fixed_size :: proc "contextless" (env: JNI_Env, self: jobject
 	jni_call_void(env, self, &jm_nv_holder_view_set_fixed_size, jv_int(width), jv_int(height))
 }
 
-// android.widget.ScrollView.<init>(android.content.Context)
-jm_scroll_view_new := Jni_Method{cls = &jc_scroll_view, name = "<init>", sig = "(Landroid/content/Context;)V"}
-scroll_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject) -> jobject {
-	return jni_new_object(env, &jm_scroll_view_new, jv_obj(ctx))
+// nv.NvScrollView.<init>(android.content.Context, long, int)
+jm_nv_scroll_view_new := Jni_Method{cls = &jc_nv_scroll_view, name = "<init>", sig = "(Landroid/content/Context;JI)V"}
+nv_scroll_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject, handle: i64, flags: int) -> jobject {
+	return jni_new_object(env, &jm_nv_scroll_view_new, jv_obj(ctx), jv_long(handle), jv_int(flags))
 }
 
-// nv.NvRefreshScrollView.<init>(android.content.Context, long)
-jm_nv_refresh_scroll_view_new := Jni_Method{cls = &jc_nv_refresh_scroll_view, name = "<init>", sig = "(Landroid/content/Context;J)V"}
-nv_refresh_scroll_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject, handle: i64) -> jobject {
-	return jni_new_object(env, &jm_nv_refresh_scroll_view_new, jv_obj(ctx), jv_long(handle))
+// nv.NvRefreshScrollView.<init>(android.content.Context, long, int)
+jm_nv_refresh_scroll_view_new := Jni_Method{cls = &jc_nv_refresh_scroll_view, name = "<init>", sig = "(Landroid/content/Context;JI)V"}
+nv_refresh_scroll_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject, handle: i64, flags: int) -> jobject {
+	return jni_new_object(env, &jm_nv_refresh_scroll_view_new, jv_obj(ctx), jv_long(handle), jv_int(flags))
 }
 
-// android.view.View.getScrollY()
-jm_view_get_scroll_y := Jni_Method{cls = &jc_view, name = "getScrollY", sig = "()I"}
-view_get_scroll_y :: proc "contextless" (env: JNI_Env, self: jobject) -> jint {
-	return jni_call_int(env, self, &jm_view_get_scroll_y)
+// nv.NvScrollView.setOffset(int)
+jm_nv_scroll_view_set_offset := Jni_Method{cls = &jc_nv_scroll_view, name = "setOffset", sig = "(I)V"}
+nv_scroll_view_set_offset :: proc "contextless" (env: JNI_Env, self: jobject, y: int) {
+	jni_call_void(env, self, &jm_nv_scroll_view_set_offset, jv_int(y))
 }
 
-// static nv.NvHolderView.scrollTo(android.widget.ScrollView, int)
-jm_nv_holder_view_scroll_to := Jni_Method{cls = &jc_nv_holder_view, name = "scrollTo", sig = "(Landroid/widget/ScrollView;I)V", static = true}
-nv_holder_view_scroll_to :: proc "contextless" (env: JNI_Env, sv: jobject, y: int) {
-	jni_call_void(env, nil, &jm_nv_holder_view_scroll_to, jv_obj(sv), jv_int(y))
+// nv.NvScrollView.offset()
+jm_nv_scroll_view_offset := Jni_Method{cls = &jc_nv_scroll_view, name = "offset", sig = "()I"}
+nv_scroll_view_offset :: proc "contextless" (env: JNI_Env, self: jobject) -> jint {
+	return jni_call_int(env, self, &jm_nv_scroll_view_offset)
 }
 
 // nv.NvPageView.<init>(android.content.Context, long)
@@ -1466,8 +1501,8 @@ nv_fetch_open_settings :: proc (env: JNI_Env, a: jobject, action: string, forApp
 	return jni_call_bool(env, nil, &jm_nv_fetch_open_settings, jv_obj(a), jv_obj(action_), jv_bool(forApp))
 }
 
-// static nv.NvText.setText(android.widget.TextView, java.lang.String, int)
-jm_nv_text_set_text := Jni_Method{cls = &jc_nv_text, name = "setText", sig = "(Landroid/widget/TextView;Ljava/lang/String;I)V", static = true}
+// static nv.NvText.setText(android.widget.TextView, java.lang.CharSequence, int)
+jm_nv_text_set_text := Jni_Method{cls = &jc_nv_text, name = "setText", sig = "(Landroid/widget/TextView;Ljava/lang/CharSequence;I)V", static = true}
 nv_text_set_text :: proc (env: JNI_Env, tv: jobject, text: string, height: int) {
 	text_ := jni_string(env, strings.clone_to_cstring(text, context.temp_allocator))
 	defer jni_delete_local_ref(env, text_)

@@ -123,28 +123,23 @@ on_canvas_leave :: proc "c" (_: ^GtkWidget, _: ^GdkEvent, user: gpointer) -> gbo
 	return false
 }
 
-// Smooth deltas, else one notch per discrete event; positive towards the bottom / right, like
-// on_scroll. A touchpad's (or a trackpoint's) are pixels: GTK 3's Wayland backend divides what the
-// compositor sends by 10, so they are multiplied back to GTK 4's surface units; on X11 every
-// smooth delta counts in notches, as GTK 4 reports there.
-on_canvas_scroll :: proc "c" (_: ^GtkWidget, ev: ^GdkEvent, user: gpointer) -> gboolean {
-	h := (^Canvas_State)(user)
-	context = h.ctx
-	if h.canvas.on_scroll == nil do return false
-	dx, dy: f64
+// A "scroll-event"'s deltas in on_scroll's units: smooth deltas, else one notch per discrete
+// event; positive towards the bottom / right. A touchpad's (or a trackpoint's) are pixels: GTK 3's
+// Wayland backend divides what the compositor sends by 10, so they are multiplied back to GTK 4's
+// surface units; on X11 every smooth delta counts in notches, as GTK 4 reports there.
+gtk3_scroll_deltas :: proc(ev: ^GdkEvent) -> (dx, dy: f64, precise, ok: bool) {
 	smooth := bool(gdk_event_get_scroll_deltas(ev, &dx, &dy))
 	if !smooth {
 		dir: i32
-		if !gdk_event_get_scroll_direction(ev, &dir) do return false
+		if !gdk_event_get_scroll_direction(ev, &dir) do return
 		switch dir {
 		case 0: dy = -1 // up
 		case 1: dy = 1  // down
 		case 2: dx = -1 // left
 		case 3: dx = 1  // right
-		case:   return false
+		case:   return
 		}
 	}
-	precise := false
 	if smooth && gx_is_wayland() {
 		if dev := gdk_event_get_source_device(ev); dev != nil {
 			src := gdk_device_get_source(dev)
@@ -152,11 +147,20 @@ on_canvas_scroll :: proc "c" (_: ^GtkWidget, ev: ^GdkEvent, user: gpointer) -> g
 		}
 	}
 	k := precise ? 10 : f64(SCROLL_LINE)
+	return dx * k, dy * k, precise, true
+}
+
+on_canvas_scroll :: proc "c" (_: ^GtkWidget, ev: ^GdkEvent, user: gpointer) -> gboolean {
+	h := (^Canvas_State)(user)
+	context = h.ctx
+	if h.canvas.on_scroll == nil do return false
+	dx, dy, precise, ok := gtk3_scroll_deltas(ev)
+	if !ok do return false
 	x, y: f64
 	gdk_event_get_coords(ev, &x, &y) // the area has its own window: widget coordinates
 	state: u32
 	gdk_event_get_state(ev, &state)
-	canvas_scroll_notify(h, dx * k, dy * k, {x, y, true, precise}, canvas_mod_bits(state))
+	canvas_scroll_notify(h, dx, dy, {x, y, true, precise}, canvas_mod_bits(state))
 	return true
 }
 

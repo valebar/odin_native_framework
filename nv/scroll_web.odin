@@ -17,13 +17,12 @@ _scroll_init :: proc(h: ^Scroll_State) {
 	h.native = rawptr(uintptr(content))
 	h.root = web_view(root)
 	if h.scroll.on_refresh != nil do js_scroll_pull(root, h)
+	js_scroll_watch(root, h, i32(scroll_hook_flags(h)))
 }
 
 _scroll_set_child :: proc(h: ^Scroll_State, old: View, old_scope: ^Scope) {
-	content := Web_Id(uintptr(h.native))
-	js_clear(content) // old's ids go with its scope
-	js_append(content, web_id(h.scroll.child))
-	scope_retire(old_scope)
+	_holder_remove(View(h.native), old, old_scope)
+	_holder_add(View(h.native), h.scroll.child)
 }
 
 @(private)

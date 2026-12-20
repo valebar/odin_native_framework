@@ -405,10 +405,18 @@ tester_tap :: proc(w: ^Tester, f: Finder, loc := #caller_location) -> bool {
 	return tester_tap_at(w, e.rect[0] + e.rect[2] / 2, e.rect[1] + e.rect[3] / 2, loc)
 }
 
-// Taps a window point (a modal dialog's scrim, an empty spot).
+// Taps a window point (a modal dialog's scrim, an empty spot). A Scroll's barrier there may
+// swallow it, as it does a finger's press.
 tester_tap_at :: proc(w: ^Tester, x, y: f64, loc := #caller_location) -> bool {
 	if !tester_live(w, loc) do return false
 	headless_sync()
+	for t := tv_of(headless_hit(x, y, true)); t != nil; t = t.parent do if t.kind == .Scroll {
+		l := finger_view_local(View(t), {x, y})
+		if scroll_press_barrier((^Scroll_State)(t.ptr), l.x, l.y) {
+			tester_frame(w, loc)
+			return true
+		}
+	}
 	taken := automation_tap(x, y)
 	tester_frame(w, loc)
 	return taken
@@ -599,7 +607,10 @@ tester_scroll_at :: proc(w: ^Tester, x, y, dx, dy: f64, touchpad := false, loc :
 	} else {
 		for t := tv_of(hv); t != nil; t = t.parent do if t.kind == .List || t.kind == .Scroll {
 			if t.kind == .Scroll {
-				headless_scroll_by(t, dy)
+				sh := (^Scroll_State)(t.ptr)
+				l := finger_view_local(View(t), {x, y})
+				if abs(dx) > abs(dy) && scroll_hwheel_notify(sh, l.x, l.y, dx) do taken = true // Scroll.hwheel's
+				else do headless_scroll_by(t, dy)
 			} else {
 				t.scroll += dy
 				headless_sync()

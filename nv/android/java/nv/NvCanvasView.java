@@ -12,19 +12,21 @@ import android.view.View;
 
 // Custom-drawn view; onDraw, touches, two fingers' pinch (with their turn) and the mouse wheel go to
 // Odin. `handle` is a ^Canvas_State. With `keys` (on_key) it is focusable, takes the focus on a
-// touch or focus(), and hands its keys to Odin; the ones Odin leaves go on as usual.
+// touch or focus(), and hands its keys to Odin; the ones Odin leaves go on as usual. A `passive`
+// one (no pointer, scroll, pinch or key) takes no touch: the view under it gets it.
 public final class NvCanvasView extends View {
     private final long handle;
-    private final boolean keys;
+    private final boolean keys, passive;
     private boolean focusWanted; // focus() before it was attached
     private final ScaleGestureDetector pinch;
     private float span0, spanY0; // the pinch's spans when it began
     private double angle = Double.NaN, lastAngle, turn; // the first two pointers' angle; the pinch's turn (degrees)
 
-    public NvCanvasView(Context context, long handle, boolean keys) {
+    public NvCanvasView(Context context, long handle, boolean keys, boolean passive) {
         super(context);
         this.handle = handle;
         this.keys = keys;
+        this.passive = passive;
         if (keys) {
             setFocusable(true);
             setFocusableInTouchMode(true);
@@ -56,6 +58,7 @@ public final class NvCanvasView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        if (passive) return false;
         if (keys && e.getActionMasked() == MotionEvent.ACTION_DOWN) requestFocus();
         angle = e.getPointerCount() >= 2 ? Math.atan2(e.getY(1) - e.getY(0), e.getX(1) - e.getX(0)) : Double.NaN;
         pinch.onTouchEvent(e);

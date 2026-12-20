@@ -228,6 +228,28 @@ test_tester_scroll_refresh :: proc(t: ^testing.T) {
 	testing.expect_value(t, p.refreshed, 2)
 }
 
+// A press the barrier swallowed still pulls, and its release ends the pull.
+@(test)
+test_tester_scroll_refresh_barrier :: proc(t: ^testing.T) {
+	Barrier_Page :: struct {
+		scroll:    Scroll_Handle,
+		refreshed: int,
+	}
+	p: Barrier_Page
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, {title = "B", user = &p, build = proc(user: rawptr, _: Page_Handle) -> View {
+		p := (^Barrier_Page)(user)
+		p.scroll = scroll_create({child = view(label_create({text = "x"})), user = p,
+			on_refresh = proc(user: rawptr) { (^Barrier_Page)(user).refreshed += 1 },
+			barrier = proc(user: rawptr, x, y: f64) -> bool { return true }})
+		return view(p.scroll)
+	}})
+	testing.expect(t, tester_drag(w, find_widget(p.scroll), 0, 300))
+	tester_pump(w, 1000)
+	testing.expect_value(t, p.refreshed, 1)
+}
+
 // With Tester_Options.mouse a drag down from the top is no pull, as on the desktops.
 @(test)
 test_tester_scroll_refresh_mouse :: proc(t: ^testing.T) {

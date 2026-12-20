@@ -113,6 +113,12 @@ mock_backend := Backend{
 	render_offscreen    = mock_render_offscreen,
 	image_init          = mock_image_init,
 	image_set_bitmap    = mock_image_set_bitmap,
+	holder_create       = proc() -> View { return mock_view("holder") },
+	holder_add          = proc(holder, child: View) { mock_log("holder_add %s", mock_view_name(child)) },
+	holder_remove       = proc(holder, child: View, scope: ^Scope) {
+		mock_log("holder_remove %s", mock_view_name(child))
+		scope_retire(scope)
+	},
 	bitmap_decode       = mock_bitmap_decode,
 	bitmap_free         = mock_bitmap_free,
 	bitmap_scale        = proc(b: ^Bitmap, w, h: int) -> bool {

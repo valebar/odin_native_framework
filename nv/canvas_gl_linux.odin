@@ -175,11 +175,7 @@ gl_canvas_init :: proc(h: ^Canvas_State) {
 	g_signal_connect(area, "realize", rawptr(on_gl_realize), h)
 	g_signal_connect(area, "unrealize", rawptr(on_gl_unrealize), h)
 	g_signal_connect(area, "render", rawptr(on_gl_render), h)
-	if h.canvas.on_pointer == nil && h.canvas.on_scroll == nil && h.canvas.on_key == nil {
-		gx_widget_set_can_target(area, false)
-	} else {
-		canvas_add_controllers(h, area)
-	}
+	canvas_input(h, area)
 	g_object_ref_sink(area)
 	scope_on_dispose(gl_canvas_dispose, h)
 	h.root = View(area)

@@ -46,7 +46,7 @@ measure :: proc(hwnd: win.HWND) -> [2]i32 {
 	case CLASS_TOGGLE, CLASS_SELECT, CLASS_SLIDER, CLASS_SEGMENTED:
 		return control_measure(hwnd)
 	case "Static":
-		if h := (^Label_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA))); h != nil && label_spaced(h) do return spaced_label_measure(hwnd, h)
+		if h := (^Label_State)(uintptr(win.GetWindowLongPtrW(hwnd, win.GWLP_USERDATA))); h != nil && label_drawn(h) do return spaced_label_measure(hwnd, h)
 		buf: [256]u16
 		n := win.GetWindowTextW(hwnd, &buf[0], len(buf))
 		text, _ := win.utf16_to_utf8(buf[:n], context.temp_allocator)

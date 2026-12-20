@@ -2,24 +2,18 @@ package nv;
 
 import android.content.Context;
 import android.view.MotionEvent;
-import android.view.ViewConfiguration;
-import android.widget.ScrollView;
 
 // A Scroll with on_refresh (scroll_android.odin): a drag that goes down past the touch slop while the
 // content is at its top is the pull's from then on (a row under the finger gets a cancel, the
 // ScrollView never sees it), reported in pixels below where it began. As SwipeRefreshLayout, it
 // follows the newest finger, and the one left when that lifts, without a jump (downY moves along).
-public final class NvRefreshScrollView extends ScrollView {
-    private final long handle;
-    private final int slop;
+public final class NvRefreshScrollView extends NvScrollView {
     private boolean top, pulling;
     private int active = -1; // the finger followed
     private float downY;
 
-    public NvRefreshScrollView(Context context, long handle) {
-        super(context);
-        this.handle = handle;
-        slop = ViewConfiguration.get(context).getScaledTouchSlop();
+    public NvRefreshScrollView(Context context, long handle, int flags) {
+        super(context, handle, flags);
     }
 
     private float activeY(MotionEvent e) {

@@ -38,22 +38,6 @@ public class NvHolderView extends ViewGroup {
         child.setLayoutParams(f);
     }
 
-    // Scrolls `sv` to y px, after its next layout if one is pending: a ScrollView clamps to the
-    // content it has laid out.
-    static void scrollTo(final android.widget.ScrollView sv, final int y) {
-        if (!sv.isLayoutRequested() && (sv.getChildCount() == 0 || !sv.getChildAt(0).isLayoutRequested())) {
-            sv.scrollTo(0, y);
-            return;
-        }
-        sv.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-            @Override
-            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                v.removeOnLayoutChangeListener(this);
-                v.scrollTo(0, y);
-            }
-        });
-    }
-
     @Override
     protected ViewGroup.LayoutParams generateDefaultLayoutParams() { return new Frame(); }
 

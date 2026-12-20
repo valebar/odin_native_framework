@@ -47,7 +47,8 @@ _run :: proc() {
 		visible := send(NS.Rect, screen, "visibleFrame")
 		w, h = min(w, f64(visible.size.width)), min(h, f64(visible.size.height) - 28)
 	}
-	wnd := AK.Window.alloc()->initWithContentRect(
+	wcls := objc_class(&window_class, "NVWindow", "NSWindow", {{"sendEvent:", auto_cast window_send_event, "v@:@"}})
+	wnd := (^AK.Window)(send(^NS.Object, (^NS.Object)(rawptr(wcls)), "alloc"))->initWithContentRect(
 		{{0, 0}, {NS.Float(w), NS.Float(h)}},
 		{.Resizable, .Closable, .Titled, .Miniaturizable},
 		.Buffered,
@@ -82,6 +83,22 @@ _run :: proc() {
 
 @(private)
 _immersive_changed :: proc() {}
+
+@(private = "file") window_class: NS.Class // NVWindow
+
+// NVWindow's sendEvent:: a Scroll's hdrag and barrier see the left button first (scroll_mouse_event).
+@(private = "file")
+window_send_event :: proc "c" (self: NS.id, _: NS.SEL, e: NS.id) {
+	context = g_macos.ctx
+	if scroll_mouse_event((^NS.Object)(self), (^NS.Object)(e)) do return
+	window_send_super((^NS.Object)(self), (^NS.Object)(e))
+}
+
+// NSWindow's own sendEvent:.
+@(private)
+window_send_super :: proc "c" (win, e: ^NS.Object) {
+	objc_send_super_1(NS.id(win), window_class, intrinsics.objc_find_selector("sendEvent:"), NS.id(e))
+}
 
 // Whether the first responder is v or inside it (an edited field's field editor is).
 @(private)

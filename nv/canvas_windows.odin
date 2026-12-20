@@ -76,6 +76,7 @@ foreign import gdiplus "system:gdiplus.lib"
 	turned:   int,
 	layered:  u64, // bit i: alpha level i pushed a layer (none without a device context)
 	leave:    bool, // TrackMouseEvent asked for this hover's WM_MOUSELEAVE
+	pressed:  bool, // a left press holds the capture: losing it to another window cancels it
 	bits:     rawptr, // the back buffer's pixels
 	see:      bool, // Canvas.see_through: a layered window UpdateLayeredWindow shows (no WM_PAINT)
 	queued:   bool, // its WM_NV_SEE_PAINT is posted
@@ -970,6 +971,8 @@ canvas_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 
 	x, y := dp(win.GET_X_LPARAM(lparam)), dp(win.GET_Y_LPARAM(lparam))
 	switch msg {
+	case win.WM_NCHITTEST:
+		if canvas_passive(h.canvas) do return win.HTTRANSPARENT // the click goes to what is under it
 	case win.WM_PAINT:
 		canvas_paint(hwnd, h)
 		return 0
@@ -1002,8 +1005,18 @@ canvas_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 	case win.WM_LBUTTONDOWN:
 		win_tip_relay(hwnd, msg, wparam, lparam)
 		win.SetCapture(hwnd)
+		(^Windows_Canvas)(h.extra).pressed = true
 		if h.canvas.on_key != nil do win.SetFocus(hwnd)
 		canvas_pointer_notify(h, .Down, x, y, canvas_mods())
+		return 0
+	case win.WM_CAPTURECHANGED: // taken (a Scroll's pull or sideways drag): the press ends unreleased
+		c := (^Windows_Canvas)(h.extra)
+		if !c.pressed do break
+		c.pressed = false
+		pt: win.POINT
+		win.GetCursorPos(&pt)
+		win.ScreenToClient(hwnd, &pt)
+		canvas_pointer_notify(h, .Cancel, dp(pt.x), dp(pt.y), canvas_mods())
 		return 0
 	case win.WM_GETDLGCODE:
 		if h.canvas.on_key != nil do return DLGC_WANTALLKEYS | DLGC_WANTARROWS | DLGC_WANTTAB
@@ -1044,6 +1057,7 @@ canvas_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM,
 	case win.WM_LBUTTONUP:
 		win_tip_relay(hwnd, msg, wparam, lparam)
 		if win.GetCapture() == hwnd {
+			(^Windows_Canvas)(h.extra).pressed = false
 			win.ReleaseCapture()
 			rc: win.RECT
 			win.GetClientRect(hwnd, &rc)

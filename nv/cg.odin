@@ -705,41 +705,56 @@ apple_text_attrs :: proc(p: ^Painter, style: Text_Style) -> ^NS.Object {
 	return c.attrs
 }
 
-// A label's text with the style's letter spacing and line height, in the label's own font, colour,
-// alignment (NSTextField's alignment, UILabel's textAlignment) and line breaks; nil
-// (the plain text will do) when the style has neither. Lines are `line_height × pointSize` apart:
-// the paragraph's line height fixed, where AppKit and UIKit put the glyphs at the line's bottom,
-// so the baseline is raised to keep the ascent's share of the line (text_line_box). Autoreleased.
+// A label's text, its spans first, each run in its style's font (`size` and the heading's weight
+// for zero fields, as the label's), colour and letter spacing, all in the label's alignment
+// (NSTextField's alignment, UILabel's textAlignment), line breaks and line height; nil (the plain
+// text will do) without spans, letter spacing or a line height. Lines are `line_height × pointSize`
+// of the label's font apart: the paragraph's line height fixed, where AppKit and UIKit put the
+// glyphs at the line's bottom, so the baseline is raised to keep the ascent's share of the line
+// (text_line_box). Autoreleased.
 @(private)
-apple_spaced_text :: proc(label: ^NS.Object, text: string, s: Text_Style) -> ^NS.Object {
-	if s.letter_spacing == 0 && s.line_height <= 0 do return nil
-	ns := ns_string(text)
-	if ns == nil do return nil
-	font := send(^NS.Object, label, "font")
+apple_label_text :: proc(label: ^NS.Object, h: ^Label_State, size: f64) -> ^NS.Object {
+	s := h.label.style
+	if len(h.label.spans) == 0 && s.letter_spacing == 0 && s.line_height <= 0 do return nil
+	font := apple_font(s, size, h.label.heading)
 	number :: proc "contextless" (v: f64) -> ^NS.Object { return send(^NS.Object, objc_class_object("NSNumber"), "numberWithDouble:", v) }
 	para := send(^NS.Object, send(^NS.Object, objc_class_object("NSMutableParagraphStyle"), "alloc"), "init")
 	send(nil, para, "autorelease")
 	when IS_IOS do send(nil, para, "setAlignment:", send(NS.Integer, label, "textAlignment"))
 	else do send(nil, para, "setAlignment:", send(NS.Integer, label, "alignment"))
 	send(nil, para, "setLineBreakMode:", send(NS.Integer, label, "lineBreakMode"))
-	keys := [5]^NS.Object{NS.AT("NSFont"), NS.AT("NSColor"), NS.AT("NSParagraphStyle"), NS.AT("NSKern"), NS.AT("NSBaselineOffset")}
-	values := [5]^NS.Object{font, send(^NS.Object, label, "textColor"), para, number(s.letter_spacing), nil}
-	n: NS.UInteger = 4
+	baseline: ^NS.Object
 	if s.line_height > 0 {
 		ascent := f64(send(NS.Float, font, "ascender"))
 		descent := -f64(send(NS.Float, font, "descender"))
 		line := s.line_height * font_point_size(font)
 		send(nil, para, "setMinimumLineHeight:", NS.Float(line))
 		send(nil, para, "setMaximumLineHeight:", NS.Float(line))
-		if natural := ascent + descent; natural > 0 {
-			values[4] = number(descent * (line - natural) / natural) // from L - descent to ascent × L / natural
-			n = 5
-		}
+		if natural := ascent + descent; natural > 0 do baseline = number(descent * (line - natural) / natural) // from L - descent to ascent × L / natural
 	}
-	attrs := NS.Dictionary.dictionaryWithObjects((^NS.id)(&values[0]), (^^NS.Copying)(&keys[0]), n)
-	str := send(^NS.Object, objc_class_object("NSAttributedString"), "alloc")
-	str = send(^NS.Object, str, "initWithString:attributes:", ns, attrs)
-	return send(^NS.Object, str, "autorelease")
+	str := send(^NS.Object, send(^NS.Object, objc_class_object("NSMutableAttributedString"), "alloc"), "init")
+	send(nil, str, "autorelease")
+	// A run; NSKern (0 too) whenever the label is spaced, as a label without spans always was.
+	add :: proc(str, para, baseline: ^NS.Object, text: string, font: ^NS.Object, s: Text_Style, spaced: bool) -> bool {
+		ns := ns_string(text)
+		if ns == nil do return false
+		keys := [5]^NS.Object{NS.AT("NSFont"), NS.AT("NSColor"), NS.AT("NSParagraphStyle"), NS.AT("NSKern"), NS.AT("NSBaselineOffset")}
+		color := s.color.a > 0 ? canvas_color(s.color) : send(^NS.Object, Sys_Color, "labelColor")
+		values := [5]^NS.Object{font, color, para, number(s.letter_spacing), baseline}
+		n: NS.UInteger = 3
+		if spaced do n = baseline != nil ? 5 : 4
+		attrs := NS.Dictionary.dictionaryWithObjects((^NS.id)(&values[0]), (^^NS.Copying)(&keys[0]), n)
+		run := send(^NS.Object, send(^NS.Object, objc_class_object("NSAttributedString"), "alloc"), "initWithString:attributes:", ns, attrs)
+		send(nil, str, "appendAttributedString:", run)
+		send(nil, run, "release")
+		return true
+	}
+	spaced := s.letter_spacing != 0 || s.line_height > 0
+	for sp in h.label.spans {
+		if !add(str, para, baseline, sp.text, apple_font(sp.style, size, h.label.heading), sp.style, spaced || sp.style.letter_spacing != 0) do return nil
+	}
+	if !add(str, para, baseline, h.label.text, font, s, spaced) do return nil
+	return str
 }
 
 // Sys_Font / Sys_Color (NSFont / UIFont, NSColor / UIColor, which share the selectors used here)

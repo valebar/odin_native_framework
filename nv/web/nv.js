@@ -18,11 +18,13 @@ const EV = {
 };
 
 const PULL_SLOP = 8; // CSS pixels a pull goes down before it shows
+const V_PASS = 0, V_WATCH = 1, V_SWALLOW = 2, V_TAKE = 3, V_HELD = 4; // Press_Verdict
 
 let mem = null; // odin.WasmMemoryInterface
 let ex = null;  // the wasm's exports
 const enc = new TextEncoder();
-const S = (p, n) => mem.loadString(p, n);
+const utf8 = new TextDecoder(); // one for every string: odin.js's loadString makes one each
+const S = (p, n) => utf8.decode(mem.loadBytesUnshared(p, n));
 
 // ---- elements ----
 
@@ -34,6 +36,13 @@ function put(el) {
 	const id = freeIds.length > 0 ? freeIds.pop() : els.length;
 	els[id] = el;
 	return id;
+}
+
+// An element the app made (in its own JS) for nv.native_create: its id, the Native's view. nv places
+// it like its own (absolute inline, so a library's CSS can't move it) and removes it with the scope.
+function adopt(el) {
+	el.style.position = "absolute";
+	return put(el);
 }
 
 function release(id) {
@@ -247,10 +256,16 @@ function listRender(l) {
 
 const SCROLL_LINE = 40; // nv.SCROLL_LINE: points per wheel notch
 
+// A pointer event's point in element el's box.
+const elPoint = (el, e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+// A font's CSS family: its FontFace (js_font_add) before the system's; 0 = the system font.
+const fontFamily = (font) => (font ? `"nv-font-${font}", ${SYSTEM_FONT}` : SYSTEM_FONT);
+
 // Sets the text font on canvas state s's context; its line box ({ascent, height}), measured once per
 // font (the cache is cleared when a loaded face arrives).
 function textFont(s, size, weight, italic, font) {
-	const family = font ? `"nv-font-${font}", ${SYSTEM_FONT}` : SYSTEM_FONT;
+	const family = fontFamily(font);
 	const f = `${italic ? "italic " : ""}${weight} ${size}px ${family}`;
 	if (s.font !== f) { s.font = f; s.ctx.font = f; }
 	let box = s.ascent.get(f);
@@ -304,7 +319,7 @@ function canvasCreate(h, keys) {
 	wrap.nvCanvas = s;
 	canvases.add(s);
 	resizeObserver.observe(wrap);
-	const pos = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+	const pos = (e) => elPoint(c, e);
 	// nv.Modifiers' bits: Shift, Ctrl, Alt, Cmd.
 	const mods = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
 	// The first pointer down is on_pointer's; two touches make a pinch (on_scale), the scales from
@@ -373,16 +388,18 @@ function canvasCreate(h, keys) {
 		ex.nv_web_cursor(s.h, 0, 0, 0);
 	});
 	// pointerup is Up (2), pointercancel Cancel (3).
-	const up = (e) => {
+	const up = (e, cancel = e.type === "pointercancel") => {
 		const touch = s.touches.has(e.pointerId);
 		if (s.pinch && touch && s.touches.size === 2) { pinchSend(2, e); s.pinch = null; }
 		s.touches.delete(e.pointerId);
 		if (!s.down || e.pointerId !== s.pid) return;
 		s.down = false;
-		ex.nv_web_pointer(s.h, e.type === "pointercancel" ? 3 : 2, ...pos(e), mods(e), s.ptouch);
+		ex.nv_web_pointer(s.h, cancel ? 3 : 2, ...pos(e), mods(e), s.ptouch);
 	};
 	c.addEventListener("pointerup", up);
 	c.addEventListener("pointercancel", up);
+	// A Scroll's hdrag took the press (el.setPointerCapture): Cancel, as the platforms send it.
+	c.addEventListener("lostpointercapture", (e) => { if (s.alive && s.down && e.pointerId === s.pid) up(e, true); });
 	// deltaMode: 0 pixels (a touchpad's, though browsers report a mouse wheel in pixels too),
 	// 1 lines (SCROLL_LINE points each), 2 pages. Positive is down / right, as on_scroll wants;
 	// prevented only when Odin took it (a touchpad's pinch is a wheel with ctrlKey, which would zoom
@@ -520,6 +537,217 @@ function strokeStyle(argb, width, cap) {
 const POLYLINE_RUN = 32; // js_polyline's segments per stroke
 
 const SYSTEM_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+// ---- the semantics mirror (semantics_web.odin) ----
+
+// The Auto_Kind values it shows.
+const AUTO = {TEXT: 0, REGION: 1, CONTROL: 2};
+const SEM = 21; // SEM_STRIDE
+let semanticsOn = false; // nv.start's `semantics`
+
+// A canvas's recorded items as invisible elements over it: text as a span in the drawn font at the
+// drawn place, a Control as a button (named by its tooltip, else its text, else the text drawn
+// inside it after it), a link area as an <a> around the text drawn inside it. What a later Barrier
+// covers is left out. Elements are kept by what they say, so a redraw moves them and a focused
+// one keeps the focus.
+function semSync(id, p, n, tp) {
+	const s = els[id].nvCanvas;
+	if (!s) return;
+	if (!s.sem) {
+		s.sem = document.createElement("div");
+		s.sem.className = "nv-sem";
+		s.sem.addEventListener("click", (e) => semClick(s, e));
+		s.c.setAttribute("aria-hidden", "true");
+		s.wrap.append(s.sem);
+		s.semEls = new Map();
+	}
+	const f = n > 0 ? mem.loadF64Array(p, n * SEM) : null;
+	const str = (o, len) => (len > 0 ? S(tp + o, len) : "");
+	const center = (q, r) => {
+		const cx = q.x + q.w / 2, cy = q.y + q.h / 2;
+		return cx >= r.x && cy >= r.y && cx < r.x + r.w && cy < r.y + r.h;
+	};
+	const items = [];
+	for (let i = 0; i < n; i++) {
+		const b = i * SEM, kind = f[b];
+		// The box before the clip places it; a tap goes to the middle of what shows.
+		const it = {kind, x: f[b + 1], y: f[b + 2], w: f[b + 3], h: f[b + 4], at: [f[b + 5], f[b + 6]]};
+		if (kind === AUTO.TEXT) {
+			it.say = str(f[b + 11], f[b + 12]);
+			it.size = f[b + 15];
+			it.weight = f[b + 16];
+			it.italic = f[b + 17] !== 0;
+			it.family = fontFamily(f[b + 18]);
+			it.ls = f[b + 19];
+		} else if (kind === AUTO.CONTROL) {
+			it.say = str(f[b + 9], f[b + 10]) || str(f[b + 11], f[b + 12]);
+			it.type = str(f[b + 7], f[b + 8]);
+			it.value = f[b + 20]; // Auto_Value: 0 none, 1 off, 2 on
+		} else {
+			it.say = str(f[b + 13], f[b + 14]);
+		}
+		if (it.say || kind === AUTO.CONTROL) items.push(it);
+	}
+	const old = s.semEls, next = new Map(), seen = new Map(), kids = new Map([[s.sem, []]]);
+	let link = null, ctl = null; // the areas text drawn inside goes into
+	for (const it of items) {
+		let key = `${it.kind}\u0000${it.say}`;
+		const k = (seen.get(key) ?? 0) + 1;
+		seen.set(key, k);
+		key += `\u0000${k}`;
+		let el = old.get(key);
+		if (el) old.delete(key);
+		else el = semCreate(it);
+		next.set(key, el);
+		it.el = el;
+		if (ctl && !center(it, ctl)) ctl = null;
+		if (link && !center(it, link)) link = null;
+		let box = null;
+		if (it.kind === AUTO.REGION) {
+			link = it;
+			ctl = null;
+		} else if (it.kind === AUTO.CONTROL) {
+			ctl = it; // after the link it is in, not inside: a button in a link is not valid HTML
+		} else {
+			box = ctl ?? link;
+		}
+		const parent = box ? box.el : s.sem;
+		if (!kids.has(parent)) kids.set(parent, []);
+		kids.get(parent).push(el);
+		semUpdate(el, it, box ? box.x : 0, box ? box.y : 0);
+	}
+	for (const [parent, list] of kids) semOrder(parent, list); // the root first: a link is in place before its text moves in
+	// A link, or a button that has no name of its own, with no text shown in it (a row under a
+	// sticky header) says nothing: it is left out.
+	for (const it of items) {
+		if (!(it.kind === AUTO.REGION || (it.kind === AUTO.CONTROL && !it.say))) continue;
+		const display = kids.has(it.el) ? "" : "none";
+		if (it.el.style.display !== display) it.el.style.display = display;
+	}
+	for (const el of old.values()) el.remove();
+	s.semEls = next;
+}
+
+function semCreate(it) {
+	if (it.kind === AUTO.TEXT) {
+		const el = document.createElement("span");
+		el.textContent = it.say;
+		return el;
+	}
+	if (it.kind === AUTO.CONTROL) {
+		const el = document.createElement("button");
+		el.type = "button";
+		if (it.say) el.setAttribute("aria-label", it.say);
+		const role = SEM_ROLES[it.type];
+		if (role) el.setAttribute("role", role[0]);
+		return el;
+	}
+	const el = document.createElement("a");
+	el.href = it.say;
+	return el;
+}
+
+// A Control's type: its role and the attribute its value sets. Other types with a value are toggle
+// buttons (aria-pressed).
+const SEM_ROLES = {Tab: ["tab", "aria-selected"], Switch: ["switch", "aria-checked"],
+	Checkbox: ["checkbox", "aria-checked"], Radio: ["radio", "aria-checked"]};
+
+// Puts parent's children in list's order, moving only what is out of place (a moved element loses
+// the focus). Children not in the list stay after them until they go.
+function semOrder(parent, list) {
+	let at = parent.firstChild;
+	for (const el of list) {
+		if (el === at) at = at.nextSibling;
+		else parent.insertBefore(el, at);
+	}
+}
+
+// Only what changed is written; (ox, oy) is the parent box's corner. Elements move by transform,
+// so a scrolling canvas's mirror needs no layout.
+function semUpdate(el, it, ox, oy) {
+	const st = el.style, x = it.x - ox, y = it.y - oy;
+	if (el.nvX !== x || el.nvY !== y) {
+		el.nvX = x;
+		el.nvY = y;
+		semTransform(el);
+	}
+	if (el.nvH !== it.h) {
+		el.nvH = it.h;
+		st.height = `${it.h}px`;
+		if (it.kind === AUTO.TEXT) st.lineHeight = `${it.h}px`;
+	}
+	if (it.kind === AUTO.TEXT) {
+		const font = `${it.italic ? "italic" : "normal"} ${it.weight} ${it.size}px ${it.family} ${it.ls}`;
+		if (el.nvFont !== font) {
+			el.nvFont = font;
+			el.nvNat = 0;
+			st.fontStyle = it.italic ? "italic" : "normal";
+			st.fontWeight = String(it.weight);
+			st.fontSize = `${it.size}px`;
+			st.fontFamily = it.family;
+			st.letterSpacing = it.ls ? `${it.ls}px` : "";
+			semMeasureSoon(el);
+		}
+		if (el.nvW !== it.w) {
+			el.nvW = it.w;
+			if (el.nvNat > 0) semScale(el);
+		}
+	} else if (el.nvW !== it.w) {
+		el.nvW = it.w;
+		st.width = `${it.w}px`;
+	}
+	if (it.kind === AUTO.CONTROL && it.value) {
+		const attr = SEM_ROLES[it.type]?.[1] ?? "aria-pressed", on = it.value === 2 ? "true" : "false";
+		if (el.getAttribute(attr) !== on) el.setAttribute(attr, on);
+	}
+	el.nvAt = it.at;
+}
+
+// HTML text comes out a little wider or narrower than the canvas's, so a span is scaled to the
+// drawn width. New ones are measured after the next paint, when the layout is clean, all at once.
+const semPending = new Set();
+let semMeasureQueued = false;
+function semMeasureSoon(el) {
+	semPending.add(el);
+	if (semMeasureQueued) return;
+	semMeasureQueued = true;
+	requestAnimationFrame(() => setTimeout(() => {
+		semMeasureQueued = false;
+		const list = [...semPending].filter((e) => e.isConnected);
+		semPending.clear();
+		const widths = list.map((e) => e.getBoundingClientRect().width / (e.nvK || 1));
+		list.forEach((e, i) => { e.nvNat = widths[i]; semScale(e); });
+	}, 0));
+}
+
+// A face that loaded widens or narrows them too.
+function semRefitAll() {
+	for (const s of canvases) {
+		if (s.semEls) for (const el of s.semEls.values()) if (el.tagName === "SPAN") semMeasureSoon(el);
+	}
+}
+
+function semScale(el) {
+	el.nvK = el.nvNat > 0 ? el.nvW / el.nvNat : 1;
+	semTransform(el);
+}
+
+function semTransform(el) {
+	const k = el.nvK ?? 1;
+	el.style.transform = `translate(${el.nvX}px, ${el.nvY}px)${Math.abs(k - 1) > 0.002 ? ` scaleX(${k})` : ""}`;
+}
+
+// A screen reader's or the keyboard's activation is a tap at the element's centre on the canvas
+// (the pointer never reaches the mirror). A link with a modifier opens as a link.
+function semClick(s, e) {
+	const el = e.target.closest("a, button");
+	if (!el || !el.nvAt) return;
+	if (el.tagName === "A" && (e.ctrlKey || e.metaKey || e.shiftKey)) return;
+	e.preventDefault();
+	const [x, y] = el.nvAt;
+	ex.nv_web_pointer(s.h, 0, x, y, 0, 0);
+	ex.nv_web_pointer(s.h, 2, x, y, 0, 0);
+}
 
 // ---- bitmaps and fonts ----
 
@@ -752,7 +980,20 @@ const imports = {
 		el.append(el.nvText);
 		return put(el);
 	},
-	js_text: (id, p, n) => { (els[id].nvText || els[id]).textContent = S(p, n); },
+	js_text: (id, p, n) => {
+		const el = els[id];
+		if (el.nvRun) el.nvRun.data = S(p, n); // after the label's runs
+		else (el.nvText || el).textContent = S(p, n);
+	},
+	js_label_run: (id, run) => {
+		const el = els[id];
+		if (!el.nvRun) {
+			el.nvRun = document.createTextNode(el.nvText.textContent);
+			el.nvText.replaceChildren(el.nvRun);
+		}
+		el.nvText.insertBefore(els[run], el.nvRun);
+	},
+	js_remove: (id) => els[id].remove(),
 	js_style: (id, kp, kn, vp, vn) => els[id].style.setProperty(S(kp, kn), S(vp, vn)),
 	js_attr: (id, kp, kn, vp, vn) => els[id].setAttribute(S(kp, kn), S(vp, vn)),
 	js_class: (id, cp, cn, on) => {
@@ -872,6 +1113,67 @@ const imports = {
 		el.addEventListener("touchend", end(2));
 		el.addEventListener("touchcancel", end(3));
 	},
+	// A Scroll's offset (nv_web_scrolled) and, as its Scroll asks (flags 1 hdrag, 2 hwheel, 4 barrier):
+	// the primary press for nv_web_scroll_press (scroll_press), which the barrier may swallow before
+	// anything under it is pressed, and hdrag may take once it goes sideways first: the Scroll then
+	// doesn't scroll for it (touch-action: pan-y) and its click goes nowhere; a sideways wheel.
+	js_scroll_watch: (id, h, flags) => {
+		const el = els[id];
+		// A scroll event comes a frame late: not once the element (and h) is released.
+		el.addEventListener("scroll", () => { if (els[id] === el) ex.nv_web_scrolled(h); }, {passive: true});
+		const at = (e) => elPoint(el, e);
+		let swallow = false, down = null; // down: the pointer scroll_press follows
+		if (flags & 5) {
+			el.addEventListener("pointerdown", (e) => {
+				if (!e.isPrimary || e.button !== 0) return;
+				const v = ex.nv_web_scroll_press(h, 0, ...at(e));
+				swallow = v === V_SWALLOW;
+				down = v === V_WATCH ? e.pointerId : null;
+				if (swallow) e.stopPropagation();
+			}, true);
+			// A swallowed press's mousedown (a tap's too) neither focuses an input nor opens a select.
+			el.addEventListener("mousedown", (e) => {
+				if (!swallow) return;
+				e.stopPropagation();
+				e.preventDefault();
+			}, true);
+			el.addEventListener("click", (e) => {
+				if (!swallow || e.detail === 0) return; // a key's or a screen reader's click is no press
+				swallow = false;
+				e.stopPropagation();
+				e.preventDefault();
+			}, true);
+		}
+		if (flags & 1) {
+			el.style.touchAction = "pan-y";
+			el.addEventListener("pointermove", (e) => {
+				if (down !== e.pointerId) return;
+				const v = ex.nv_web_scroll_press(h, 1, ...at(e));
+				if (v === V_PASS) down = null;
+				if (v === V_TAKE) {
+					swallow = true;
+					try { el.setPointerCapture(e.pointerId); } catch (err) {}
+					for (const p of el.querySelectorAll(".nv-pressed")) p.classList.remove("nv-pressed");
+				}
+				if (v === V_TAKE || v === V_HELD) e.preventDefault();
+			}, true);
+			const end = (kind) => (e) => {
+				if (down !== e.pointerId) return;
+				ex.nv_web_scroll_press(h, kind, ...at(e));
+				down = null;
+			};
+			el.addEventListener("pointerup", end(2), true);
+			el.addEventListener("pointercancel", end(3), true);
+		}
+		if (flags & 2) {
+			el.addEventListener("wheel", (e) => {
+				if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+				const [x, y] = at(e);
+				const k = e.deltaMode === 1 ? SCROLL_LINE : e.deltaMode === 2 ? el.clientWidth : 1;
+				if (ex.nv_web_scroll_hwheel(h, x, y, e.deltaX * k)) e.preventDefault();
+			}, {passive: false});
+		}
+	},
 	js_value: (id, bp, bn) => {
 		const b = enc.encode(els[id].value);
 		if (b.length <= bn) mem.loadBytes(bp, b.length).set(b);
@@ -918,6 +1220,8 @@ const imports = {
 	js_canvas_create: canvasCreate,
 	js_canvas_redraw: (id) => canvasRedraw(els[id].nvCanvas),
 	js_canvas_focus: (id) => canvasFocus(els[id].nvCanvas),
+	js_semantics: () => semanticsOn,
+	js_sem_sync: semSync,
 	js_tip_bubble_show: tipBubbleShow,
 	js_tip_bubble_hide: tipBubbleHide,
 	js_fill_rect: (x, y, w, h, c) => fillStyle(c).fillRect(x, y, w, h),
@@ -1103,7 +1407,7 @@ const imports = {
 		}
 		fonts.push(face);
 		document.fonts.add(face);
-		face.load().then(() => { for (const s of canvases) s.ascent.clear(); sizer?.ascent.clear(); redrawAll(); ex.nv_web_fonts(); }, () => {});
+		face.load().then(() => { for (const s of canvases) s.ascent.clear(); sizer?.ascent.clear(); semRefitAll(); redrawAll(); ex.nv_web_fonts(); }, () => {});
 		return id;
 	},
 	js_font_release: (id) => {
@@ -1236,11 +1540,13 @@ async function loadAssets() {
 	}));
 }
 
-// opts: {wasm, devLog, imports}. `imports(env)`, optional, returns the app's own import modules
+// opts: {wasm, devLog, imports, semantics}. `imports(env)`, optional, returns the app's own import modules
 // ({"app": {js_x: (...) => ...}}) for its `foreign import x "app"` blocks; `env` gives them the
 // memory (env.mem, odin.js's WasmMemoryInterface: loadString / loadBytes) and, once instantiated,
-// the wasm's exports (env.exports()), so they can call the app's @(export) procs.
+// the wasm's exports (env.exports()), so they can call the app's @(export) procs. `semantics`
+// mirrors what the canvases draw as invisible elements (semSync).
 async function start(opts) {
+	semanticsOn = !!opts.semantics;
 	// The wasm downloads (and compiles, see instantiate) while the assets load.
 	const wasm = fetch(opts.wasm);
 	const loaded = loadAssets();
@@ -1274,6 +1580,6 @@ async function start(opts) {
 
 // liveElements: the ids nv holds, for spotting a leak from the console (it returns to the same
 // number after a push and pop).
-window.nv = {start, liveElements: () => els.length - 1 - freeIds.length};
+window.nv = {start, adopt, liveElements: () => els.length - 1 - freeIds.length};
 
 })();

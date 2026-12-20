@@ -38,7 +38,7 @@ import "core:math"
 _canvas_init :: proc(h: ^Canvas_State) {
 	env := g_android.env
 
-	v := nv_canvas_view_new(env, g_android.activity, i64(uintptr(h)), h.canvas.on_key != nil)
+	v := nv_canvas_view_new(env, g_android.activity, i64(uintptr(h)), h.canvas.on_key != nil, canvas_passive(h.canvas))
 
 	fill := paint_new(env, ANDROID_ANTI_ALIAS_FLAG)
 	stroke := paint_new(env, ANDROID_ANTI_ALIAS_FLAG)

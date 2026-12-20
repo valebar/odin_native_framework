@@ -104,6 +104,7 @@ foreign gdi32 {
 	GdiFlush :: proc() -> win.BOOL ---
 	GetTextExtentExPointW :: proc(hdc: win.HDC, lpszString: win.LPCWSTR, cchString, nMaxExtent: i32, lpnFit: ^i32, lpnDx: [^]i32, lpSize: ^win.SIZE) -> win.BOOL ---
 	ExtTextOutW :: proc(hdc: win.HDC, x, y: i32, options: u32, lprect: ^win.RECT, lpString: win.LPCWSTR, c: u32, lpDx: [^]i32) -> win.BOOL ---
+	GetTextColor :: proc(hdc: win.HDC) -> win.COLORREF ---
 }
 
 @(private) g_windows: struct {

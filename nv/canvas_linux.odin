@@ -14,7 +14,7 @@ import "core:strings"
 @(private)
 _canvas_init :: proc(h: ^Canvas_State) {
 	// GTK 3's Wayland GL canvas can't show what lies under it: an overlay (no input) draws with cairo.
-	if h.canvas.gpu && h.canvas.on_pointer == nil && h.canvas.on_scroll == nil && h.canvas.on_key == nil && wl_gl_active() do h.canvas.gpu = false
+	if h.canvas.gpu && canvas_passive(h.canvas) && wl_gl_active() do h.canvas.gpu = false
 	if h.canvas.see_through do h.canvas.gpu = false // the GL area has no alpha: opaque
 	if h.canvas.gpu {
 		gl_canvas_init(h)
@@ -24,7 +24,7 @@ _canvas_init :: proc(h: ^Canvas_State) {
 	area := canvas_area_new(h) // drawn by on_canvas_draw
 	gtk_widget_set_hexpand(area, true)
 	gtk_widget_set_vexpand(area, true)
-	canvas_add_controllers(h, area)
+	canvas_input(h, area)
 
 	// The canvas holds its own reference, so a pending tick can still be removed when the scope dies.
 	g_object_ref_sink(area)
@@ -32,6 +32,12 @@ _canvas_init :: proc(h: ^Canvas_State) {
 
 	h.root = View(area)
 	h.view = area
+}
+
+// The area's input controllers; a passive canvas is no pointer target: what is under it gets the press.
+canvas_input :: proc(h: ^Canvas_State, area: ^GtkWidget) {
+	if canvas_passive(h.canvas) do gx_widget_set_can_target(area, false)
+	else do canvas_add_controllers(h, area)
 }
 
 // Per-canvas redraw state (Canvas_State.extra, in the page's arena).

@@ -45,7 +45,7 @@ import "core:time"
 View :: distinct rawptr
 
 // A widget's view, to embed in a Row / Column / Stack / Container / Dialog / Scaffold.
-view :: proc{list_view, label_view, input_view, button_view, toggle_view, select_view, slider_view, segmented_view, canvas_view, canvas_list_view, image_view, native_view, progress_view, container_view, layout_view, scroll_view, stack_view, scaffold_view, flex_view, widget_view}
+view :: proc{list_view, label_view, input_view, button_view, toggle_view, select_view, slider_view, segmented_view, canvas_view, canvas_list_view, view_list_view, image_view, native_view, progress_view, container_view, layout_view, scroll_view, stack_view, scaffold_view, flex_view, widget_view}
 
 // A widget, page or dialog, as the app holds it: an index into a table and the generation it was made
 // in, so a handle kept past its page or dialog is told apart from whatever took its slot. Every proc
@@ -1187,6 +1187,48 @@ Scroll :: struct {
 	user:               rawptr, // build's and on_refresh's
 	refresh_color:      Color, // the indicator's arc; alpha 0 = the palette's accent
 	refresh_background: Color, // its circle; alpha 0 = #FAFAFA
+	// Optional, as Canvas_List's, in content points. A press (touch or mouse) that goes sideways past
+	// the slop, more than down and before the Scroll scrolled, asks `hdrag` (start true, where it went
+	// down); true takes it: the press under it is cancelled, the Scroll doesn't scroll, each move
+	// reports its dx and hdrag_end the release. `hwheel`: a touchpad's or a wheel's sideways scroll
+	// (true: taken). `barrier`: a press went down there; true swallows it (nothing under it is
+	// pressed), the Scroll still scrolls.
+	hdrag:     proc(user: rawptr, x, y, dx: f64, start: bool) -> bool,
+	hdrag_end: proc(user: rawptr, cancelled: bool),
+	hwheel:    proc(user: rawptr, x, y, dx: f64) -> bool,
+	barrier:   proc(user: rawptr, x, y: f64) -> bool,
+}
+
+// How far a press moves sideways before Scroll.hdrag hears of it (points / dp).
+@(private) SCROLL_HDRAG_SLOP :: 10.0
+
+// What a backend does with a press event it gave scroll_press (NvScrollView's and nv.js's ints).
+@(private) Press_Verdict :: enum i32 {
+	Pass,    // the platform's, and so is the rest of the press: no need to give more of it
+	Watch,   // the platform's for now: give its moves and its end
+	Swallow, // the barrier's, from the Down on: nothing under the Scroll hears of it (the Scroll still scrolls)
+	Take,    // hdrag's from this move on: cancel the press under the Scroll and the Scroll's own drag
+	Held,    // hdrag's: the platform doesn't see this event; give the rest
+}
+
+// The press scroll_press follows: the primary pointer's (a touch, a pen or the left button).
+@(private) Scroll_Press :: struct {
+	at:        [2]f64, // where it went down, viewport points
+	last_x:    f64,    // the last move's x
+	offset:    f64,    // the Scroll's offset then: moved, the press is the Scroll's
+	watching:  bool,   // hdrag may still take it
+	taken:     bool,   // hdrag has it
+	swallowed: bool,   // the barrier has it
+}
+
+// The hooks a backend watches for: 1 hdrag, 2 hwheel, 4 barrier (NvScrollView's and nv.js's flags).
+@(private)
+scroll_hook_flags :: proc(h: ^Scroll_State) -> int {
+	flags := 0
+	if h.scroll.hdrag != nil do flags |= 1
+	if h.scroll.hwheel != nil do flags |= 2
+	if h.scroll.barrier != nil do flags |= 4
+	return flags
 }
 
 Scroll_Handle :: Handle(Scroll_State)
@@ -1219,6 +1261,8 @@ Scroll_Handle :: Handle(Scroll_State)
 	drag_top:     bool,    // backend: the drag under way began at the top, so it may pull
 	drag_pull:    bool,    // backend: and went down past PULL_SLOP: the pull's
 	drag_y:       f64,     // backend: where it began, or how far it went
+	list:         ^View_List_State, // the View_List this scrolls, else nil
+	press:        Scroll_Press,
 }
 
 // What _scroll_update re-applies: the content size (h.content in h.viewport), the offset (h.offset).
@@ -1263,12 +1307,7 @@ scroll_create :: proc(s: Scroll, loc := #caller_location) -> Scroll_Handle {
 // Builds the child in a new scope of its own (part of the Scroll's, so a pop detaches it too).
 @(private)
 scroll_build :: proc(h: ^Scroll_State) {
-	sc := scope_new()
-	sc.parent = h.scope
-	h.child_scope = sc
-	outer := g_scope_override
-	g_scope_override = sc
-	defer g_scope_override = outer
+	h.child_scope, _ = scope_child_begin(h.scope)
 	callback_in(h.slot, "build")
 	h.building = true
 	child := h.scroll.build(h.scroll.user, handle_of(h))
@@ -1287,9 +1326,7 @@ scroll_rebuild :: proc(handle: Scroll_Handle, loc := #caller_location) {
 	assert(h.scroll.build != nil, "nv.scroll_rebuild: the Scroll has no build", loc = loc)
 	assert(!h.building, "nv.scroll_rebuild inside the Scroll's own build", loc = loc)
 	old, old_scope := h.scroll.child, h.child_scope
-	old_scope.detached = true
-	menu_close_scope(old_scope)
-	old_scope.parent = nil // it may outlive the Scroll's scope (retired later)
+	scope_child_detach(old_scope)
 	scroll_build(h)
 	if k, is := &g_nodes[h.root].kind.(Node_Scroll); is do k.child = h.child_node
 	g_layout_dirty = true
@@ -1324,6 +1361,105 @@ scroll_pull_notify :: proc(h: ^Scroll_State, kind: Pointer, pull: f64) {
 			h.scroll.on_refresh(h.scroll.user)
 		}
 	}
+}
+
+// Called by the backends whenever the platform's offset moved (the user, a fling, scroll_to): a
+// View_List's cue.
+@(private)
+scroll_scrolled :: proc(h: ^Scroll_State) {
+	if h.list == nil || !scope_live(h.scope) do return
+	callback_enter()
+	defer callback_exit()
+	view_list_scrolled(h.list)
+}
+
+// Called by the backends with Scroll.barrier or .hdrag set, for the primary press over the
+// Scroll's content (viewport points); the verdict says what the platform does with the event. Down
+// asks the barrier (Swallow), else hdrag watches the press (Watch); `barrier` false: the backend
+// asked it already (scroll_press_barrier). A watched press whose move goes sideways past `slop`,
+// more than down, before the Scroll scrolled (its offset moved, its pull began, or `scrolled`: the
+// platform's own drag began or a child claimed the press) asks hdrag, which may Take it: each move
+// then reports its dx, and the Up or Cancel hdrag_end. A Down ends a taken press whose end never
+// came. Once the Scroll's page is gone the app hears nothing more, but the verdicts go on.
+@(private)
+scroll_press :: proc(h: ^Scroll_State, kind: Pointer, x, y: f64, scrolled := false, slop := SCROLL_HDRAG_SLOP, barrier := true) -> Press_Verdict {
+	p := &h.press
+	live := scope_live(h.scope)
+	callback_enter()
+	defer callback_exit()
+	switch kind {
+	case .Down:
+		if p.taken do scroll_hdrag_end(h, true)
+		p^ = {}
+		if barrier && scroll_press_barrier(h, x, y) do return .Swallow
+		if h.scroll.hdrag == nil || !live do return .Pass
+		p^ = {at = {x, y}, last_x = x, offset = g_backend.scroll_offset(h), watching = true}
+		return .Watch
+	case .Move:
+		if p.swallowed do return .Swallow
+		if !p.watching && !p.taken do return .Pass
+		dx := x - p.last_x
+		p.last_x = x
+		if !live {
+			p.watching = false
+			return p.taken ? .Held : .Pass
+		}
+		off := g_backend.scroll_offset(h)
+		if p.taken {
+			callback_in(h.slot, "hdrag")
+			h.scroll.hdrag(h.scroll.user, x, y + off, dx, false)
+			return .Held
+		}
+		ax, ay := abs(x - p.at.x), abs(y - p.at.y)
+		if scrolled || h.drag_pull || off != p.offset || (ay > slop && ay >= ax) {
+			p.watching = false // the Scroll's
+			return .Pass
+		}
+		if ax <= slop || ax <= ay do return .Watch
+		p.watching = false
+		callback_in(h.slot, "hdrag")
+		if !h.scroll.hdrag(h.scroll.user, p.at.x, p.at.y + off, 0, true) do return .Pass
+		p.taken = true
+		if scope_live(h.scope) do h.scroll.hdrag(h.scroll.user, x, y + off, dx, false) // the start may have popped the page
+		return .Take
+	case .Up, .Cancel:
+		taken, swallowed := p.taken, p.swallowed
+		if taken do scroll_hdrag_end(h, kind == .Cancel)
+		p^ = {}
+		return taken ? .Held : swallowed ? .Swallow : .Pass
+	}
+	return .Pass
+}
+
+// The barrier's answer for a press going down at x, y (viewport points); true swallows the press.
+@(private)
+scroll_press_barrier :: proc(h: ^Scroll_State, x, y: f64) -> bool {
+	if h.scroll.barrier == nil || !scope_live(h.scope) do return false
+	callback_enter()
+	defer callback_exit()
+	callback_in(h.slot, "barrier")
+	if !h.scroll.barrier(h.scroll.user, x, y + g_backend.scroll_offset(h)) do return false
+	h.press.watching, h.press.swallowed = false, true
+	return true
+}
+
+// hdrag lets go of the press it took.
+@(private = "file")
+scroll_hdrag_end :: proc(h: ^Scroll_State, cancelled: bool) {
+	h.press.taken = false
+	if h.scroll.hdrag_end == nil || !scope_live(h.scope) do return
+	callback_in(h.slot, "hdrag_end")
+	h.scroll.hdrag_end(h.scroll.user, cancelled)
+}
+
+// Called by the backends with Scroll.hwheel set: a sideways scroll of dx at x, y (viewport points).
+@(private)
+scroll_hwheel_notify :: proc(h: ^Scroll_State, x, y, dx: f64) -> bool {
+	if h.scroll.hwheel == nil || !scope_live(h.scope) do return false
+	callback_enter()
+	defer callback_exit()
+	callback_in(h.slot, "hwheel")
+	return h.scroll.hwheel(h.scroll.user, x, y + g_backend.scroll_offset(h), dx)
 }
 
 // The indicator as its state is now: the canvas placed at the circle (clipped at the Scroll's
@@ -1402,6 +1538,16 @@ Label :: struct {
 	style:   Text_Style,
 	align:   Text_Align,
 	wrap:    bool,
+	// With wrap: at most this many lines, the last cut with an ellipsis; 0 = no limit.
+	max_lines: int,
+	// Runs before `text`, each in its style over the label's (zero fields inherit); copied, fixed
+	// at creation (label_set_text replaces only `text`).
+	spans:   []Text_Span,
+}
+
+Text_Span :: struct {
+	text:  string,
+	style: Text_Style,
 }
 
 // Where text sits across its frame; Start and End follow the reading direction.
@@ -1425,6 +1571,14 @@ label_create :: proc(l: Label, loc := #caller_location) -> Label_Handle {
 	h.label.text = strings.clone(l.text, nv_heap())
 	h.label.style = text_style_merge(l.style, l.heading ? g_theme.heading : g_theme.body)
 	font_retain(h.label.style.font)
+	h.label.spans = nil // never the app's slice: label_dispose frees it
+	if len(l.spans) > 0 {
+		h.label.spans = make([]Text_Span, len(l.spans), nv_heap())
+		for sp, i in l.spans {
+			h.label.spans[i] = {strings.clone(sp.text, nv_heap()), text_style_merge(sp.style, h.label.style)}
+			font_retain(h.label.spans[i].style.font)
+		}
+	}
 	scope_on_dispose(label_dispose, h)
 	g_backend.label_init(h)
 	n := node_new_measured(h.root)
@@ -1442,11 +1596,26 @@ label_wrap_height :: proc(n: ^Node, width: f64) -> f64 {
 	return g_backend.label_measure_wrapped((^Label_State)(n.kind.(Node_Leaf).user), width)
 }
 
+// The spans' text, then `text`.
+@(private)
+label_full_text :: proc(h: ^Label_State, allocator := context.allocator) -> string {
+	if len(h.label.spans) == 0 do return strings.clone(h.label.text, allocator)
+	b := strings.builder_make(allocator)
+	for sp in h.label.spans do strings.write_string(&b, sp.text)
+	strings.write_string(&b, h.label.text)
+	return strings.to_string(b)
+}
+
 @(private)
 label_dispose :: proc(data: rawptr) {
 	h := (^Label_State)(data)
 	delete(h.label.text, nv_heap())
 	font_free(h.label.style.font)
+	for sp in h.label.spans {
+		delete(sp.text, nv_heap())
+		font_free(sp.style.font)
+	}
+	delete(h.label.spans, nv_heap())
 }
 
 @(private)
@@ -1761,7 +1930,8 @@ Canvas :: struct {
 	on_scroll:  proc(user: rawptr, dx, dy: f64),             // optional
 	user:       rawptr,
 	// Drawn on the GPU where the backend can (Linux: OpenGL through nanovg); elsewhere a plain
-	// canvas. Without on_pointer / on_scroll it is not a pointer target: what is under it gets them.
+	// canvas. Without on_pointer, on_scroll, on_scale or on_key it is not a pointer target: what is
+	// under it gets the press (canvas_passive).
 	gpu:        bool,
 	// Optional: a pinch, two fingers on a touch screen or a touchpad's magnify / rotate. Down as it
 	// starts, Move as it changes, Up when it ends; `scale` and `vscale` (the fingers' vertical
@@ -2159,6 +2329,12 @@ canvas_draw_notify :: proc(h: ^Canvas_State, native: rawptr, width, height: f64,
 	painter_pop_all(&p)
 	if rec do g_auto.canvas = nil
 	tip_draw_end(h, tracking)
+}
+
+// No pointer, scroll, pinch or key: not a pointer target, what is under it gets the press.
+@(private)
+canvas_passive :: proc "contextless" (c: Canvas) -> bool {
+	return c.on_pointer == nil && c.on_scroll == nil && c.on_scale == nil && c.on_key == nil
 }
 
 // Called by the backends for a press (see Pointer); `touch`: a finger's, which can long-press a
@@ -3919,11 +4095,13 @@ automation_enabled :: proc "contextless" () -> bool {
 // desktops' native tooltip) or after a long press (a bubble), as Flutter's Tooltip, for the topmost
 // such area at the pointer that no later `.Barrier` covers. A `cursor` likewise sets the mouse
 // cursor over the area (Flutter's MouseRegion), the topmost such area's (cursor.odin).
-auto_region :: proc(p: ^Painter, kind: Auto_Kind, x, y, w, h: f64, type := "", key := "", tooltip := "", text := "", value := Auto_Value.None, scroll := Auto_Scroll{}, cursor := Cursor.Default, loc := #caller_location) {
+// A `link` is the URL a tap on the area opens (a row's article); the web's semantics mirror
+// (nv.start's `semantics`) shows it as a link, elsewhere it is only recorded.
+auto_region :: proc(p: ^Painter, kind: Auto_Kind, x, y, w, h: f64, type := "", key := "", tooltip := "", text := "", value := Auto_Value.None, scroll := Auto_Scroll{}, cursor := Cursor.Default, link := "", loc := #caller_location) {
 	if tooltip != "" || cursor != .Default || kind == .Barrier do tip_record(p, {x, y, w, h}, tooltip, cursor, kind == .Barrier)
 	if !g_auto.on do return
 	assert(kind == .Region || kind == .Control || kind == .Scrollable || kind == .Barrier, "auto_region: a region kind", loc = loc)
-	auto_record(p, kind, {x, y, w, h}, type, key, tooltip, text, value, scroll)
+	auto_record(p, kind, {x, y, w, h}, type, key, tooltip, text, value, scroll, link = link)
 }
 
 // Tags a view for automation_snapshot, as a type (a page's body: "LivePage"), a key or a tooltip.
@@ -3970,7 +4148,7 @@ automation_snapshot :: proc(allocator := context.allocator) -> []Auto_Element {
 		switch w.kind {
 		case .Label:
 			h := (^Label_State)(w.ptr)
-			append(&out, Auto_Element{kind = .Label, text = strings.clone(h.label.text, allocator), rect = r, view = w.root})
+			append(&out, Auto_Element{kind = .Label, text = label_full_text(h, allocator), rect = r, view = w.root})
 		case .Button:
 			h := (^Button_State)(w.ptr)
 			if !scope_live(h.scope) do continue
@@ -4027,7 +4205,9 @@ automation_snapshot :: proc(allocator := context.allocator) -> []Auto_Element {
 	// A canvas's items are contiguous in draw order, so its later barriers follow e.
 	for &e, i in out {
 		x, y := e.rect[0] + e.rect[2] / 2, e.rect[1] + e.rect[3] / 2
-		hv := g_auto_backend.hit(x, y, e.kind != .Label)
+		// Drawn on a canvas that isn't a pointer target: shown on top is enough, a tap goes through.
+		through := e.canvas != nil && canvas_passive((^Canvas_State)(e.canvas).canvas)
+		hv := g_auto_backend.hit(x, y, e.kind != .Label && !through)
 		e.hit = hv != nil && (hv == e.view || g_auto_backend.within(hv, e.view))
 		if !e.hit || e.canvas == nil || e.kind == .Barrier do continue
 		for b in out[i + 1:] {

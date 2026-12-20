@@ -20,6 +20,8 @@ test_lite_matches_core_fmt :: proc(t: ^testing.T) {
 	Case :: struct { format: string, args: []any }
 	cases := []Case{
 		{"plain %% text", nil},
+		{`{{"type":"Point","coordinates":[%.7f,%.7f]}}`, {14.5, 46.05}},
+		{"a }} b } c {{", nil},
 		{"%s and %s", {"a", "b"}},
 		{"%d %d %d", {7, -12, i64(9_000_000_000)}},
 		{"%d %d %d", {u8(255), u16(65535), u32(4_000_000_000)}},

@@ -9,7 +9,8 @@ package nvfmt
 // arrays and slices of those as core:fmt does; floats in their shortest form, %f with 3 decimals
 // by default. Unlike core:fmt, a verb that does not fit its argument prints the value anyway,
 // extra arguments are dropped, other types print as `<?>`, and %q escapes only control
-// characters, `"` and `\`.
+// characters, `"` and `\`. `{{` and `}}` print one brace, as in core:fmt; its `{}` verbs are not
+// supported (a lone `{` prints as written).
 
 import "base:runtime"
 import "core:strconv"
@@ -21,6 +22,11 @@ lite_sbprintf :: proc(b: ^strings.Builder, format: string, args: ..any) -> strin
 	for i < len(format) {
 		c := format[i]
 		i += 1
+		if (c == '{' || c == '}') && i < len(format) && format[i] == c {
+			strings.write_byte(b, c)
+			i += 1
+			continue
+		}
 		if c != '%' || i >= len(format) {
 			strings.write_byte(b, c)
 			continue

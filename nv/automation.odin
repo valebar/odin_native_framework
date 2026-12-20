@@ -7,6 +7,7 @@ package nv
 import "base:runtime"
 import "core:math"
 import "core:strings"
+import "core:time"
 
 Auto_Backend :: struct {
 	window:     proc() -> [4]f64,                     // the window's rect: 0, 0, width, height
@@ -50,8 +51,13 @@ Auto_Tag :: struct {
 
 // What a canvas's last draw recorded: the items and their strings, reused by the next draw.
 Auto_Canvas :: struct {
-	items: [dynamic]Auto_Item,
-	text:  [dynamic]u8,
+	items:    [dynamic]Auto_Item,
+	text:     [dynamic]u8,
+	// The web's semantics mirror (semantics_web.odin): a hash of what it shows, a hash of the last
+	// draw's scroll offsets, and when they last moved ({} = settled, no timer pending).
+	mirrored: u64,
+	scrolled: u64,
+	moved:    time.Tick,
 }
 
 Auto_Item :: struct {
@@ -59,7 +65,9 @@ Auto_Item :: struct {
 	value:  Auto_Value,
 	scroll: Auto_Scroll,
 	rect:   [4]f64,     // canvas points, after the transforms, inside the clip
-	strs:   [4][2]i32,  // type, key, tooltip, text: offset and length in Auto_Canvas.text
+	whole:  [4]f64,     // rect before the clip
+	strs:   [5][2]i32,  // type, key, tooltip, text, link: offset and length in Auto_Canvas.text
+	style:  Text_Style, // .Text: as drawn
 }
 
 // The transform and clip of a pushed level during a canvas draw (g_frames).
@@ -292,15 +300,16 @@ auto_bounds :: proc "contextless" (m: [6]f64, r: [4]f64) -> [4]f64 {
 	return {x0, y0, x1 - x0, y1 - y0}
 }
 
-auto_record :: proc(p: ^Painter, kind: Auto_Kind, r: [4]f64, type, key, tooltip, text: string, value := Auto_Value.None, scroll := Auto_Scroll{}, angle: f64 = 0) {
+auto_record :: proc(p: ^Painter, kind: Auto_Kind, r: [4]f64, type, key, tooltip, text: string, value := Auto_Value.None, scroll := Auto_Scroll{}, angle: f64 = 0, link := "", style := Text_Style{}) {
 	c := g_auto.canvas
 	if c == nil || p.h.auto != c do return
 	f := g_frames.f[p.clips]
 	m := angle == 0 ? f.m : auto_mul(f.m, auto_turn(r[0], r[1], angle, 1, 1)) // draw_text_rotated: about its top-left
-	box := auto_intersect(auto_bounds(m, r), f.clip)
+	whole := auto_bounds(m, r)
+	box := auto_intersect(whole, f.clip)
 	if box[2] <= 0 || box[3] <= 0 do return
-	it := Auto_Item{kind = kind, value = value, scroll = scroll, rect = box}
-	for s, i in ([4]string{type, key, tooltip, text}) {
+	it := Auto_Item{kind = kind, value = value, scroll = scroll, rect = box, whole = whole, style = style}
+	for s, i in ([5]string{type, key, tooltip, text, link}) {
 		it.strs[i] = {i32(len(c.text)), i32(len(s))}
 		append(&c.text, s)
 	}
@@ -310,6 +319,7 @@ auto_record :: proc(p: ^Painter, kind: Auto_Kind, r: [4]f64, type, key, tooltip,
 // draw_text's record: its line box.
 auto_text :: proc(p: ^Painter, text: string, x, y: f64, s: Text_Style, angle: f64 = 0) {
 	if p.h.auto != g_auto.canvas || len(strings.trim_space(text)) == 0 do return
+	if p.h.auto.moved != {} do return // web: a scroll settles, the mirror waits and its redraw records the text
 	w, h := measure_text(p, text, s)
-	auto_record(p, .Text, {x, y, w, h}, "", "", "", text, angle = angle)
+	auto_record(p, .Text, {x, y, w, h}, "", "", "", text, angle = angle, style = s)
 }

@@ -73,6 +73,31 @@ scope_new :: proc() -> ^Scope {
 	return s
 }
 
+// A new scope inside `parent` (a pop detaches it too), current until the caller's block ends: a
+// part of a page built anew (Scroll.build, a View_List row).
+@(private, deferred_out = scope_child_end)
+scope_child_begin :: proc(parent: ^Scope) -> (sc, outer: ^Scope) {
+	sc = scope_new()
+	sc.parent = parent
+	outer = g_scope_override
+	g_scope_override = sc
+	return
+}
+
+@(private)
+scope_child_end :: proc(_, outer: ^Scope) {
+	g_scope_override = outer
+}
+
+// Takes such a part out: its widgets call the app no more, and it may outlive its parent (retired
+// once its views are gone).
+@(private)
+scope_child_detach :: proc(sc: ^Scope) {
+	sc.detached = true
+	menu_close_scope(sc)
+	sc.parent = nil
+}
+
 @(private)
 scope_allocator :: proc(s: ^Scope) -> mem.Allocator {
 	return scope_arena_allocator(&s.arena)

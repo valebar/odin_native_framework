@@ -234,17 +234,25 @@ android_set_title :: proc(env: JNI_Env, title: string) {
 // own); a local ref.
 @(private)
 android_styled_text :: proc(env: JNI_Env, text: string, s: Text_Style, bold: bool) -> jobject {
-	SPAN_EXCLUSIVE_EXCLUSIVE :: 33
 	str := spannable_string_new(env, text)
 	if s.font == nil do return str
-	if tf := android_style_typeface(env, s, bold); tf != nil {
-		n := 0 // UTF-16 units
-		for r in text do n += r >= 0x10000 ? 2 : 1
-		span := typeface_span_new(env, tf)
-		spannable_set_span(env, str, span, 0, n, SPAN_EXCLUSIVE_EXCLUSIVE)
-		jni_delete_local_ref(env, span)
-	}
+	if tf := android_style_typeface(env, s, bold); tf != nil do android_set_span(env, str, typeface_span_new(env, tf), 0, android_utf16_len(text))
 	return str
+}
+
+// A string's length in Java's UTF-16 units.
+@(private)
+android_utf16_len :: proc "contextless" (s: string) -> (n: int) {
+	for r in s do n += r >= 0x10000 ? 2 : 1
+	return
+}
+
+// Sets `span` (a local ref, deleted) on units start ..< end of a Spannable.
+@(private)
+android_set_span :: proc "contextless" (env: JNI_Env, str, span: jobject, start, end: int) {
+	SPAN_EXCLUSIVE_EXCLUSIVE :: 33
+	spannable_set_span(env, str, span, start, end, SPAN_EXCLUSIVE_EXCLUSIVE)
+	jni_delete_local_ref(env, span)
 }
 
 // onCreateOptionsMenu: fills the (empty) menu with the top page's actions.

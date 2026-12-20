@@ -11,6 +11,7 @@ package nv
 
 import "base:intrinsics"
 import NS "core:sys/darwin/Foundation"
+import OBJC "core:sys/darwin/ObjectiveC"
 import AK "vendor:darwin/AppKit"
 
 @(private) canvas_class: NS.Class
@@ -21,6 +22,7 @@ _canvas_init :: proc(h: ^Canvas_State) {
 		{"drawRect:", auto_cast canvas_draw_rect, "v@:{CGRect={CGPoint=dd}{CGSize=dd}}"},
 		{"isFlipped", auto_cast canvas_yes, "B@:"},
 		{"acceptsFirstMouse:", auto_cast canvas_yes, "B@:@"},
+		{"hitTest:", auto_cast canvas_hit_test, "@@:{CGPoint=dd}"},
 		{"mouseDown:", auto_cast canvas_mouse_down, "v@:@"},
 		{"mouseDragged:", auto_cast canvas_mouse_dragged, "v@:@"},
 		{"mouseUp:", auto_cast canvas_mouse_up, "v@:@"},
@@ -114,7 +116,15 @@ canvas_mouse_dragged :: proc "c" (self: NS.id, _: NS.SEL, e: NS.id) {
 @(private)
 canvas_mouse_up :: proc "c" (self: NS.id, _: NS.SEL, e: NS.id) {
 	canvas_cursor_event(self, e)
-	canvas_mouse(self, e, .Up)
+	canvas_mouse(self, e, g_press_taken ? .Cancel : .Up) // a Scroll's hdrag took the press
+}
+
+// A passive canvas (canvas_passive) is never hit: the click goes to the view under it.
+@(private)
+canvas_hit_test :: proc "c" (self: NS.id, cmd: NS.SEL, p: NS.Point) -> NS.id {
+	if canvas_passive(objc_handle(self, Canvas_State).canvas) do return nil
+	sup := OBJC.objc_super{receiver = self, super_class = OBJC.class_getSuperclass(canvas_class)}
+	return (proc "c" (^OBJC.objc_super, NS.SEL, NS.Point) -> NS.id)(rawptr(OBJC.objc_msgSendSuper))(&sup, cmd, p)
 }
 
 @(private)

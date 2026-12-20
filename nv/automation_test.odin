@@ -32,7 +32,7 @@ auto_fixture_page :: proc(user: rawptr, _: Page_Handle) -> View {
 			transform_push(p, 100, 50, math.PI / 2) // a quarter turn about (100, 50)
 			auto_region(p, .Control, 100, 50, 20, 10, tooltip = "Turned")
 			transform_pop(p)
-			auto_region(p, .Region, 0, 0, 60, 40, type = "Card", key = "card")
+			auto_region(p, .Region, 0, 0, 60, 40, type = "Card", key = "card", link = "https://example.com/card")
 			if f.barrier do auto_region(p, .Barrier, 0, 0, 200, 100)
 		},
 		on_pointer = proc(user: rawptr, kind: Pointer, x, y: f64) {
@@ -133,6 +133,35 @@ test_automation_snapshot :: proc(t: ^testing.T) {
 	canvas_draw_notify(f.canvas, nil, 200, 100)
 	els = automation_snapshot(context.temp_allocator)
 	if p := auto_find(els, "plain"); testing.expect(t, p != nil) do testing.expect(t, !p.hit)
+}
+
+// What the web's semantics mirror reads from a draw's record: a text's style and its box before
+// the clip, an area's link.
+@(test)
+test_automation_record_mirror :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	f: Auto_Fixture
+	defer auto_test_end(&f)
+	auto_test_begin(&f)
+	run({title = "A", build = auto_fixture_page, user = &f})
+	canvas_draw_notify(f.canvas, nil, 200, 100)
+
+	c := f.canvas.auto
+	cut, card := false, false
+	for it in c.items {
+		if it.kind == .Text && auto_str(c, it.strs[3], context.temp_allocator) == "cut" {
+			cut = true
+			testing.expect_value(t, it.rect, [4]f64{40, 0, 10, 15})
+			testing.expect_value(t, it.whole, [4]f64{40, 0, 24, 15})
+			testing.expect_value(t, it.style.size, 15)
+		}
+		if it.kind == .Region {
+			card = true
+			testing.expect_value(t, auto_str(c, it.strs[4], context.temp_allocator), "https://example.com/card")
+		}
+	}
+	testing.expect(t, cut && card)
 }
 
 @(test)

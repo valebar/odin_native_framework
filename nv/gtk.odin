@@ -236,6 +236,7 @@ foreign gtk {
 	gtk_event_controller_set_propagation_phase :: proc(controller: ^GtkEventController, phase: GtkPropagationPhase) ---
 	gtk_event_controller_get_widget            :: proc(controller: ^GtkEventController) -> ^GtkWidget ---
 	gtk_gesture_single_set_touch_only          :: proc(gesture: ^GtkEventController, touch_only: gboolean) ---
+	gtk_gesture_single_get_current_sequence    :: proc(gesture: ^GtkEventController) -> rawptr --- // nil: the pointer's
 	gtk_gesture_set_state                      :: proc(gesture: ^GtkEventController, state: i32) -> gboolean --- // GtkEventSequenceState
 	gtk_widget_set_tooltip_text  :: proc(widget: ^GtkWidget, text: cstring) ---
 	gtk_widget_set_has_tooltip   :: proc(widget: ^GtkWidget, has: gboolean) ---
@@ -267,6 +268,7 @@ foreign gtk {
 	gtk_label_set_text      :: proc(label: ^GtkWidget, str: cstring) ---
 	gtk_label_set_xalign    :: proc(label: ^GtkWidget, xalign: f32) ---
 	gtk_label_set_ellipsize :: proc(label: ^GtkWidget, mode: PangoEllipsizeMode) ---
+	gtk_label_set_lines     :: proc(label: ^GtkWidget, lines: i32) --- // 3.10
 	gtk_label_set_justify   :: proc(label: ^GtkWidget, jtype: GtkJustification) ---
 	gtk_label_set_attributes :: proc(label: ^GtkWidget, attrs: ^PangoAttrList) ---
 	gtk_entry_set_attributes :: proc(entry: ^GtkWidget, attrs: ^PangoAttrList) ---
@@ -409,6 +411,8 @@ foreign pango {
 	pango_attr_size_new_absolute :: proc(size: i32) -> ^PangoAttribute --- // device units × PANGO_SCALE
 	pango_attr_weight_new        :: proc(weight: i32) -> ^PangoAttribute ---
 	pango_attr_style_new         :: proc(style: i32) -> ^PangoAttribute ---
+	pango_attr_foreground_new       :: proc(red, green, blue: u16) -> ^PangoAttribute ---
+	pango_attr_foreground_alpha_new :: proc(alpha: u16) -> ^PangoAttribute --- // 1.38
 	pango_layout_get_pixel_size  :: proc(layout: rawptr, width, height: ^i32) ---
 	pango_attr_letter_spacing_new :: proc(spacing: i32) -> ^PangoAttribute --- // × PANGO_SCALE
 	pango_context_get_font_description :: proc(ctx: rawptr) -> rawptr --- // PangoFontDescription*, the context's

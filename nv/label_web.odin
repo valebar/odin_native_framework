@@ -18,6 +18,16 @@ _label_init :: proc(h: ^Label_State) {
 	if l.style.letter_spacing != 0 do js_style(label, "letter-spacing", web_px(l.style.letter_spacing))
 	if l.style.line_height > 0 do js_style(label, "line-height", fmt.tprint(l.style.line_height)) // unitless: × the font size
 	if l.wrap do js_class(label, "nv-wrap", true)
+	if l.wrap && l.max_lines > 0 {
+		js_class(label, "nv-clamp", true)
+		js_style(label, "--nv-lines", fmt.tprint(l.max_lines))
+	}
+	for sp in l.spans {
+		run := web_create("span")
+		web_style_text(run, sp.style)
+		js_text(run, sp.text)
+		js_label_run(label, run)
+	}
 	switch l.align {
 	case .Start:
 	case .Center: js_class(label, "nv-center", true)

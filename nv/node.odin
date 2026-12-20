@@ -23,6 +23,7 @@ Node_Kind :: union {
 	Node_Overlay,
 	Node_Builder,
 	Node_Scroll,
+	Node_List,
 }
 
 // A view with a measured natural size (label, input, button, image), or none (list, canvas).
@@ -79,6 +80,12 @@ Node_Scroll :: struct {
 	child: ^Node,
 }
 
+// A View_List's holder: its built rows (pin: the pinned header's holder, that one row).
+Node_List :: struct {
+	h:   ^View_List_State,
+	pin: bool,
+}
+
 // The natural size, margins included; 0 for a hidden node.
 node_natural :: proc(n: ^Node) -> (out: [2]f64) {
 	if n == nil || n.hidden do return
@@ -120,6 +127,8 @@ node_natural :: proc(n: ^Node) -> (out: [2]f64) {
 	case Node_Scroll:
 		out = node_natural(k.child)
 		if k.h.scroll.max_height > 0 do out.y = min(out.y, k.h.scroll.max_height)
+	case Node_List:
+		out.y = k.pin ? 0 : k.h.total
 	}
 	return
 }
@@ -170,8 +179,11 @@ node_height_for :: proc(n: ^Node, width: f64) -> f64 {
 	case Node_Builder:
 		return node_height_for(k.child, width)
 	case Node_Scroll:
-		h := node_height_for(k.child, width)
+		w := k.h.list != nil ? max(width - g_backend.scroll_bar_width(), 0) : width // scroll_place's
+		h := node_height_for(k.child, w)
 		return k.h.scroll.max_height > 0 ? min(h, k.h.scroll.max_height) : h
+	case Node_List:
+		return k.pin ? 0 : view_list_measure(k.h, width)
 	}
 	return 0
 }
@@ -209,6 +221,8 @@ node_place :: proc(n: ^Node, slot: Rect) {
 		node_place(k.child, {0, 0, slot.w, slot.h})
 	case Node_Scroll:
 		scroll_place(k.h, k.child, slot.w, slot.h)
+	case Node_List:
+		view_list_place(k.h, slot.w, k.pin)
 	}
 }
 
@@ -220,8 +234,12 @@ scroll_place :: proc(h: ^Scroll_State, child: ^Node, w, vh: f64) {
 	shrunk := vh < h.viewport.y && g_keyboard_inset > h.keyboard
 	if vh != h.viewport.y do h.keyboard = g_keyboard_inset
 	cw := w
+	if h.list != nil {
+		h.list.vh = vh // which rows it builds
+		cw = max(w - g_backend.scroll_bar_width(), 0) // a list overflows: no width that changes with its rows
+	}
 	ch := node_height_for(child, cw)
-	if ch > vh {
+	if ch > vh && h.list == nil {
 		if bar := g_backend.scroll_bar_width(); bar > 0 {
 			cw = max(w - bar, 0)
 			ch = node_height_for(child, cw)
@@ -274,6 +292,9 @@ focused_input_rect :: proc(n: ^Node, origin: [2]f64) -> (Rect, bool) {
 		top := clamp(r.y, at.y, at.y + k.h.viewport.y)
 		bottom := clamp(r.y + r.h, at.y, at.y + k.h.viewport.y)
 		return {r.x, top, r.w, bottom - top}, true
+	case Node_List:
+		if k.pin do return {}, false
+		for row in k.h.rows do if r, ok := focused_input_rect(row.node, at); ok do return r, true
 	}
 	return {}, false
 }

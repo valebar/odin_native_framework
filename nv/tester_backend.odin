@@ -124,8 +124,9 @@ HEADLESS_BACKEND :: Backend{
 	},
 	scroll_update       = proc(h: ^Scroll_State, parts: Scroll_Parts) {
 		t := tv_of(h.root)
+		old := t.scroll
 		if .Offset in parts do t.scroll = h.offset
-		headless_scroll_by(t, 0)
+		headless_scroll_by(t, 0, old)
 	},
 	scroll_offset       = proc(h: ^Scroll_State) -> f64 { return tv_of(h.root).scroll },
 	scroll_bar_width    = proc() -> f64 { return 0 }, // overlaid, as on phones
@@ -163,6 +164,12 @@ HEADLESS_BACKEND :: Backend{
 	render_offscreen    = headless_render_offscreen,
 	image_init          = proc(h: ^Image_State) { h.root = View(tv_new(.Image, h)) },
 	image_set_bitmap    = proc(h: ^Image_State) {},
+	holder_create       = proc() -> View { return View(tv_new(.View)) },
+	holder_add          = proc(holder, child: View) { tv_attach(tv_of(holder), tv_of(child)) },
+	holder_remove       = proc(holder, child: View, scope: ^Scope) {
+		tv_detach(tv_of(child))
+		headless_retire(scope)
+	},
 	bitmap_decode       = headless_bitmap_decode,
 	bitmap_free         = proc(b: ^Bitmap) {},
 	bitmap_scale        = proc(b: ^Bitmap, w, h: int) -> bool {return true},
@@ -358,11 +365,20 @@ headless_scroll_init :: proc(h: ^Scroll_State) {
 	h.root = View(t)
 }
 
-// Moves a Scroll's content by `dy` (positive: what is below), clamped to it.
-headless_scroll_by :: proc(t: ^Tv, dy: f64) {
+// Moves a Scroll's content by `dy` (positive: what is below), clamped to it; an offset that moved
+// from `old` is reported, as the platforms do.
+headless_scroll_by :: proc(t: ^Tv, dy: f64, old: Maybe(f64) = nil) {
 	h := (^Scroll_State)(t.ptr)
+	from := old.? or_else t.scroll
 	t.scroll = clamp(t.scroll + dy, 0, max(h.content.y - h.viewport.y, 0))
 	(^Tv)(h.native).rect = {0, -t.scroll, h.content.x, h.content.y}
+	if t.scroll != from do scroll_scrolled(h)
+}
+
+// A window point in view v's box (a Scroll's: its viewport).
+finger_view_local :: proc(v: View, p: [2]f64) -> [2]f64 {
+	r, _ := headless_rect(v)
+	return {p.x - r[0], p.y - r[1]}
 }
 
 headless_flex_create :: proc(f: Flex) -> View {
@@ -709,7 +725,7 @@ tv_hit :: proc(t: ^Tv, r: Rect, x, y: f64, click: bool) -> ^Tv {
 	}
 	if click && t.kind == .Canvas {
 		h := (^Canvas_State)(t.ptr)
-		if h.canvas.on_pointer == nil && h.canvas.on_scroll == nil && h.canvas.on_key == nil do return nil
+		if canvas_passive(h.canvas) do return nil
 	}
 	return t
 }
@@ -851,7 +867,8 @@ FINGER_SLOP :: 8.0 // points a press may move and still tap
 
 // A finger that is down. On a canvas it sends on_pointer (the first one) or pinches (a second one,
 // as Android's ScaleGestureDetector); on a native list it scrolls it; elsewhere a release that
-// stayed within FINGER_SLOP taps (automation_tap). A Scroll scrolls like a list.
+// stayed within FINGER_SLOP taps (automation_tap). A Scroll scrolls like a list; the first finger
+// down is its primary press (scroll_press), which stays put while hdrag may still take it.
 Finger :: struct {
 	id:          int, // Tester_Gesture.id; 0: a free slot
 	canvas:      ^Canvas_State, // nil: not on a canvas
@@ -862,6 +879,9 @@ Finger :: struct {
 	pos, start:  [2]f64,        // window points
 	moved:       f64,           // the farthest it went from start
 	ignored:     bool,          // a second finger the canvas can't pinch with, a third, or a cancelled pinch's other
+	pressed:     bool,          // on a Scroll: scroll_press follows it
+	hdrag:       bool,          // and hdrag took it: its moves are the hdrag's
+	swallowed:   bool,          // the Scroll's barrier took the press: no tap
 	interrupted: bool,          // in a pinch: on_pointer hears nothing of it until the other finger lifts
 }
 
@@ -887,8 +907,7 @@ finger_canvas :: proc(f: ^Finger) -> ^Canvas_State {
 }
 
 finger_local :: proc(h: ^Canvas_State, p: [2]f64) -> [2]f64 {
-	r, _ := headless_rect(h.root)
-	return {p.x - r[0], p.y - r[1]}
+	return finger_view_local(h.root, p)
 }
 
 // Puts a finger down at a window point; 0 when every finger is down already.
@@ -910,6 +929,14 @@ finger_down :: proc(x, y: f64) -> int {
 				h := (^Scroll_State)(t.ptr)
 				f.pull = h.scroll.on_refresh != nil && t.scroll == 0 && !g_headless.mouse // the mouse never pulls
 				for o in g_headless.fingers do if o.id != f.id && o.list == t && o.pull do f.pull = false // the first finger's
+				primary := h.scroll.barrier != nil || h.scroll.hdrag != nil // and, as on every platform, the touch's first finger
+				for o in g_headless.fingers do if o.id != 0 && o.id != f.id do primary = false
+				l := finger_view_local(View(t), {x, y})
+				if primary do switch scroll_press(h, .Down, l.x, l.y) {
+				case .Swallow: f.swallowed = true
+				case .Watch:   f.pressed = true
+				case .Pass, .Take, .Held:
+				}
 			}
 			break
 		}
@@ -947,6 +974,20 @@ finger_move :: proc(f: ^Finger, to: [2]f64) {
 		canvas_pointer_notify(h, .Move, l.x, l.y, touch = !g_headless.mouse)
 	} else if f.list != nil && slice.contains(g_headless.views[:], f.list) {
 		if f.list.kind == .Scroll {
+			if f.pressed {
+				l := finger_view_local(View(f.list), to)
+				switch scroll_press((^Scroll_State)(f.list.ptr), .Move, l.x, l.y, scrolled = f.pulling) {
+				case .Take:
+					f.hdrag = true
+					return
+				case .Watch, .Held: // a platform's drag doesn't scroll within its slop either
+					return
+				case .Pass:
+					f.pressed = false
+					dy = to.y - f.start.y // the content catches up with the finger
+				case .Swallow:
+				}
+			}
 			if !f.pulling && to.y < f.start.y do f.pull = false // going up: a scroll, as on every backend
 			headless_scroll_by(f.list, -dy) // the content follows the finger
 			if f.pull && (f.pulling || to.y - f.start.y >= FINGER_SLOP) {
@@ -1011,10 +1052,15 @@ finger_up :: proc(f: ^Finger, cancel: bool) {
 		return
 	}
 	if f.ignored || f.interrupted do return
+	if f.pressed && slice.contains(g_headless.views[:], f.list) {
+		scroll_press((^Scroll_State)(f.list.ptr), cancel ? .Cancel : .Up, 0, 0)
+		if f.hdrag do return
+	}
 	if f.pulling && slice.contains(g_headless.views[:], f.list) {
 		scroll_pull_notify((^Scroll_State)(f.list.ptr), cancel ? .Cancel : .Up, f.pos.y - f.start.y)
 		return
 	}
+	if f.swallowed do return // after the pull: a swallowed press still pulls
 	if f.canvas != nil {
 		h := finger_canvas(f)
 		if h == nil do return
@@ -1085,6 +1131,8 @@ overflow_walk :: proc(n: ^Node, out: ^[dynamic]Tester_Overflow) {
 		overflow_walk(k.child, out)
 	case Node_Scroll:
 		overflow_walk(k.child, out)
+	case Node_List:
+		if !k.pin do for row in k.h.rows do overflow_walk(row.node, out)
 	}
 }
 

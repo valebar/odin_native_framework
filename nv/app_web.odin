@@ -12,6 +12,10 @@ package nv
 _run :: proc() {
 	g_web.ctx = context
 	g_web.app = js_app()
+	if js_semantics() { // before any canvas: they record from their creation
+		automation_enable()
+		g_web.semantics = true
+	}
 
 	bar := js_create("header", "nv-bar")
 	back := web_icon_button(WEB_ICON_BACK, "Back")

@@ -151,7 +151,6 @@ foreign gtk3 {
 	gtk_event_box_set_visible_window  :: proc(box: ^GtkWidget, visible: gboolean) ---
 
 	gtk_gesture_multi_press_new :: proc(widget: ^GtkWidget) -> ^GtkEventController ---
-	gtk_gesture_single_get_current_sequence :: proc(gesture: ^GtkEventController) -> rawptr ---
 	gtk_gesture_get_last_event  :: proc(gesture: ^GtkEventController, sequence: rawptr) -> rawptr ---
 	gtk_get_event_widget        :: proc(event: rawptr) -> ^GtkWidget ---
 	gtk_gesture_drag_new        :: proc(widget: ^GtkWidget) -> ^GtkEventController ---
@@ -234,6 +233,8 @@ foreign gdk3 {
 	gdk_event_get_event_type       :: proc(event: ^GdkEvent) -> i32 ---
 	gdk_event_get_scroll_direction :: proc(event: ^GdkEvent, direction: ^i32) -> gboolean ---
 	gdk_event_get_coords           :: proc(event: ^GdkEvent, x, y: ^f64) -> gboolean ---
+	gdk_event_get_root_coords      :: proc(event: ^GdkEvent, x_root, y_root: ^f64) -> gboolean ---
+	gdk_window_get_origin          :: proc(window: rawptr, x, y: ^i32) -> i32 ---
 	gdk_event_get_state            :: proc(event: ^GdkEvent, state: ^u32) -> gboolean ---
 	gdk_event_get_source_device    :: proc(event: ^GdkEvent) -> rawptr ---
 	gdk_device_get_source          :: proc(device: rawptr) -> i32 ---
@@ -268,9 +269,7 @@ foreign cairo3 {
 
 @(default_calling_convention="c")
 foreign pango3 {
-	pango_attr_scale_new            :: proc(scale: f64) -> ^PangoAttribute ---
-	pango_attr_foreground_new       :: proc(red, green, blue: u16) -> ^PangoAttribute ---
-	pango_attr_foreground_alpha_new :: proc(alpha: u16) -> ^PangoAttribute ---
+	pango_attr_scale_new :: proc(scale: f64) -> ^PangoAttribute ---
 }
 
 // ---- constructors: each shows what it makes ----
@@ -489,10 +488,11 @@ gx_on_press :: proc "contextless" (w: ^GtkWidget, handler: rawptr, data: gpointe
 	g_object_set_data_full(w, capture ? "nv-press-capture" : "nv-press", press, rawptr(g_object_unref))
 }
 
-// A drag gesture on `w`, which owns it ("drag-begin", "drag-update", "drag-end", "cancel").
-gx_drag_gesture :: proc "contextless" (w: ^GtkWidget) -> ^GtkEventController {
+// A drag gesture on `w`, which owns it ("drag-begin", "drag-update", "drag-end", "cancel"): its
+// object data `key`, one gesture per key.
+gx_drag_gesture :: proc "contextless" (w: ^GtkWidget, key: cstring = "nv-drag") -> ^GtkEventController {
 	drag := gtk_gesture_drag_new(w)
-	g_object_set_data_full(w, "nv-drag", drag, rawptr(g_object_unref))
+	g_object_set_data_full(w, key, drag, rawptr(g_object_unref))
 	return drag
 }
 

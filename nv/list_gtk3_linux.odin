@@ -191,33 +191,21 @@ tree_renderer :: proc(s: Text_Style, title: bool, height: i32, yalign: f32) -> r
 	g_object_set(r, "ellipsize", i32(PangoEllipsizeMode.End), nil)
 
 	attrs := pango_attr_list_new()
-	weight := title ? 700 : 0
-	italic := s.italic
-	if f := s.font; f != nil {
-		pango_attr_list_insert(attrs, pango_attr_family_new(strings.clone_to_cstring(f.family, context.temp_allocator)))
-		if s.weight == .Default do weight = f.weight
-		italic ||= f.italic
-	}
-	switch s.weight {
-	case .Default:
-	case .Regular:  weight = 400
-	case .Medium:   weight = 500
-	case .Semibold: weight = 600
-	case .Bold:     weight = 700
-	}
+	p := pango_style_of(s)
+	if s.font != nil do pango_attr_list_insert(attrs, pango_attr_family_new(strings.clone_to_cstring(p.family, context.temp_allocator)))
+	weight := p.weight > 0 ? p.weight : title ? 700 : 0
 	if weight > 0 do pango_attr_list_insert(attrs, pango_attr_weight_new(i32(weight)))
-	if italic do pango_attr_list_insert(attrs, pango_attr_style_new(PANGO_STYLE_ITALIC))
+	if p.italic do pango_attr_list_insert(attrs, pango_attr_style_new(PANGO_STYLE_ITALIC))
 	if s.size > 0 {
 		pango_attr_list_insert(attrs, pango_attr_size_new_absolute(i32(s.size * PANGO_SCALE)))
 	} else if !title {
 		pango_attr_list_insert(attrs, pango_attr_scale_new(0.82))
 	}
-	u16_of :: proc(f: f32) -> u16 { return u16(clamp(f, 0, 1) * 65535 + 0.5) }
 	if s.color.a > 0 {
-		pango_attr_list_insert(attrs, pango_attr_foreground_new(u16_of(s.color.r), u16_of(s.color.g), u16_of(s.color.b)))
-		pango_attr_list_insert(attrs, pango_attr_foreground_alpha_new(u16_of(s.color.a)))
+		pango_attr_list_insert(attrs, pango_attr_foreground_new(pango_u16(s.color.r), pango_u16(s.color.g), pango_u16(s.color.b)))
+		pango_attr_list_insert(attrs, pango_attr_foreground_alpha_new(pango_u16(s.color.a)))
 	} else if !title {
-		pango_attr_list_insert(attrs, pango_attr_foreground_alpha_new(u16_of(0.55))) // the theme's colour, dimmed
+		pango_attr_list_insert(attrs, pango_attr_foreground_alpha_new(pango_u16(0.55))) // the theme's colour, dimmed
 	}
 	g_object_set(r, "attributes", attrs, nil)
 	pango_attr_list_unref(attrs)

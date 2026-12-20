@@ -13,6 +13,7 @@ package nv
 @(private)
 _canvas_init :: proc(h: ^Canvas_State) {
 	view := js_canvas_create(h, h.canvas.on_key != nil)
+	if canvas_passive(h.canvas) do js_style(view, "pointer-events", "none")
 	scope_on_dispose(web_release, rawptr(uintptr(view)))
 	h.root = web_view(view)
 	h.view = rawptr(uintptr(view))

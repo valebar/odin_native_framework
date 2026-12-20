@@ -59,6 +59,8 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
    child to its rounded box. */
 .nv-row, .nv-col, .nv-container, .nv-overlay, .nv-layout, .nv-scroll, .nv-scroll-content { position: relative; }
 .nv-container, .nv-layout { overflow: hidden; }
+/* A View_List's rows: placed by the core, clipped; a sideways drag is a row's, not a selection. */
+.nv-holder { position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; }
 /* Scroll: the content (sized by the core) scrolls vertically; the probe measures a classic bar. */
 .nv-scroll { overflow-x: hidden; overflow-y: auto; }
 .nv-scroll-probe { position: absolute; visibility: hidden; width: 100px; height: 100px; overflow-y: scroll; }
@@ -72,6 +74,7 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 .nv-label.nv-center { justify-content: center; text-align: center; }
 .nv-label.nv-end { justify-content: flex-end; text-align: end; }
 .nv-label.nv-wrap > span { white-space: pre-wrap; overflow-wrap: break-word; text-overflow: clip; }
+.nv-label.nv-clamp > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--nv-lines); overflow: hidden; }
 .nv-heading { font-size: 20px; font-weight: 700; }
 .nv-button {
 	margin: 0; font: inherit; color: var(--nv-text); background: var(--nv-surface); white-space: nowrap;
@@ -213,6 +216,16 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 .nv-canvas, .nv-image { position: relative; overflow: hidden; min-width: 0; min-height: 0; }
 .nv-canvas > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .nv-canvas:focus { outline: none; } /* on_key's focus, as Flutter shows none */
+/* The semantics mirror (semantics_web.odin): invisible text, links and buttons over a canvas for
+   screen readers, find in page and the keyboard; the canvas keeps the pointer. */
+.nv-sem { position: absolute; inset: 0; overflow: hidden; contain: strict; pointer-events: none; }
+.nv-sem span, .nv-sem a, .nv-sem button {
+	position: absolute; left: 0; top: 0; display: block; margin: 0; padding: 0; border: 0;
+	background: none; color: transparent; font: inherit; white-space: pre; transform-origin: 0 0;
+}
+.nv-sem :focus-visible { outline: 2px solid var(--nv-accent); outline-offset: -2px; }
+.nv-sem ::selection { color: transparent; background: color-mix(in srgb, var(--nv-accent) 30%, transparent); }
+.nv-sem ::search-text { color: transparent; background: rgb(255 200 0 / 0.45); }
 .nv-image > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
 .nv-scrim { background: rgba(0, 0, 0, 0.4); }
@@ -260,4 +273,4 @@ html, body { margin: 0; height: 100%; background: var(--nv-bg); }
 }
 
 /* Last, over the views' own position: a layout view's children sit at the frames the core gives. */
-:is(.nv-row, .nv-col, .nv-container, .nv-overlay, .nv-layout, .nv-scroll, .nv-scroll-content, .nv-page) > * { position: absolute; }
+:is(.nv-row, .nv-col, .nv-container, .nv-overlay, .nv-layout, .nv-scroll, .nv-scroll-content, .nv-page, .nv-holder) > * { position: absolute; }
