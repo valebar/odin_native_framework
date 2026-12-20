@@ -12,7 +12,7 @@ import fmt "fmt"
 @(private)
 _label_init :: proc(h: ^Label_State) {
 	l := h.label
-	label := js_label(l.heading ? "nv-label nv-heading" : "nv-label")
+	label := js_label(l.heading ? "nv-label nv-heading" : "nv-label", l.link)
 	scope_on_dispose(web_release, rawptr(uintptr(label)))
 	web_style_text(label, l.style)
 	if l.style.letter_spacing != 0 do js_style(label, "letter-spacing", web_px(l.style.letter_spacing))

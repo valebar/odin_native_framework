@@ -134,7 +134,9 @@ HEADLESS_BACKEND :: Backend{
 	label_update        = proc(h: ^Label_State, parts: Label_Parts) {},
 	label_measure_wrapped = proc(h: ^Label_State, width: f64) -> f64 {
 		cw, lh := headless_label_metrics(h.label.style)
-		return lh * f64(headless_wrapped_lines(h.label.text, width, cw))
+		lines := headless_wrapped_lines(h.label.text, width, cw)
+		if h.label.max_lines > 0 do lines = min(lines, h.label.max_lines) // the rest cut, as the backends do
+		return lh * f64(lines)
 	},
 	input_init          = headless_input_init,
 	input_text          = proc(h: ^Input_State, allocator := context.allocator) -> string { return strings.clone(tv_of(h.root).text, allocator) },

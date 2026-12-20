@@ -139,7 +139,8 @@ serve_connection :: proc(client: net.TCP_Socket, root: string) {
 		os.write(os.stdout, body)
 		respond(client, "204 No Content", "", nil)
 	case method == "GET" || method == "HEAD":
-		if target == "/" do target = "/index.html"
+		// A path with no extension is the app's (url_set): the page.
+		if strings.last_index_byte(target, '.') < strings.last_index_byte(target, '/') do target = "/index.html"
 		if strings.contains(target, "..") || strings.contains_rune(target, '\\') {
 			respond(client, "400 Bad Request", "text/plain", transmute([]u8)string("bad path\n"))
 			return

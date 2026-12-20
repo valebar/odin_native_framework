@@ -19,6 +19,26 @@ mock_post_worker :: proc(data: rawptr) {
 }
 
 @(test)
+test_lock_acquire_posts :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	run({title = "P", build = proc(user: rawptr, page: Page_Handle) -> View {
+		return view(label_create({text = "body"}))
+	}})
+	p: Mock_Post
+	lock_acquire("x", proc(user: rawptr) {
+		p := (^Mock_Post)(user)
+		p.runs += 1
+		p.depth = g_callback_depth
+	}, &p)
+	testing.expect(t, p.runs == 0, "lock_acquire ran fn at once")
+	mock_fire_timers()
+	testing.expect_value(t, p.runs, 1)
+	testing.expect_value(t, p.depth, 1)
+	lock_release("x")
+}
+
+@(test)
 test_post_main_from_worker :: proc(t: ^testing.T) {
 	mock_begin(t)
 	defer mock_end(t)

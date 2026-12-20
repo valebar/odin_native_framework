@@ -25,6 +25,12 @@ let ex = null;  // the wasm's exports
 const enc = new TextEncoder();
 const utf8 = new TextDecoder(); // one for every string: odin.js's loadString makes one each
 const S = (p, n) => utf8.decode(mem.loadBytesUnshared(p, n));
+// `s` into Odin's buffer if it fits; its length in bytes.
+const putS = (s, bp, bn) => {
+	const b = enc.encode(s);
+	if (b.length <= bn) mem.loadBytes(bp, b.length).set(b);
+	return b.length;
+};
 
 // ---- elements ----
 
@@ -108,36 +114,60 @@ function event(kind, h, arg) {
 	ex.nv_web_event(kind, h, arg);
 }
 
-// ---- history: the browser's Back pops a page ----
+// ---- history: the browser's Back pops a page, or goes to the app's entry before ----
 
-// `hcur` is the history entry nv believes is current ({nv: depth}); `hexpect` counts the popstate
-// events of nv's own history.go, which are not the user's.
-let hcur = 0, hexpect = 0;
+// The page depth of each entry nv made since the page loaded, by its history.state.nv: a pushed
+// page gets one a level, url_set's push one at the page's. `hi` is the current one; `hexpect`
+// counts the popstate events of nv's own history.go, which are not the user's.
+const hdepth = [0];
+let hi = 0, hexpect = 0;
+
+// A new entry after the current one (those Forward had go); url undefined: the address stays.
+function historyPush(d, url) {
+	hdepth.length = ++hi;
+	hdepth.push(d);
+	history.pushState({nv: hi}, "", url);
+}
+
+// To nv's entry `j`, as nv's own move (its popstate is swallowed).
+function historyGo(j) {
+	if (j === hi) return;
+	hexpect++;
+	history.go(j - hi);
+	hi = j;
+}
 
 function historySync(depth) {
-	if (depth > hcur) {
-		while (hcur < depth) history.pushState({nv: ++hcur}, "");
-	} else if (depth < hcur) {
-		hexpect++;
-		const n = depth - hcur;
-		hcur = depth;
-		history.go(n);
+	const d = hdepth[hi];
+	if (depth > d) {
+		for (let n = d + 1; n <= depth; n++) historyPush(n);
+	} else if (depth < d) {
+		let j = hi;
+		while (j > 0 && hdepth[j] > depth) j--;
+		historyGo(j);
 	}
 }
 
 function onPopState(e) {
 	if (hexpect > 0) { hexpect--; return; }
-	const d = e.state && typeof e.state.nv === "number" ? e.state.nv : 0;
-	hcur = d;
-	// One Back per entry left behind; a Back that pops nothing (a modal dialog, an open drawer)
+	const from = hi;
+	hi = e.state && e.state.nv < hdepth.length ? e.state.nv : 0;
+	const to = hdepth[hi];
+	// One Back per page left behind; a Back that pops nothing (a modal dialog, an open drawer)
 	// stops it, and the entries are put back to match the stack.
-	for (let depth = ex.nv_web_depth(); depth > d; ) {
+	for (let depth = ex.nv_web_depth(); depth > to; ) {
 		event(EV.BACK, 0, 0);
 		const after = ex.nv_web_depth();
 		if (after >= depth) break;
 		depth = after;
 	}
-	historySync(ex.nv_web_depth());
+	const depth = ex.nv_web_depth();
+	// `was`: the top page's entry before. A move between its entries goes to the app, unless a
+	// modal dialog or drawer takes it; one past it (Forward to a page that is gone) is undone.
+	let was = from;
+	while (was > 0 && hdepth[was] > depth) was--;
+	if (to === depth ? hi !== was && !ex.nv_web_url() : to > depth) historyGo(was);
+	historySync(ex.nv_web_depth()); // the handler may have pushed or popped
 }
 
 // ---- Layout: the core places every view (node.odin) ----
@@ -737,12 +767,15 @@ function semTransform(el) {
 	el.style.transform = `translate(${el.nvX}px, ${el.nvY}px)${Math.abs(k - 1) > 0.002 ? ` scaleX(${k})` : ""}`;
 }
 
+// A click the browser opens a link for in a new tab or window, not the app's.
+const linkModified = (e) => e.ctrlKey || e.metaKey || e.shiftKey;
+
 // A screen reader's or the keyboard's activation is a tap at the element's centre on the canvas
 // (the pointer never reaches the mirror). A link with a modifier opens as a link.
 function semClick(s, e) {
 	const el = e.target.closest("a, button");
 	if (!el || !el.nvAt) return;
-	if (el.tagName === "A" && (e.ctrlKey || e.metaKey || e.shiftKey)) return;
+	if (el.tagName === "A" && linkModified(e)) return;
 	e.preventDefault();
 	const [x, y] = el.nvAt;
 	ex.nv_web_pointer(s.h, 0, x, y, 0, 0);
@@ -777,7 +810,7 @@ function bitmapRgba(w, h, p) {
 	image.height = h;
 	const ctx = image.getContext("2d");
 	if (!ctx) return 0;
-	const b = {blob: null, image, ctx, url: null, alive: true, version: 0, urlVersion: -1};
+	const b = {blob: null, image, ctx, url: null, alive: true, version: 0, urlVersion: -1, encoding: -1, waiting: new Set()};
 	bitmapPut(b, p);
 	bitmaps.push(b);
 	return bitmaps.length - 1;
@@ -791,25 +824,46 @@ function bitmapPut(b, p) {
 }
 
 // Shows a pixel bitmap in an <img>: a URL per version, the older one revoked once a newer exists.
-// `img.nvBitmap` / `nvVersion` drop an encode that a later js_image_set overtook.
+// One encode a version serves every <img> waiting for it (`b.waiting`); `img.nvBitmap` /
+// `nvVersion` skip one that a later js_image_set overtook.
 function imageRgba(img, b) {
 	const v = b.version;
 	img.nvVersion = v;
 	if (b.urlVersion === v) { img.src = b.url; return; }
+	b.waiting.add(img);
+	if (b.encoding === v) return;
+	b.encoding = v;
 	b.image.toBlob((blob) => {
-		if (!b.alive || !blob) return;
+		if (!b.alive) return;
+		if (!blob) { if (b.encoding === v) b.encoding = -1; return; } // the next js_image_set tries again
 		if (b.urlVersion < v) {
 			if (b.url) URL.revokeObjectURL(b.url);
 			b.url = URL.createObjectURL(blob);
 			b.urlVersion = v;
 		}
-		if (img.nvBitmap === b && img.nvVersion === v) img.src = b.url;
+		for (const w of b.waiting) {
+			if (w.nvBitmap === b && w.nvVersion > v) continue; // a newer encode serves it
+			b.waiting.delete(w);
+			if (w.nvBitmap === b) w.src = b.url; // an older version's too: its encode may land later
+		}
 	});
 }
 
 // ---- assets and downloads ----
 
 const assets = new Map(); // path under app/assets -> bytes, all loaded before the app starts
+
+// nv.prefetch: GETs started with the page, before the wasm runs. js_fetch takes one, once, for a GET
+// with the same URL and headers and no cookies; one that failed is sent again.
+const prefetched = new Map(); // fetchKey -> Promise<Response>
+const fetchKey = (url, headers) => [url, ...[...new Headers(headers)].map(([k, v]) => `${k}: ${v}`)].join("\n");
+function prefetch(url, headers = {}) {
+	const key = fetchKey(url, headers);
+	if (prefetched.has(key)) return;
+	const res = fetch(url, {headers});
+	res.catch(() => {}); // not unhandled while it waits
+	prefetched.set(key, res);
+}
 
 // `status` 0 without a response.
 function deliver(f, status, bytes) {
@@ -943,6 +997,9 @@ function menuAnswer(m, i) {
 
 // ---- the import module ----
 
+// lock_acquire's locks this page holds: name -> the release of navigator.locks' request.
+const heldLocks = new Map();
+
 const imports = {
 	js_app: () => put(document.getElementById("nv-app")),
 	js_create: (tp, tn, cp, cn) => {
@@ -973,10 +1030,18 @@ const imports = {
 	},
 	js_clear: (id) => els[id].replaceChildren(),
 	// A label is a box centering its text, cut with an ellipsis unless it wraps (nv.css).
-	js_label: (cp, cn) => {
+	// Its text in a span, or with a link an <a> (a new tab; a tap row's own on a plain click).
+	js_label: (cp, cn, up, un) => {
 		const el = document.createElement("div");
 		el.className = S(cp, cn);
-		el.nvText = document.createElement("span");
+		const url = S(up, un);
+		el.nvText = document.createElement(url ? "a" : "span");
+		if (url) {
+			el.nvText.href = url;
+			el.nvText.target = "_blank";
+			el.nvText.rel = "noopener";
+			el.nvText.draggable = false; // a mouse drag stays a Scroll's hdrag (as an Image's <img>)
+		}
 		el.append(el.nvText);
 		return put(el);
 	},
@@ -1062,11 +1127,18 @@ const imports = {
 			el.addEventListener("input", () => event(kind, h, 0));
 			el.addEventListener("change", () => event(kind, h, 1));
 		} else if (kind === EV.TAP) { // a tap row: not what a control or a tap row inside takes
-			const own = (e) => e.target.closest(".nv-tap, button, input, select, textarea, canvas") === el;
+			// A link inside (Label.link) is the row's on a plain click, not followed; the browser's alone
+			// with a modifier (linkModified).
+			const link = (e) => e.target.closest("a[href]");
+			const own = (e) => e.target.closest(".nv-tap, button, input, select, textarea, canvas") === el && !(link(e) && linkModified(e));
 			const up = () => el.classList.remove("nv-pressed");
 			el.addEventListener("pointerdown", (e) => { if (e.button === 0 && own(e)) el.classList.add("nv-pressed"); });
 			for (const t of ["pointerup", "pointerleave", "pointercancel"]) el.addEventListener(t, up);
-			el.addEventListener("click", (e) => { if (own(e)) event(kind, h, 0); });
+			el.addEventListener("click", (e) => {
+				if (!own(e)) return;
+				if (link(e)) e.preventDefault();
+				event(kind, h, 0);
+			});
 		} else if (kind === EV.SEGMENT) {
 			el.addEventListener("click", (e) => {
 				const b = e.target.closest(".nv-segment");
@@ -1174,11 +1246,7 @@ const imports = {
 			}, {passive: false});
 		}
 	},
-	js_value: (id, bp, bn) => {
-		const b = enc.encode(els[id].value);
-		if (b.length <= bn) mem.loadBytes(bp, b.length).set(b);
-		return b.length;
-	},
+	js_value: (id, bp, bn) => putS(els[id].value, bp, bn),
 	js_set_value: (id, p, n) => { els[id].value = S(p, n); },
 	js_prop_set: (id, p, n, v) => {
 		const el = els[id], k = S(p, n);
@@ -1338,6 +1406,26 @@ const imports = {
 		return s.ctx.measureText(t).width + ls * [...t].length;
 	},
 	js_text_height: (size, weight, italic, font) => textFont(measurer(), size, weight, italic, font).height,
+	js_offscreen_begin: (w, h) => {
+		const c = document.createElement("canvas");
+		c.width = w;
+		c.height = h;
+		const ctx = c.getContext("2d", {willReadFrequently: true});
+		if (!ctx) return false;
+		cur = {ctx, w, ht: h, ascent: new Map(), prev: cur};
+		return true;
+	},
+	// False when a cross-origin picture (js_fetch_image) tainted it: getImageData throws.
+	js_offscreen_end: (p) => {
+		const {ctx, w, ht, prev} = cur;
+		cur = prev;
+		try {
+			mem.loadBytes(p, w * ht * 4).set(ctx.getImageData(0, 0, w, ht).data);
+			return true;
+		} catch (e) {
+			return false;
+		}
+	},
 	js_alpha_push: (a) => {
 		cur.ctx.save(); // popped like a clip
 		cur.ctx.globalAlpha *= a;
@@ -1357,7 +1445,8 @@ const imports = {
 
 	js_bitmap: (p, n) => bitmapCreate(mem.loadBytes(p, n).slice()),
 	// bitmap_fetch: an <img> loads it, so a server without CORS headers still shows (a canvas that
-	// draws it is tainted, and nothing reads a canvas back). Its id (0 failed) and size to Odin.
+	// draws it is tainted: only render_offscreen reads one back, and fails). Its id (0 failed) and
+	// size to Odin.
 	js_fetch_image: (p, n, f) => {
 		const src = S(p, n);
 		const img = new Image();
@@ -1424,24 +1513,64 @@ const imports = {
 		if (a && a.length <= bn) mem.loadBytes(bp, a.length).set(a);
 	},
 	// No User-Agent: browsers send their own. A timeout aborts the request.
-	js_fetch: (p, n, f, timeoutMs, mp, mn, hp, hn, bp, bn) => {
+	js_fetch: (p, n, f, timeoutMs, mp, mn, hp, hn, bp, bn, cookies) => {
 		const ctl = timeoutMs > 0 ? new AbortController() : null;
-		const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : 0;
-		const done = (status, b) => { if (timer) clearTimeout(timer); deliver(f, status, b); };
+		let sent = false;
+		const done = (status, b) => {
+			if (sent) return;
+			sent = true;
+			clearTimeout(timer);
+			deliver(f, status, b);
+		};
+		// A prefetched response ignores the abort: the timer answers for it.
+		const timer = ctl ? setTimeout(() => { ctl.abort(); done(0, null); }, timeoutMs) : 0;
+		const url = S(p, n);
 		const init = {method: S(mp, mn) || "GET", headers: {}};
 		for (const line of S(hp, hn).split("\n")) {
 			const colon = line.indexOf(": ");
 			if (colon > 0) init.headers[line.slice(0, colon)] = line.slice(colon + 2);
 		}
 		if (bn > 0) init.body = mem.loadBytes(bp, bn).slice();
+		if (cookies) init.credentials = "include";
 		if (ctl) init.signal = ctl.signal;
-		fetch(S(p, n), init)
-			.then((r) => r.arrayBuffer().then((b) => done(r.status, new Uint8Array(b))), () => done(0, null))
+		const send = () => fetch(url, init);
+		let res = null;
+		if (prefetched.size && init.method === "GET" && !cookies) {
+			try { // Headers throws on a value fetch rejects (status 0 below), not into the wasm
+				const key = fetchKey(url, init.headers);
+				res = prefetched.get(key)?.catch(send);
+				prefetched.delete(key);
+			} catch (e) {}
+		}
+		(res || send())
+			.then((r) => r.arrayBuffer().then((b) => done(r.status, new Uint8Array(b))))
 			.catch(() => done(0, null));
 	},
-	js_open_url: (p, n) => !!window.open(S(p, n), "_blank", "noopener"),
-	js_clipboard_set: (p, n) => { navigator.clipboard?.writeText(S(p, n)).catch(() => {}); },
+	js_url_path: (bp, bn) => putS(location.pathname, bp, bn),
+	js_url_set: (pp, pn, push) => {
+		const p = S(pp, pn);
+		if (push) historyPush(hdepth[hi], p);
+		else history.replaceState({nv: hi}, "", p);
+	},
+	js_url_back: () => { if (hi > 0 && hdepth[hi - 1] === hdepth[hi]) historyGo(hi - 1); },
+	// window.open answers null with noopener, opened or blocked alike.
+	js_open_url: (p, n) => { window.open(S(p, n), "_blank", "noopener"); return true; },
+	js_clipboard_set: (p, n) => {
+		if (!navigator.clipboard) return false;
+		navigator.clipboard.writeText(S(p, n)).catch(() => {});
+		return true;
+	},
 	js_timeout: (ms, t) => { setTimeout(() => ex.nv_web_timer(t), ms); },
+	js_lock: (p, n, t) => {
+		const name = S(p, n);
+		if (!navigator.locks) return imports.js_timeout(0, t);
+		navigator.locks.request(name, () => new Promise((release) => { heldLocks.set(name, release); ex.nv_web_timer(t); }));
+	},
+	js_unlock: (p, n) => {
+		const name = S(p, n);
+		heldLocks.get(name)?.();
+		heldLocks.delete(name);
+	},
 	js_file_open: (r, p, n) => fileOpen(r, S(p, n)),
 	js_file_save: (r, p, n, dp, dn) => fileSave(r, S(p, n), mem.loadBytes(dp, dn).slice()),
 
@@ -1580,6 +1709,6 @@ async function start(opts) {
 
 // liveElements: the ids nv holds, for spotting a leak from the console (it returns to the same
 // number after a push and pop).
-window.nv = {start, adopt, liveElements: () => els.length - 1 - freeIds.length};
+window.nv = {start, adopt, prefetch, liveElements: () => els.length - 1 - freeIds.length};
 
 })();

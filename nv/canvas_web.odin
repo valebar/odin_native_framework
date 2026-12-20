@@ -155,8 +155,12 @@ _alpha_pop :: proc(p: ^Painter, _: f32) {
 	js_clip_pop()
 }
 
-// No offscreen image on the web (see render_offscreen).
+// A detached <canvas>, a unit a pixel, that the draw imports paint on; getImageData reads it back
+// (false once a cross-origin bitmap_fetch picture tainted it).
 @(private)
 _render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, out: []u8) -> bool {
-	return false
+	if !js_offscreen_begin(i32(width), i32(height)) do return false
+	p: Painter
+	offscreen_draw(&p, draw, user)
+	return bool(js_offscreen_end(raw_data(out)))
 }

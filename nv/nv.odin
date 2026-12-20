@@ -403,6 +403,25 @@ post_after_as :: proc(ms: int, fn: proc(user: rawptr), user: rawptr, noun: strin
 	}
 }
 
+// Runs `fn(user)` as post_main does once this app holds the lock `name`, until lock_release(name).
+// On the web no other tab of the site holds it meanwhile (navigator.locks; at once without it);
+// elsewhere the app runs once and gets it at once. One holder a name: acquire it again after the
+// release only.
+lock_acquire :: proc(name: string, fn: proc(user: rawptr), user: rawptr) {
+	when ODIN_OS == .JS {
+		assert(g_main_ctx.allocator.procedure != nil, "nv.lock_acquire before nv.run")
+		t := new(Timer, nv_heap())
+		t^ = {fn = fn, user = user, ctx = g_main_ctx, noun = "lock_acquire"}
+		js_lock(name, t)
+	} else {
+		post_main_as(fn, user, "lock_acquire")
+	}
+}
+
+lock_release :: proc(name: string) {
+	when ODIN_OS == .JS do js_unlock(name)
+}
+
 @(private) Post_After :: struct {
 	ms: int,
 	t:  ^Timer,
@@ -1543,6 +1562,9 @@ Label :: struct {
 	// Runs before `text`, each in its style over the label's (zero fields inherit); copied, fixed
 	// at creation (label_set_text replaces only `text`).
 	spans:   []Text_Span,
+	// The web: the text links to this URL (an <a>, a new tab), so the browser can open or copy it;
+	// a plain click inside a tap row is the row's. Elsewhere none. Copied, fixed at creation.
+	link:    string,
 }
 
 Text_Span :: struct {
@@ -1569,6 +1591,7 @@ label_create :: proc(l: Label, loc := #caller_location) -> Label_Handle {
 	h := handle_new(Label_State, loc)
 	h.label = l
 	h.label.text = strings.clone(l.text, nv_heap())
+	h.label.link = strings.clone(l.link, nv_heap())
 	h.label.style = text_style_merge(l.style, l.heading ? g_theme.heading : g_theme.body)
 	font_retain(h.label.style.font)
 	h.label.spans = nil // never the app's slice: label_dispose frees it
@@ -1610,6 +1633,7 @@ label_full_text :: proc(h: ^Label_State, allocator := context.allocator) -> stri
 label_dispose :: proc(data: rawptr) {
 	h := (^Label_State)(data)
 	delete(h.label.text, nv_heap())
+	delete(h.label.link, nv_heap())
 	font_free(h.label.style.font)
 	for sp in h.label.spans {
 		delete(sp.text, nv_heap())
@@ -2082,7 +2106,7 @@ canvas_key_blur :: proc(h: ^Canvas_State) {
 }
 
 // Draws `draw` into a `width` × `height` image (a unit a pixel, origin top left) and returns RGBA
-// bytes (straight alpha, rows top down) in `allocator`; nil on the web or on failure. The background
+// bytes (straight alpha, rows top down) in `allocator`; nil on failure. The background
 // is transparent, but opaque black on Windows. UI thread only, outside any on_draw.
 render_offscreen :: proc(width, height: int, draw: proc(user: rawptr, p: ^Painter), user: rawptr, allocator := context.allocator) -> []u8 {
 	if width <= 0 || height <= 0 || draw == nil do return nil
@@ -2668,6 +2692,7 @@ Http_Request :: struct {
 	body:       []u8,
 	user_agent: string, // as Http_Get's
 	timeout_ms: int,
+	cookies:    bool, // the web: the site's cookies go to another origin and come back (fetch's credentials "include")
 	on_done:    proc(user: rawptr, status: int, data: []u8),
 	user:       rawptr,
 }
@@ -2677,7 +2702,7 @@ http_request :: proc(r: Http_Request, loc := #caller_location) {
 	f := new(Fetch, heap)
 	f^ = {url = strings.clone(r.url, heap), user_agent = strings.clone(r.user_agent, heap), timeout_ms = r.timeout_ms,
 		method = strings.clone(r.method != "" ? r.method : "GET", heap), headers = http_headers_text(r.headers, heap),
-		body = len(r.body) > 0 ? slice.clone(r.body, heap) : nil,
+		body = len(r.body) > 0 ? slice.clone(r.body, heap) : nil, cookies = r.cookies,
 		on_done = r.on_done, user = r.user, ctx = context, site = app_site(loc)}
 	g_backend.fetch_start(f)
 }
@@ -2734,9 +2759,46 @@ http_header_next :: proc(rest: ^string) -> (name, value: string, ok: bool) {
 }
 
 // Opens `url` in the system's browser (or the app registered for it). False when the platform
-// refused it at once.
+// refused it at once (the web can't tell: a new tab without an opener).
 open_url :: proc(url: string) -> bool {
 	return g_backend.open_url(url)
+}
+
+// The web's address and history (elsewhere "/" and nothing): a page's path names what to show,
+// and the browser's Back and Forward move between the app's own entries as between pages.
+
+// The address's path ("/novica/abc"): what a link opened.
+url_path :: proc(allocator := context.allocator) -> string {
+	when ODIN_OS == .JS {
+		return web_url_path(allocator)
+	} else {
+		return strings.clone("/", allocator)
+	}
+}
+
+// The address bar shows `path`; with `push` as a new entry of the browser's history, which Back
+// leaves for the one before (set_url_handler). A reload asks the server for `path`: it has to send
+// the page (nvbuild's does for a path with no extension), with `<base href="/">` below the root.
+url_set :: proc(path: string, push := false) {
+	when ODIN_OS == .JS do js_url_set(path, b32(push))
+}
+
+// The browser's Back, from an entry url_set pushed that the app leaves itself (a search its own
+// button closed), without the url handler; nothing on the page's first entry.
+url_back :: proc() {
+	when ODIN_OS == .JS do js_url_back()
+}
+
+// Back or Forward moved between the entries url_set made for the page on top: `path` is the one
+// shown now. Not called for a page's push or pop (Back pops the page), nor while a modal dialog or
+// an open drawer takes it, as Back (the entry is put back). nil clears it.
+set_url_handler :: proc(handler: proc(user: rawptr, path: string), user: rawptr) {
+	g_url = {handler, user}
+}
+
+@(private) g_url: struct {
+	handler: proc(user: rawptr, path: string),
+	user:    rawptr,
 }
 
 // Opens the system's settings page of this app (iOS: the Settings app's; Android: App info, where
@@ -2752,7 +2814,8 @@ android_open_settings :: proc(actions: []string) -> bool {
 	return g_backend.open_settings(actions)
 }
 
-// Puts `text` on the system clipboard. False when the platform refused it.
+// Puts `text` on the system clipboard. False when the platform refused it (the web: no clipboard
+// API; a later refusal goes unseen).
 clipboard_set_text :: proc(text: string) -> bool {
 	return g_backend.clipboard_set(text)
 }
@@ -3025,6 +3088,7 @@ font_retain :: proc(f: ^Font) -> ^Font {
 	method:     string, // "" = GET (bitmap_fetch)
 	headers:    string, // http_headers_text's lines
 	body:       []u8,   // heap; nil for none
+	cookies:    bool,   // Http_Request's
 	status:     int,    // the HTTP status, 0 without a response
 	data:       []u8,   // heap; nil without a response
 	on_load:    proc(user: rawptr, b: ^Bitmap),           // bitmap_fetch

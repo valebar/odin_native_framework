@@ -621,6 +621,19 @@ test_tester_overflow :: proc(t: ^testing.T) {
 	testing.expectf(t, len(c.errors) == 2 && strings.contains(c.errors[1], "is cut: it needs 400 × 20 points and has"), "%v", c.errors)
 }
 
+// A wrapping label's max_lines bounds its height: in a narrow box it is cut, not too tall.
+@(test)
+test_tester_wrap_max_lines :: proc(t: ^testing.T) {
+	w := tester_begin(t)
+	defer tester_end(w)
+	tester_run(w, {title = "Max lines", build = proc(_: rawptr, _: Page_Handle) -> View {
+		label := label_create({text = "a label far wider than its box", wrap = true, max_lines = 1})
+		box := column_create({{view(label), 0}, {view(container_create({})), 1}})
+		return view(stack_create({{view = view(box), width = 30, height = 40}}))
+	}})
+	tester_pump(w) // an overflow fails the test
+}
+
 @(test)
 test_tester_overflow_allowed :: proc(t: ^testing.T) {
 	o: Tt_Overflow

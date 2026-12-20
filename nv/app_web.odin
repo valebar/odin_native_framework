@@ -78,7 +78,7 @@ _asset_read :: proc(path: string, allocator := context.allocator) -> []u8 {
 @(private)
 _fetch_start :: proc(f: ^Fetch) {
 	if f.on_done == nil do js_fetch_image(f.url, f)
-	else do js_fetch(f.url, f, i32(f.timeout_ms), f.method, f.headers, f.body)
+	else do js_fetch(f.url, f, i32(f.timeout_ms), f.method, f.headers, f.body, b32(f.cookies))
 }
 
 @(private)
@@ -91,11 +91,11 @@ _open_settings :: proc(actions: []string) -> bool {
 	return false
 }
 
-// navigator.clipboard (a secure context: https or localhost); its refusal comes later and is dropped.
+// navigator.clipboard (a secure context: https or localhost), false without it; its refusal comes
+// later and is dropped.
 @(private)
 _clipboard_set :: proc(text: string) -> bool {
-	js_clipboard_set(text)
-	return true
+	return bool(js_clipboard_set(text))
 }
 
 @(private)

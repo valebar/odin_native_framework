@@ -37,7 +37,7 @@ foreign nv_js {
 	js_release        :: proc(id: Web_Id) ---
 	js_append         :: proc(parent, child: Web_Id) ---
 	js_clear          :: proc(id: Web_Id) --- // takes the children out of the document, releasing none
-	js_label          :: proc(class: string) -> Web_Id --- // a box around a span; js_text sets the span's
+	js_label          :: proc(class, link: string) -> Web_Id --- // a box around a span (an <a> with a link); js_text sets its
 	js_text           :: proc(id: Web_Id, text: string) ---
 	js_style          :: proc(id: Web_Id, property, value: string) ---
 	js_attr           :: proc(id: Web_Id, name, value: string) ---
@@ -108,6 +108,8 @@ foreign nv_js {
 	js_text_height    :: proc(size: f64, weight: i32, italic: b32, font: i32) -> f64 ---
 	js_draw_image     :: proc(bitmap: i32, x, y, w, h: f64, smooth: b32, alpha: f32) ---
 	js_alpha_push     :: proc(alpha: f32) ---
+	js_offscreen_begin :: proc(width, height: i32) -> b32 --- // the draw imports paint on a new canvas of that size
+	js_offscreen_end  :: proc(out: rawptr) -> b32 --- // its pixels (straight alpha) to `out`, false if tainted; drawing goes back to the canvas it interrupted
 
 	// Bitmaps, fonts, assets, downloads, timers
 	js_bitmap         :: proc(data: []u8) -> i32 ---
@@ -119,11 +121,16 @@ foreign nv_js {
 	js_font_release   :: proc(font: i32) ---
 	js_asset_size     :: proc(path: string) -> int --- // -1 when missing
 	js_asset_copy     :: proc(path: string, buf: []u8) ---
-	js_fetch          :: proc(url: string, f: ^Fetch, timeout_ms: i32, method: string, headers: string, body: []u8) ---
+	js_fetch          :: proc(url: string, f: ^Fetch, timeout_ms: i32, method: string, headers: string, body: []u8, cookies: b32) ---
 	js_fetch_image    :: proc(url: string, f: ^Fetch) ---
 	js_open_url       :: proc(url: string) -> b32 ---
-	js_clipboard_set  :: proc(text: string) ---
+	js_url_path       :: proc(buf: []u8) -> int --- // location.pathname's length in bytes; copied if it fits
+	js_url_set        :: proc(path: string, push: b32) ---
+	js_url_back       :: proc() ---
+	js_clipboard_set  :: proc(text: string) -> b32 ---
 	js_timeout        :: proc(ms: i32, t: ^Timer) ---
+	js_lock           :: proc(name: string, t: ^Timer) --- // fires `t` (nv_web_timer) once navigator.locks grants `name`
+	js_unlock         :: proc(name: string) ---
 	js_file_open      :: proc(r: ^File_Request, accept: string) ---
 	js_file_save      :: proc(r: ^File_Request, name: string, data: []u8) ---
 
@@ -361,6 +368,30 @@ nv_web_resize :: proc "c" (width, height: f64) {
 	if len(g_nav) == 0 do return
 	for e in g_nav[:len(g_nav) - 1] do e.size = g_web.size // laid out when on top again
 	nav_layout_notify(g_nav[len(g_nav) - 1], width, height)
+}
+
+web_url_path :: proc(allocator := context.allocator) -> string {
+	buf := make([]u8, js_url_path(nil), allocator)
+	js_url_path(buf)
+	return string(buf)
+}
+
+// Back or Forward between the app's entries (url_set) of the page on top; false when a modal
+// dialog or an open drawer took it, as nav_back_notify, so nv.js undoes it.
+@(private, export)
+nv_web_url :: proc "c" () -> b32 {
+	context = g_web.ctx
+	if dialog_top_modal() != nil do return false
+	callback_enter()
+	defer callback_exit()
+	if s := scaffold_top_drawer(); s != nil {
+		scaffold_close_drawer(handle_of(s))
+		return false
+	}
+	if g_url.handler == nil do return true
+	callback_in_other("url handler", "")
+	g_url.handler(g_url.user, url_path(context.temp_allocator))
+	return true
 }
 
 // A font loaded: text measures again.
