@@ -247,17 +247,22 @@ wl_canvas_adopt :: proc(h: ^Canvas_State, area: ^GtkWidget, dispose: proc(data: 
 	canvas_adopt(h, area, dispose)
 }
 
+// A request that makes no object.
+wl_request :: proc(p: rawptr, opcode: u32, a0: uintptr = 0, a1: uintptr = 0, a2: uintptr = 0, a3: uintptr = 0, flags: u32 = 0) {
+	g_wl.marshal(p, opcode, nil, g_wl.version(p), flags, a0, a1, a2, a3)
+}
+
 // A surface that takes no input, under `parent`, showing its frames without waiting for parent's.
 wl_make_surface :: proc(w: ^Wl_Gl, parent: rawptr) {
 	cv := g_wl.version(g_wl.compositor)
 	w.surface = g_wl.marshal(g_wl.compositor, WL_COMPOSITOR_CREATE_SURFACE, g_wl.surface_iface, cv, 0, 0, 0, 0, 0)
 	region := g_wl.marshal(g_wl.compositor, WL_COMPOSITOR_CREATE_REGION, g_wl.region_iface, cv, 0, 0, 0, 0, 0) // empty
-	g_wl.marshal(w.surface, WL_SURFACE_SET_INPUT_REGION, nil, cv, 0, uintptr(region), 0, 0, 0)
-	g_wl.marshal(region, WL_REGION_DESTROY, nil, cv, WL_MARSHAL_FLAG_DESTROY, 0, 0, 0, 0)
+	wl_request(w.surface, WL_SURFACE_SET_INPUT_REGION, uintptr(region))
+	wl_request(region, WL_REGION_DESTROY, flags = WL_MARSHAL_FLAG_DESTROY)
 	sv := g_wl.version(g_wl.subcompositor)
 	w.subsurface = g_wl.marshal(g_wl.subcompositor, WL_SUBCOMPOSITOR_GET_SUBSURFACE, g_wl.subsurface_iface, sv, 0, 0, uintptr(w.surface), uintptr(parent), 0)
-	g_wl.marshal(w.subsurface, WL_SUBSURFACE_PLACE_BELOW, nil, sv, 0, uintptr(parent), 0, 0, 0)
-	g_wl.marshal(w.subsurface, WL_SUBSURFACE_SET_DESYNC, nil, sv, 0, 0, 0, 0, 0)
+	wl_request(w.subsurface, WL_SUBSURFACE_PLACE_BELOW, uintptr(parent))
+	wl_request(w.subsurface, WL_SUBSURFACE_SET_DESYNC)
 	w.parent = parent
 }
 
@@ -310,12 +315,12 @@ wl_drop_surfaces :: proc(w: ^Wl_Gl) {
 		egl.MakeCurrent(g_wl.dpy, egl.NO_SURFACE, egl.NO_SURFACE, egl.NO_CONTEXT)
 	}
 	if w.frame != nil do g_wl.destroy(w.frame)
-	if w.viewport != nil do g_wl.marshal(w.viewport, WP_VIEWPORT_DESTROY, nil, 1, WL_MARSHAL_FLAG_DESTROY, 0, 0, 0, 0)
+	if w.viewport != nil do wl_request(w.viewport, WP_VIEWPORT_DESTROY, flags = WL_MARSHAL_FLAG_DESTROY)
 	w.frame, w.viewport, w.wanted = nil, nil, false
 	if w.egl_surface != egl.NO_SURFACE do egl.DestroySurface(g_wl.dpy, w.egl_surface)
 	if w.egl_window != nil do g_wl.egl_destroy(w.egl_window)
-	g_wl.marshal(w.subsurface, WL_SUBSURFACE_DESTROY, nil, g_wl.version(w.subsurface), WL_MARSHAL_FLAG_DESTROY, 0, 0, 0, 0)
-	g_wl.marshal(w.surface, WL_SURFACE_DESTROY, nil, g_wl.version(w.surface), WL_MARSHAL_FLAG_DESTROY, 0, 0, 0, 0)
+	wl_request(w.subsurface, WL_SUBSURFACE_DESTROY, flags = WL_MARSHAL_FLAG_DESTROY)
+	wl_request(w.surface, WL_SURFACE_DESTROY, flags = WL_MARSHAL_FLAG_DESTROY)
 	g_wl.flush(g_wl.display)
 	w.surface, w.subsurface, w.egl_window, w.egl_surface, w.parent = nil, nil, nil, egl.NO_SURFACE, nil
 	w.w, w.h = 0, 0

@@ -101,12 +101,12 @@ wl_place :: proc(h: ^Canvas_State, area: ^GtkWidget) -> bool {
 	}
 	// Takes effect with the window's next commit, at the end of this paint.
 	if fresh || x != w.x || y != w.y {
-		g_wl.marshal(w.subsurface, WL_SUBSURFACE_SET_POSITION, nil, g_wl.version(w.subsurface), 0, uintptr(x), uintptr(y), 0, 0)
+		wl_request(w.subsurface, WL_SUBSURFACE_SET_POSITION, uintptr(x), uintptr(y))
 		w.x, w.y = x, y
 	}
 	if !fresh && aw == w.w && ah == w.h && s == w.scale do return false
 	if fresh || s != w.scale {
-		g_wl.marshal(w.surface, WL_SURFACE_SET_BUFFER_SCALE, nil, g_wl.version(w.surface), 0, uintptr(s), 0, 0, 0)
+		wl_request(w.surface, WL_SURFACE_SET_BUFFER_SCALE, uintptr(s))
 	}
 	w.w, w.h, w.scale = aw, ah, s
 	if !wl_target(c, aw * s, ah * s) do return false
