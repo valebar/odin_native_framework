@@ -1977,7 +1977,7 @@ Canvas :: struct {
 	// at the screen's own pace (GTK 4.22 on Wayland; elsewhere it is an ordinary gpu canvas:
 	// canvas_direct). Opaque; not inside a Scroll.
 	direct:     bool,
-	// macOS: a Metal layer under the canvas, for a 3D view: on_draw asks canvas_metal for its frame,
+	// macOS and iOS: a Metal layer under the canvas, for a 3D view: on_draw asks canvas_metal for its frame,
 	// and what it paints with the Painter lies on top. Opaque; ignored elsewhere.
 	metal:      bool,
 }

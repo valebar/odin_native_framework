@@ -32,13 +32,14 @@ Objc_Method :: struct {
 	types: cstring,
 }
 
-// Registers `name` as a runtime subclass of `super` with `methods` (and `protocols`) the first time
+// Registers `name` as a runtime subclass of `super` with `methods` (`protocols`, `class_methods`) the first time
 // it is called with `cls^` nil, stores the class in `cls^` and returns it. Every backend delegate,
 // target and view subclass goes through here; `cls` is the caller's package-level cache.
-objc_class :: proc(cls: ^NS.Class, name, super: cstring, methods: []Objc_Method, protocols: []cstring = nil) -> NS.Class {
+objc_class :: proc(cls: ^NS.Class, name, super: cstring, methods: []Objc_Method, protocols: []cstring = nil, class_methods: []Objc_Method = nil) -> NS.Class {
 	if cls^ != nil do return cls^
 	c := OBJC.objc_allocateClassPair(OBJC.objc_lookUpClass(super), name, 0)
 	for m in methods do OBJC.class_addMethod(c, OBJC.sel_registerName(m.sel), OBJC.IMP(m.imp), m.types)
+	for m in class_methods do OBJC.class_addMethod(OBJC.object_getClass(NS.id(c)), OBJC.sel_registerName(m.sel), OBJC.IMP(m.imp), m.types)
 	for p in protocols do OBJC.class_addProtocol(c, OBJC.objc_getProtocol(p))
 	OBJC.objc_registerClassPair(c)
 	cls^ = c

@@ -424,7 +424,7 @@ _stroke_arc :: proc(p: ^Painter, cx, cy, radius, start, sweep: f64, color: Color
 	drawing:       bool,       // inside drawRect:
 	redraw_queued: bool,       // canvas_redraw was called while drawing
 	pending:       ^Apple_Canvas_Redraw, // macOS: the main-queue hop in flight, nil when none
-	metal:         rawptr,               // macOS: Canvas.metal's Metal_Canvas, nil without
+	metal:         ^Metal_Canvas,        // Canvas.metal's Metal_Canvas, nil without
 	link:          ^NS.Object,           // iOS: the CADisplayLink (canvas_link_resume), nil until needed
 	touch:         ^NS.Object,           // iOS: the touch on_pointer follows (a pinch's second is the recognizer's)
 	hidden_held:   bool,                 // iOS: a redraw held while the canvas is in a hidden subtree (canvas_wake_hidden)
@@ -510,8 +510,8 @@ apple_canvas_draw :: proc(h: ^Canvas_State, ctx: rawptr, width, height: f64) {
 	c.drawing = true
 	canvas_draw_notify(h, ctx, width, height)
 	c.drawing = false
+	canvas_metal_present(h)
 	when !IS_IOS {
-		canvas_metal_present(h)
 		if scope_live(h.scope) && tip_items_changed(h) do canvas_tooltips_install(h)
 	}
 	apple_canvas_flush_redraw(h)
