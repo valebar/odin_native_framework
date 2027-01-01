@@ -231,17 +231,17 @@ direct_place :: proc(h: ^Canvas_State, area: ^GtkWidget) -> bool {
 	}
 	// Takes effect with the window's next commit: at the end of this paint, or of one asked for.
 	if fresh || sx != w.x || sy != w.y {
-		g_wl.marshal(w.subsurface, WL_SUBSURFACE_SET_POSITION, nil, g_wl.version(w.subsurface), 0, uintptr(sx), uintptr(sy), 0, 0)
+		wl_request(w.subsurface, WL_SUBSURFACE_SET_POSITION, uintptr(sx), uintptr(sy))
 		w.x, w.y = sx, sy
 		if !fresh do gtk_widget_queue_draw(area)
 	}
 	at := [4]i32{x0, ph - y1, x1 - x0, y1 - y0}
 	if !fresh && sw == w.w && sh == w.h && w.size == {pw, ph} && w.at == at do return false
-	g_wl.marshal(w.viewport, WP_VIEWPORT_SET_DESTINATION, nil, 1, 0, uintptr(sw), uintptr(sh), 0, 0)
+	wl_request(w.viewport, WP_VIEWPORT_SET_DESTINATION, uintptr(sw), uintptr(sh))
 	region := g_wl.marshal(g_wl.compositor, WL_COMPOSITOR_CREATE_REGION, g_wl.region_iface, g_wl.version(g_wl.compositor), 0, 0, 0, 0, 0)
-	g_wl.marshal(region, WL_REGION_ADD, nil, 1, 0, 0, 0, uintptr(sw), uintptr(sh))
-	g_wl.marshal(w.surface, WL_SURFACE_SET_OPAQUE_REGION, nil, g_wl.version(w.surface), 0, uintptr(region), 0, 0, 0)
-	g_wl.marshal(region, WL_REGION_DESTROY, nil, 1, WL_MARSHAL_FLAG_DESTROY, 0, 0, 0, 0)
+	wl_request(region, WL_REGION_ADD, 0, 0, uintptr(sw), uintptr(sh))
+	wl_request(w.surface, WL_SURFACE_SET_OPAQUE_REGION, uintptr(region))
+	wl_request(region, WL_REGION_DESTROY, flags = WL_MARSHAL_FLAG_DESTROY)
 	w.w, w.h, w.size, w.at = sw, sh, {pw, ph}, at
 	return true
 }
@@ -270,6 +270,8 @@ context_restore :: proc(s: Saved_Context) {
 // Draws and hands over one frame now.
 @(private = "file")
 direct_frame :: proc(h: ^Canvas_State) {
+	callback_enter() // keeps h alive when on_draw pops its page
+	defer callback_exit()
 	c := (^Gl_Canvas)(h.extra)
 	w := c.wl
 	// A popped page sliding out no longer draws: its picture stays instead of a cleared one.
