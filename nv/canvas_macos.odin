@@ -53,6 +53,7 @@ _canvas_init :: proc(h: ^Canvas_State) {
 	h.root = View(view)
 	h.view = view
 	apple_canvas_init(h)
+	if h.canvas.metal do canvas_metal_init(h, view)
 }
 
 @(private)

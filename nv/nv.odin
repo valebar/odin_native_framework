@@ -1977,6 +1977,9 @@ Canvas :: struct {
 	// at the screen's own pace (GTK 4.22 on Wayland; elsewhere it is an ordinary gpu canvas:
 	// canvas_direct). Opaque; not inside a Scroll.
 	direct:     bool,
+	// macOS: a Metal layer under the canvas, for a 3D view: on_draw asks canvas_metal for its frame,
+	// and what it paints with the Painter lies on top. Opaque; ignored elsewhere.
+	metal:      bool,
 }
 
 // Where on_scroll's scroll comes from: the pointer's place over the canvas, when the platform
@@ -2075,6 +2078,23 @@ canvas_redraw :: proc(handle: Canvas_Handle, loc := #caller_location) {
 canvas_direct :: proc(handle: Canvas_Handle, loc := #caller_location) -> bool {
 	h, ok := handle_get(handle, "canvas_direct", loc)
 	return ok && h.direct
+}
+
+// What a canvas with `metal` draws a frame with, as the objects' pointers. nv commits `commands`
+// and presents the texture once on_draw is over; end every encoder before.
+Metal_Frame :: struct {
+	device:        rawptr, // id<MTLDevice>
+	queue:         rawptr, // id<MTLCommandQueue>, for work that is not this frame's
+	commands:      rawptr, // id<MTLCommandBuffer>
+	texture:       rawptr, // id<MTLTexture>: BGRA8Unorm in sRGB, a render target only
+	width, height: int,    // its pixels
+}
+
+// Inside on_draw: this frame's, the same however often it is asked for. Not ok without Metal (see
+// Canvas.metal) and when no texture is free: the last picture stays then.
+canvas_metal :: proc(p: ^Painter) -> (f: Metal_Frame, ok: bool) {
+	if p.h == nil || g_draw_mock != nil do return
+	return _canvas_metal(p.h)
 }
 
 // The mouse cursor over the whole canvas, winning over auto_region's (a drag in progress: Flutter's
