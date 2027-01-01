@@ -10,8 +10,9 @@ package nv
 // without a font the face fontconfig matches for sans-serif. A canvas that takes no pointer or
 // wheel is not a pointer target, so an overlaid chart lets the page under it scroll and tap.
 // Every GL area has its own context: its nanovg context is made at realize and goes at
-// unrealize, with the fonts and images it uploaded. GTK 3's Wayland subsurfaces
-// (canvas_wl_gtk3_linux.odin) share one EGL context and one nanovg context. The area takes desktop GL (3.2 core) or GLES
+// unrealize, with the fonts and images it uploaded. Wayland subsurfaces
+// (canvas_wl_linux.odin: GTK 3's, and GTK 4's with Canvas.direct) share one EGL context and one
+// nanovg context. The area takes desktop GL (3.2 core) or GLES
 // (3.0), whichever GDK makes: embedded GPUs such as the AM62's PowerVR have only GLES, and GDK
 // prefers it on some desktops too (GDK_DISABLE=gles-api turns it off). GTK 3 makes GLES only when
 // GDK_GL=gles is in the environment at startup (a process-wide choice: its area's use-es setting
@@ -95,16 +96,16 @@ Gl_Canvas :: struct {
 	vg:         ^nvg.Context, // g.vg, nil until made
 	own:        Gl_Vg,        // a GtkGLArea's (GDK makes a context per area)
 	gen:        int,          // draws; an image of its own not drawn in the last one is deleted
-	view:       [2]f32,       // this draw's size in points, its pixel ratio and framebuffer height
+	view:       [2]f32,       // this draw's size in points, its pixel ratio, and its left and top edge in the framebuffer
 	ratio:      f32,
-	fb_h:       i32,
+	fb_x, fb_h: i32,
 	// stroke_trace's buffers, one per trace of the draw: the PowerVR draws at the frame's end, and a
 	// buffer refilled in between lost the earlier traces' vertices.
 	vbos:       [dynamic]u32,
 	used:       int,
 	target:     i32, // GTK 4: the texture the last render drew into (gl_retarget)
 	scratch:    [2]u32, // gl_retarget's 1×1 texture and framebuffer, made at its first use
-	wl:         ^Wl_Gl, // GTK 3 on Wayland: the subsurface it draws into (canvas_wl_gtk3_linux.odin), else nil
+	wl:         ^Wl_Gl, // the subsurface it draws into (canvas_wl_linux.odin), else nil
 }
 
 // A nanovg context in one GL context and what it uploaded: one font atlas, one copy of the shaders
@@ -158,8 +159,6 @@ gl_canvas_init :: proc(h: ^Canvas_State) {
 	if wl_gl_init(h) do return
 	area := gtk_gl_area_new()
 	gx_show(area)
-	gtk_widget_set_hexpand(area, true)
-	gtk_widget_set_vexpand(area, true)
 	when NV_GTK == 3 {
 		// GDK_GL decides GL or GLES for the whole process; asking the area for what it will get
 		// keeps its getters right. GL 3.2 core, or GLES 3.0 (nanovg_gl's uniform buffers).
@@ -175,11 +174,7 @@ gl_canvas_init :: proc(h: ^Canvas_State) {
 	g_signal_connect(area, "realize", rawptr(on_gl_realize), h)
 	g_signal_connect(area, "unrealize", rawptr(on_gl_unrealize), h)
 	g_signal_connect(area, "render", rawptr(on_gl_render), h)
-	canvas_input(h, area)
-	g_object_ref_sink(area)
-	scope_on_dispose(gl_canvas_dispose, h)
-	h.root = View(area)
-	h.view = area
+	canvas_adopt(h, area, gl_canvas_dispose)
 }
 
 gl_canvas_dispose :: proc(data: rawptr) {
@@ -414,8 +409,8 @@ gl_retarget :: proc(c: ^Gl_Canvas, vp: [4]i32) {
 }
 
 // One frame of the canvas into the current framebuffer (fb_w × fb_h pixels for w × ht points),
-// cleared to `clear` first.
-gl_frame :: proc(h: ^Canvas_State, c: ^Gl_Canvas, w, ht, fb_w, fb_h: i32, clear: Color) {
+// cleared to `clear` first; `at`: where in a larger framebuffer the viewport starts.
+gl_frame :: proc(h: ^Canvas_State, c: ^Gl_Canvas, w, ht, fb_w, fb_h: i32, clear: Color, at: [2]i32 = {}) {
 	gl.ClearColor(clear.r, clear.g, clear.b, clear.a)
 	gl.Clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
 	if c.vg == nil || w <= 0 || ht <= 0 do return
@@ -423,7 +418,7 @@ gl_frame :: proc(h: ^Canvas_State, c: ^Gl_Canvas, w, ht, fb_w, fb_h: i32, clear:
 	if len(g.dead_images) > 0 || len(g.dead_vbos) > 0 do gl_flush_dead(g)
 	ratio := f32(fb_w) / f32(w)
 	nvg.BeginFrame(c.vg, f32(w), f32(ht), ratio)
-	c.view, c.ratio, c.fb_h = {f32(w), f32(ht)}, ratio, fb_h
+	c.view, c.ratio, c.fb_x, c.fb_h = {f32(w), f32(ht)}, ratio, at.x, at.y + fb_h
 	c.used = 0
 	c.drawing = true
 	c.gen += 1
@@ -602,7 +597,7 @@ gl_stroke_trace :: proc(p: ^Painter, points: [][2]f64, color: Color, width: f64)
 		m := st.scissor.xform
 		hw, hh := abs(m[0]) * ex[0] + abs(m[2]) * ex[1], abs(m[1]) * ex[0] + abs(m[3]) * ex[1]
 		gl.Enable(gl.SCISSOR_TEST)
-		gl.Scissor(i32((m[4] - hw) * r), c.fb_h - i32((m[5] + hh) * r), i32(2 * hw * r + 0.5), i32(2 * hh * r + 0.5))
+		gl.Scissor(c.fb_x + i32((m[4] - hw) * r), c.fb_h - i32((m[5] + hh) * r), i32(2 * hw * r + 0.5), i32(2 * hh * r + 0.5))
 	}
 	if c.used == len(c.vbos) {
 		vbo: u32

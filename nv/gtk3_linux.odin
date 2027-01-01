@@ -256,7 +256,6 @@ foreign pixbuf3 {
 @(default_calling_convention="c")
 foreign gobj3 {
 	g_object_set_data_full    :: proc(object: gpointer, key: cstring, data: gpointer, destroy: rawptr) ---
-	g_type_name_from_instance :: proc(instance: gpointer) -> cstring ---
 	g_value_init              :: proc(value: rawptr, type: GType) -> rawptr ---
 }
 
@@ -606,21 +605,7 @@ gx_text_view_add_child :: proc "contextless" (tv, child: ^GtkWidget, x, y: i32) 
 	gtk_text_view_add_child_in_window(tv, child, 2, x, y) // GTK_TEXT_WINDOW_TEXT
 }
 
-// Wayland reports the pointer's and a touchpad's deltas differently from X11 (canvas_gtk3_linux.odin).
-gx_is_wayland :: proc "contextless" () -> bool {
-	d := gdk_display_get_default()
-	return d != nil && g_type_name_from_instance(d) == "GdkWaylandDisplay"
-}
-
 // ---- runtime subclasses ----
-
-// Registers `name` under `parent` with the parent's sizes; class_init writes the vfuncs.
-@(private = "file")
-gtk3_subclass :: proc "contextless" (parent: GType, name: cstring, class_init: proc "c" (class: rawptr, data: rawptr)) -> GType {
-	q: GTypeQuery
-	g_type_query(parent, &q)
-	return g_type_register_static_simple(parent, name, q.class_size, rawptr(class_init), q.instance_size, nil, 0)
-}
 
 // NvHolder: a GtkFixed (no window of its own) that asks for no size and allocates each child at
 // the core's frame (node_linux.odin); it draws its CSS background and border, then its children
@@ -630,7 +615,7 @@ gtk3_subclass :: proc "contextless" (parent: GType, name: cstring, class_init: p
 
 nv_holder_type :: proc "contextless" () -> GType {
 	if g_nv_holder_type == 0 {
-		g_nv_holder_type = gtk3_subclass(gtk_fixed_get_type(), "NvHolder", proc "c" (class: rawptr, _: rawptr) {
+		g_nv_holder_type = gx_subclass(gtk_fixed_get_type(), "NvHolder", proc "c" (class: rawptr, _: rawptr) {
 			c := (^Gtk3_Widget_Class)(class)
 			c.get_request_mode = proc "c" (_: ^GtkWidget) -> i32 { return GTK_SIZE_REQUEST_CONSTANT_SIZE }
 			c.get_preferred_width = proc "c" (_: ^GtkWidget, minimum, natural: ^i32) { minimum^, natural^ = 0, 0 }

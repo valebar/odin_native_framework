@@ -69,3 +69,25 @@ test_cairo_spaced_text :: proc(t: ^testing.T) {
 	a, b := right(plain), right(spaced)
 	testing.expectf(t, a > 0 && abs(b - a - 20) <= 1, "the last glyph moved by two spacings: %d → %d", a, b)
 }
+
+when NV_GTK == 4 {
+
+// A direct canvas's surface lies on whole pixels, covers the canvas and stays in the window.
+@(test)
+test_direct_span :: proc(t: ^testing.T) {
+	a, n, px, from, to := direct_span(47, 932, 0, 960, 1.5)
+	testing.expect_value(t, [5]i32{a, n, px, from, to}, [5]i32{46, 886, 1329, 1, 1329})
+	a, n, px, from, to = direct_span(0, 2560, 0, 2560, 1.5)
+	testing.expect_value(t, [5]i32{a, n, px, from, to}, [5]i32{0, 2560, 3840, 0, 3840})
+	a, n, _, _, _ = direct_span(25, 1002, 25, 1002, 1.25) // a shadow around the window: not into it
+	testing.expect_value(t, [2]i32{a, n}, [2]i32{25, 977})
+	a, n, px, _, _ = direct_span(49, 101, 0, 200, 1.2) // a whole pixel every five points
+	testing.expect_value(t, [3]i32{a, n, px}, [3]i32{45, 60, 72})
+	for scale in ([]f64{1, 1.25, 1.5, 1.75, 2, 2.4}) do for lo in i32(0) ..< 9 do for hi in i32(20) ..< 29 {
+		a, n, px, from, to = direct_span(lo, hi, 0, 28, scale)
+		testing.expectf(t, a >= 0 && a <= lo && a + n >= hi && a + n <= 28, "%v..%v at %v: %v + %v", lo, hi, scale, a, n)
+		testing.expectf(t, from >= 0 && from < to && to <= px, "%v..%v at %v: %v..%v of %v", lo, hi, scale, from, to, px)
+	}
+}
+
+} // when NV_GTK == 4

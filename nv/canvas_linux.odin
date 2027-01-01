@@ -22,22 +22,21 @@ _canvas_init :: proc(h: ^Canvas_State) {
 	}
 	h.extra = scope_new_in(Linux_Canvas)
 	area := canvas_area_new(h) // drawn by on_canvas_draw
-	gtk_widget_set_hexpand(area, true)
-	gtk_widget_set_vexpand(area, true)
-	canvas_input(h, area)
-
-	// The canvas holds its own reference, so a pending tick can still be removed when the scope dies.
-	g_object_ref_sink(area)
-	scope_on_dispose(canvas_dispose, h)
-
-	h.root = View(area)
-	h.view = area
+	canvas_adopt(h, area, canvas_dispose)
 }
 
-// The area's input controllers; a passive canvas is no pointer target: what is under it gets the press.
-canvas_input :: proc(h: ^Canvas_State, area: ^GtkWidget) {
+// Makes `area` h's widget: its size, its input, and `dispose` when the scope dies.
+canvas_adopt :: proc(h: ^Canvas_State, area: ^GtkWidget, dispose: proc(data: rawptr)) {
+	gtk_widget_set_hexpand(area, true)
+	gtk_widget_set_vexpand(area, true)
+	// A passive canvas is no pointer target: what is under it gets the press.
 	if canvas_passive(h.canvas) do gx_widget_set_can_target(area, false)
 	else do canvas_add_controllers(h, area)
+	// The canvas holds its own reference, so a pending tick can still be removed when the scope dies.
+	g_object_ref_sink(area)
+	scope_on_dispose(dispose, h)
+	h.root = View(area)
+	h.view = area
 }
 
 // Per-canvas redraw state (Canvas_State.extra, in the page's arena).
@@ -48,7 +47,7 @@ canvas_input :: proc(h: ^Canvas_State, area: ^GtkWidget) {
 	hovering: bool,
 	gestures: [3]^GtkEventController, // GTK 3's drag, zoom and rotate: the widget doesn't own them
 	focus_wanted: bool, // canvas_focus before the area was mapped: on its map
-	direct:  bool,  // draws itself on the frame clock, outside GTK's paint (GTK 3's Wayland GL canvas)
+	direct:  bool,  // draws itself on the frame clock, outside GTK's paint (a Wayland subsurface's)
 }
 
 @(private)
@@ -74,12 +73,15 @@ canvas_release_gestures :: proc(c: ^Linux_Canvas) {
 @(private)
 _canvas_redraw :: proc(h: ^Canvas_State) {
 	c := (^Linux_Canvas)(h.extra)
-	area := (^GtkWidget)(h.view)
-	if !c.drawing && !c.direct {
-		gtk_widget_queue_draw(area)
-	} else if c.tick == 0 {
-		c.tick = gtk_widget_add_tick_callback(area, rawptr(canvas_tick), h, nil)
-	}
+	if c.direct do wl_gl_redraw(h)
+	else if c.drawing do canvas_request_tick(h)
+	else do gtk_widget_queue_draw((^GtkWidget)(h.view))
+}
+
+// A redraw at the next frame clock tick.
+canvas_request_tick :: proc(h: ^Canvas_State) {
+	c := (^Linux_Canvas)(h.extra)
+	if c.tick == 0 do c.tick = gtk_widget_add_tick_callback((^GtkWidget)(h.view), rawptr(canvas_tick), h, nil)
 }
 
 @(private)

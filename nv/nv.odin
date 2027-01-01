@@ -1972,6 +1972,11 @@ Canvas :: struct {
 	// native views). Every backend but Windows draws every canvas so; there this one is a layered
 	// window: a copy of its pixels per frame and grayscale text, so set it only on an overlay.
 	see_through: bool,
+	// With gpu, for one that repaints all the time and fills much of the window (a game, a video):
+	// its picture goes straight to the compositor, past the toolkit, in the screen's own pixels and
+	// at the screen's own pace (GTK 4.22 on Wayland; elsewhere it is an ordinary gpu canvas:
+	// canvas_direct). Opaque; not inside a Scroll.
+	direct:     bool,
 }
 
 // Where on_scroll's scroll comes from: the pointer's place over the canvas, when the platform
@@ -1998,6 +2003,7 @@ Canvas_Handle :: Handle(Canvas_State)
 	fill:   rawptr, // Android: fill and stroke Paint global refs
 	stroke: rawptr,
 	scroll: Scroll_Source, // the last on_scroll's
+	direct:  bool,         // Canvas.direct, where the backend does it
 	scaling: bool,         // a pinch runs: on_pointer waits
 	scale_from: [2]f64,    // the backend's spans when the pinch started (its own use)
 	pinch:  Pinch_State,   // canvas_pinch_part's
@@ -2063,6 +2069,12 @@ canvas_redraw :: proc(handle: Canvas_Handle, loc := #caller_location) {
 	h, ok := handle_get(handle, "canvas_redraw", loc)
 	if !ok do return
 	g_backend.canvas_redraw(h)
+}
+
+// Whether its picture goes straight to the compositor (Canvas.direct): asked for, and possible here.
+canvas_direct :: proc(handle: Canvas_Handle, loc := #caller_location) -> bool {
+	h, ok := handle_get(handle, "canvas_direct", loc)
+	return ok && h.direct
 }
 
 // The mouse cursor over the whole canvas, winning over auto_region's (a drag in progress: Flutter's

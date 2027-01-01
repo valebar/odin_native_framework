@@ -147,6 +147,7 @@ foreign gobj {
 	g_object_get_type            :: proc() -> GType ---
 	g_object_new                 :: proc(type: GType, first_property_name: cstring, #c_vararg args: ..any) -> ^GObject ---
 	g_object_unref               :: proc(object: gpointer) ---
+	g_type_name_from_instance    :: proc(instance: gpointer) -> cstring ---
 	g_type_query                 :: proc(type: GType, query: ^GTypeQuery) ---
 	g_type_check_instance_is_a   :: proc(instance: gpointer, iface_type: GType) -> gboolean ---
 	g_type_register_static_simple :: proc(parent: GType, name: cstring, class_size: guint, class_init: rawptr, instance_size: guint, instance_init: rawptr, flags: i32) -> GType ---
@@ -161,6 +162,14 @@ foreign gobj {
 }
 
 G_SIGNAL_MATCH_DATA :: i32(1 << 4)
+G_CONNECT_AFTER     :: i32(1 << 0)
+
+// Registers `name` under `parent` with the parent's sizes; class_init writes the vfuncs.
+gx_subclass :: proc "contextless" (parent: GType, name: cstring, class_init: proc "c" (class: rawptr, data: rawptr)) -> GType {
+	q: GTypeQuery
+	g_type_query(parent, &q)
+	return g_type_register_static_simple(parent, name, q.class_size, rawptr(class_init), q.instance_size, nil, 0)
+}
 
 @(default_calling_convention="c")
 foreign glib {
