@@ -33,6 +33,7 @@ public final class NvGlesView extends FrameLayout implements SurfaceHolder.Callb
     public NvGlesView(Context c, View canvas) {
         super(c);
         this.canvas = canvas;
+        setFocusable(false); // clickable as an overlay's child; the canvas takes the keys
         under = new SurfaceView(c);
         under.getHolder().addCallback(this);
         addView(under, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);

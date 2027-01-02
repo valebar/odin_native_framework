@@ -310,31 +310,13 @@ jni_on_lifecycle :: proc "c" (env: JNI_Env, _: jclass, state: jint) {
 	lifecycle_notify(App_State(state))
 }
 
-// Back key or ActionBar up arrow. A modal dialog takes it first and closes, as Android dialogs
-// do, then an open drawer, then the back handler. Returns false on the root page, so the default handling finishes the Activity (or moves the
-// task to the back when the launcher started it).
+// Back key or ActionBar up arrow. Returns false on the root page, so the default handling finishes
+// the Activity (or moves the task to the back when the launcher started it).
 @(export, link_name="Java_nv_NvActivity_nativeOnBack")
 jni_on_back :: proc "c" (env: JNI_Env, _: jclass) -> jboolean {
 	context = g_android.ctx
 	g_android.env = env
-	if d := dialog_top_modal(); d != nil {
-		callback_enter()
-		defer callback_exit()
-		dialog_close(handle_of(d))
-		return 1
-	}
-	if s := scaffold_top_drawer(); s != nil { // an open drawer closes before anything pops
-		callback_enter()
-		defer callback_exit()
-		scaffold_close_drawer(handle_of(s))
-		return 1
-	}
-	if back_handled() do return 1
-	if len(g_nav) <= 1 do return 0
-	callback_enter()
-	defer callback_exit()
-	pop()
-	return 1
+	return back() ? 1 : 0
 }
 
 // The ActionBar's home button on a root page with a drawer (nav_shows_menu) toggles the drawer;

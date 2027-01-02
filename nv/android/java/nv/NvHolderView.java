@@ -8,7 +8,19 @@ import android.view.ViewGroup;
 // LayoutParams carry (px, in this view), measured exactly at that size. The view itself takes the
 // size its parent gives it.
 public class NvHolderView extends ViewGroup {
-    public NvHolderView(Context context) { super(context); }
+    // Clickable alone (an overlay's child, which keeps touches from what is under it) is no reason
+    // for the keyboard's focus; a click listener is, unless a control inside can take it.
+    public NvHolderView(Context context) {
+        super(context);
+        setFocusable(false);
+        setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+    }
+
+    @Override
+    public void setOnClickListener(OnClickListener l) {
+        super.setOnClickListener(l);
+        setFocusable(l != null);
+    }
 
     private int fixedWidth = -1, fixedHeight = -1;
 

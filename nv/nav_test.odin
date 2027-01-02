@@ -910,6 +910,47 @@ Mock_Back :: struct {
 	handle: bool,
 }
 
+@(private="file")
+mock_back_handler :: proc(user: rawptr) -> bool {
+	mb := (^Mock_Back)(user)
+	mb.asked += 1
+	mock_require(g_callback_depth > 0, "the back handler runs bracketed")
+	return mb.handle
+}
+
+// back(): one layer a call, the modal dialog first; false only when nothing was left.
+@(test)
+test_back :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	root, b := Mock_Page{name = "Root"}, Mock_Page{name = "B"}
+	m := Mock_Dialog{name = "M", modal = true}
+	mb := Mock_Back{handle = true}
+	set_back_handler(mock_back_handler, &mb)
+	mock_launch(&root)
+	callback_enter()
+	push(mock_page(&b))
+	mock_show(&m)
+	callback_exit()
+
+	testing.expect(t, back())
+	testing.expect(t, dialog_top_modal() == nil)
+	testing.expect_value(t, mb.asked, 0)
+
+	testing.expect(t, back())
+	testing.expect_value(t, mb.asked, 1)
+	testing.expect_value(t, len(g_nav), 2)
+
+	mb.handle = false
+	testing.expect(t, back())
+	testing.expect_value(t, len(g_nav), 1)
+
+	testing.expect(t, !back())
+	mb.handle = true
+	testing.expect(t, back(), "the handler has the root page too")
+	testing.expect_value(t, g_callback_depth, 0)
+}
+
 // The back handler: asked after a modal dialog and an open drawer, before the pop; true keeps the
 // page. pop() never asks it.
 @(test)
@@ -919,12 +960,7 @@ test_back_handler :: proc(t: ^testing.T) {
 	root, b := Mock_Page{name = "Root"}, Mock_Page{name = "B"}
 	m := Mock_Dialog{name = "M", modal = true}
 	mb := Mock_Back{handle = true}
-	set_back_handler(proc(user: rawptr) -> bool {
-		mb := (^Mock_Back)(user)
-		mb.asked += 1
-		mock_require(g_callback_depth > 0, "the back handler runs bracketed")
-		return mb.handle
-	}, &mb)
+	set_back_handler(mock_back_handler, &mb)
 	mock_launch(&root)
 	callback_enter()
 	push(mock_page(&b))

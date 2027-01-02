@@ -31,8 +31,8 @@ public final class NvCanvasView extends View implements Choreographer.FrameCallb
         this.handle = handle;
         this.keys = keys;
         this.passive = passive;
+        setFocusable(keys); // without keys also when made clickable (an overlay's child)
         if (keys) {
-            setFocusable(true);
             setFocusableInTouchMode(true);
             setDefaultFocusHighlightEnabled(false);
         }

@@ -307,6 +307,23 @@ pop :: proc() {
 	if done_inside do nav_transition_done()
 }
 
+// Goes back as Android's Back key does, on every platform, for an app with a back button of its own
+// (a game controller's): a modal dialog closes, else an open drawer, else the back handler is asked,
+// else the page pops. False when there was nothing to go back from (the root page).
+back :: proc() -> bool {
+	callback_enter()
+	defer callback_exit()
+	if d := dialog_top_modal(); d != nil {
+		dialog_close(handle_of(d))
+	} else if s := scaffold_top_drawer(); s != nil {
+		scaffold_close_drawer(handle_of(s))
+	} else if !back_handled() {
+		if len(g_nav) <= 1 do return false
+		pop()
+	}
+	return true
+}
+
 // Pops every page above the root, top first, each as `pop` does (Navigator.popUntil(isFirst)).
 // Does nothing inside a `build`. A pop the platform refuses mid-transition (UIKit) and the ones
 // under it go once it finished; a `push` meanwhile ends it, so the pushed page stays.
@@ -563,7 +580,7 @@ page_set_bar_hidden :: proc(handle: Page_Handle, hidden: bool, loc := #caller_lo
 // Asked first when the user goes back: Android's Back key or gesture and the ActionBar's up arrow,
 // the bar's back button, iOS's swipe, the browser's Back. An open modal dialog or drawer still takes
 // it first. True: the app handled it, so nothing pops (on Android's root page the Activity stays).
-// Not asked for `pop()`. nil clears it.
+// Asked for `back()`, not for `pop()`. nil clears it.
 set_back_handler :: proc(handler: proc(user: rawptr) -> bool, user: rawptr) {
 	g_back = {handler, user}
 }
@@ -754,16 +771,11 @@ nav_actions_free :: proc(h: ^Page_State) {
 }
 
 // Called by the backends when the bar's back button was clicked (macOS, GTK, Windows, iOS, the
-// web's Back; Android's Back key closes a modal dialog instead, iOS's bar is under the scrim). Ignored while a modal
-// dialog is up, since the bar sits outside the scrim on macOS and GTK. An open drawer closes
-// instead of the page popping, as Flutter's back does; then the back handler may keep the page.
+// web's Back): `back()`, but ignored while a modal dialog is up, since the bar sits outside the
+// scrim on macOS and GTK.
 @(private)
 nav_back_notify :: proc() {
-	if dialog_top_modal() != nil do return
-	callback_enter()
-	defer callback_exit()
-	if s := scaffold_top_drawer(); s != nil do scaffold_close_drawer(handle_of(s))
-	else if !back_handled() do pop()
+	if dialog_top_modal() == nil do back()
 }
 
 // Called by the backends when an action was clicked. The callback may replace the page's actions
