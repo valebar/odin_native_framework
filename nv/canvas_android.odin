@@ -62,7 +62,7 @@ _canvas_init :: proc(h: ^Canvas_State) {
 
 @(private)
 _canvas_redraw :: proc(h: ^Canvas_State) {
-	view_invalidate(g_android.env, jobject(h.view))
+	nv_canvas_view_redraw(g_android.env, jobject(h.view), f32(h.canvas.frame_rate))
 }
 
 @(private)

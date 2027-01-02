@@ -276,6 +276,43 @@ test_draw_text_rotated :: proc(t: ^testing.T) {
 	expect_log(t, "draw_text_rotated Y 3 40 -1.5")
 }
 
+// Canvas.frame_rate: of the screen's frames every n-th is drawn, the n nearest to the rate, evenly.
+@(test)
+test_canvas_frame_rate :: proc(t: ^testing.T) {
+	mock_begin(t)
+	defer mock_end(t)
+	c: Canvas_Handle
+	run({title = "R", user = &c, build = proc(user: rawptr, _: Page_Handle) -> View {
+		c := (^Canvas_Handle)(user)
+		c^ = canvas_create({frame_rate = 30, on_draw = proc(_: rawptr, _: ^Painter, _, _: f64) {}})
+		return view(c^)
+	}})
+	h := state(c)
+	testing.expect_value(t, h.canvas.frame_rate, 30)
+
+	now := 1000.0
+	cases := [][3]f64{{60, 30, 2}, {60, 0, 1}, {60, 60, 1}, {60, 120, 1}, {60, 20, 3}, {120, 30, 4}, {120, 60, 2}, {144, 30, 5}, {59.94, 60, 1}}
+	for v in cases {
+		canvas_set_frame_rate(c, v[1])
+		canvas_frame_due(h, now) // the last rate's
+		last, drawn := -1, 0
+		for i in 0 ..< 60 {
+			now += 1 / v[0] + (i % 2 == 0 ? 0.0005 : -0.0005) // never quite even
+			if !canvas_frame_due(h, now) do continue
+			if last >= 0 do testing.expectf(t, i - last == int(v[2]), "%v Hz at %v: %v frames apart", v[0], v[1], i - last)
+			last = i
+			drawn += 1
+		}
+		testing.expectf(t, drawn >= 60 / int(v[2]) - 1, "%v Hz at %v: %v drawn", v[0], v[1], drawn)
+	}
+
+	canvas_set_frame_rate(c, 30)
+	testing.expect(t, canvas_frame_due(h, now + 10)) // after a rest at once
+	testing.expect(t, canvas_frame_due(h, 0)) // a clock that went round
+	testing.expect(t, !canvas_frame_due(h, 0.016))
+	testing.expect(t, canvas_frame_due(h, 0.033))
+}
+
 Mock_Key :: struct {
 	key:  Key,
 	down: bool,

@@ -77,8 +77,6 @@ UI_Gesture_Recognizer :: struct { using _: NS.Object }
 @(objc_class="CADisplayLink")
 CA_Display_Link :: struct { using _: NS.Object }
 
-CA_Frame_Rate_Range :: struct { minimum, maximum, preferred: f32 }
-
 // Layout_Anchor and the anchor helpers live in appkit.odin, shared with macOS.
 
 UI_VIEW_CONTENT_MODE_REDRAW :: NS.Integer(3)

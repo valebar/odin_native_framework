@@ -1369,6 +1369,12 @@ nv_canvas_view_focus :: proc "contextless" (env: JNI_Env, self: jobject) {
 	jni_call_void(env, self, &jm_nv_canvas_view_focus)
 }
 
+// nv.NvCanvasView.redraw(float)
+jm_nv_canvas_view_redraw := Jni_Method{cls = &jc_nv_canvas_view, name = "redraw", sig = "(F)V"}
+nv_canvas_view_redraw :: proc "contextless" (env: JNI_Env, self: jobject, wanted: f32) {
+	jni_call_void(env, self, &jm_nv_canvas_view_redraw, jv_float(wanted))
+}
+
 // static nv.NvCanvasView.strokePolyline(android.graphics.Canvas, float[], int, android.graphics.Paint)
 jm_nv_canvas_view_stroke_polyline := Jni_Method{cls = &jc_nv_canvas_view, name = "strokePolyline", sig = "(Landroid/graphics/Canvas;[FILandroid/graphics/Paint;)V", static = true}
 nv_canvas_view_stroke_polyline :: proc "contextless" (env: JNI_Env, c: jobject, pts: jobject, n: int, paint: jobject) {

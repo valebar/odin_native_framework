@@ -279,10 +279,7 @@ direct_frame :: proc(h: ^Canvas_State) {
 	was := context_save()
 	defer context_restore(was)
 	if !wl_target(c, w.size.x, w.size.y) do return
-	if w.frame == nil { // before on_draw: a redraw it asks for waits for this
-		w.frame = g_wl.marshal(w.surface, WL_SURFACE_FRAME, g_wl.callback_iface, g_wl.version(w.surface), 0, 0, 0, 0, 0)
-		g_wl.add_listener(w.frame, &g_direct_frame_listener, h)
-	}
+	if w.frame == nil do direct_await(h) // before on_draw: a redraw it asks for waits for this
 	w.wanted = false
 	area := (^GtkWidget)(h.view)
 	gl.Viewport(w.at[0], w.at[1], w.at[2], w.at[3])
@@ -291,18 +288,33 @@ direct_frame :: proc(h: ^Canvas_State) {
 	g_wl.flush(g_wl.display)
 }
 
+// Asks for the compositor's next frame; with the surface's next commit.
+@(private = "file")
+direct_await :: proc(h: ^Canvas_State) {
+	w := (^Gl_Canvas)(h.extra).wl
+	w.frame = g_wl.marshal(w.surface, WL_SURFACE_FRAME, g_wl.callback_iface, g_wl.version(w.surface), 0, 0, 0, 0, 0)
+	g_wl.add_listener(w.frame, &g_direct_frame_listener, h)
+}
+
 @(private = "file")
 Wl_Callback_Listener :: struct { done: proc "c" (data, callback: rawptr, ms: u32) }
 
 @(private = "file")
 g_direct_frame_listener := Wl_Callback_Listener{
-	done = proc "c" (data, callback: rawptr, _: u32) {
+	done = proc "c" (data, callback: rawptr, ms: u32) {
 		h := (^Canvas_State)(data)
 		context = h.ctx
 		w := (^Gl_Canvas)(h.extra).wl
 		g_wl.destroy(callback)
 		w.frame = nil
-		if w.wanted do wl_gl_render(h)
+		if !w.wanted do return
+		if canvas_frame_due(h, f64(ms) / 1000) {
+			wl_gl_render(h)
+			return
+		}
+		direct_await(h) // not its turn: the next one, without a new picture
+		wl_request(w.surface, WL_SURFACE_COMMIT)
+		g_wl.flush(g_wl.display)
 	},
 }
 

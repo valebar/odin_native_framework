@@ -136,6 +136,7 @@ PANGO_WRAP_WORD_CHAR :: i32(2)
 G_APPLICATION_DEFAULT_FLAGS :: i32(0)
 G_APPLICATION_NON_UNIQUE    :: i32(1 << 5)
 G_SOURCE_REMOVE             :: gboolean(false)
+G_SOURCE_CONTINUE           :: gboolean(true)
 G_PRIORITY_HIGH_IDLE        :: 100 // ahead of GTK's resize (+10) and paint (+20)
 // GDK_PRIORITY_REDRAW (G_PRIORITY_HIGH_IDLE + 20): the frame clock's paint.
 GDK_PRIORITY_REDRAW         :: 120
@@ -358,6 +359,7 @@ GTK_POS_BOTTOM       :: i32(3)
 
 @(default_calling_convention="c")
 foreign gdk {
+	gdk_frame_clock_get_frame_time :: proc(clock: rawptr) -> i64 --- // µs
 	gdk_display_get_default :: proc() -> ^GdkDisplay ---
 	gdk_display_sync        :: proc(display: ^GdkDisplay) ---
 }

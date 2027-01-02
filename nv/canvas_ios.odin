@@ -72,39 +72,6 @@ _canvas_redraw :: proc(h: ^Canvas_State) {
 	send(nil, (^UI_View)(h.view), "setNeedsDisplay")
 }
 
-// A redraw asked for inside on_draw waits for the next frame of a CADisplayLink, which also asks
-// a ProMotion display for 120 Hz (UIKit alone commits at 60). The run loop owns the link until
-// apple_canvas_dispose invalidates it.
-@(private)
-canvas_link_resume :: proc "c" (h: ^Canvas_State) {
-	c := (^Apple_Canvas)(h.extra)
-	if c.link != nil {
-		send(nil, c.link, "setPaused:", NS.BOOL(false))
-		return
-	}
-	c.link = send(^NS.Object, CA_Display_Link, "displayLinkWithTarget:selector:", (^NS.Object)(h.view), intrinsics.objc_find_selector("nvFrame:"))
-	send(nil, c.link, "setPreferredFrameRateRange:", CA_Frame_Rate_Range{80, 120, 120})
-	send(nil, c.link, "addToRunLoop:forMode:", send(^NS.Object, NS.RunLoop, "mainRunLoop"), NS.RunLoopCommonModes)
-}
-
-// Pauses on the first frame with nothing to redraw (also a canvas that is no longer displayed).
-// UIKit still draws a canvas under a hidden view, so an animation there (a spinner) would run on
-// unseen: its redraw is held until canvas_wake_hidden shows the subtree again.
-@(private)
-canvas_link_frame :: proc "c" (self: NS.id, _: NS.SEL, link: NS.id) {
-	c := (^Apple_Canvas)(objc_handle(self, Canvas_State).extra)
-	if c.redraw_queued {
-		c.redraw_queued = false
-		if canvas_in_hidden((^NS.Object)(self)) {
-			c.hidden_held = true
-		} else {
-			send(nil, (^NS.Object)(self), "setNeedsDisplay")
-			return
-		}
-	}
-	send(nil, (^NS.Object)(link), "setPaused:", NS.BOOL(true))
-}
-
 @(private)
 canvas_in_hidden :: proc "c" (v: ^NS.Object) -> bool {
 	for v := v; v != nil; v = send(^NS.Object, v, "superview") {

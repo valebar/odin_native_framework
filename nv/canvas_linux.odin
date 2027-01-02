@@ -85,8 +85,9 @@ canvas_request_tick :: proc(h: ^Canvas_State) {
 }
 
 @(private)
-canvas_tick :: proc "c" (area: ^GtkWidget, _: rawptr, user: gpointer) -> gboolean {
+canvas_tick :: proc "c" (area: ^GtkWidget, clock: rawptr, user: gpointer) -> gboolean {
 	h := (^Canvas_State)(user)
+	if !canvas_frame_due(h, f64(gdk_frame_clock_get_frame_time(clock)) / 1e6) do return G_SOURCE_CONTINUE
 	c := (^Linux_Canvas)(h.extra)
 	c.tick = 0
 	if c.direct {

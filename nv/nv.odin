@@ -1980,6 +1980,10 @@ Canvas :: struct {
 	// macOS and iOS: a Metal layer under the canvas, for a 3D view: on_draw asks canvas_metal for its frame,
 	// and what it paints with the Painter lies on top. Opaque; ignored elsewhere.
 	metal:      bool,
+	// How many times a second it animates (a canvas_redraw from inside on_draw), evenly spaced: every
+	// n-th of the screen's frames, the n that comes nearest. 0: every one. canvas_set_frame_rate
+	// changes it. Ignored on Windows, the web and macOS 13.
+	frame_rate: f64,
 }
 
 // Where on_scroll's scroll comes from: the pointer's place over the canvas, when the platform
@@ -2016,6 +2020,7 @@ Canvas_Handle :: Handle(Canvas_State)
 	tips:   ^Tip_Canvas,  // the tooltip and cursor areas the last draw recorded, nil until one did
 	cancelled: bool,      // the press got Cancel: its Moves and Up are dropped
 	cursor: Cursor,       // canvas_set_cursor's override, .Default when none
+	frame_seen, frame_last: f64, // s: the screen's last frame, and the last one drawn for (canvas_frame_due)
 }
 
 // Flutter's SystemMouseCursors: basic, click, text, grab, grabbing, resizeColumn, resizeRow, forbidden.
@@ -2072,6 +2077,23 @@ canvas_redraw :: proc(handle: Canvas_Handle, loc := #caller_location) {
 	h, ok := handle_get(handle, "canvas_redraw", loc)
 	if !ok do return
 	g_backend.canvas_redraw(h)
+}
+
+// Canvas.frame_rate, from the next redraw on.
+canvas_set_frame_rate :: proc(handle: Canvas_Handle, rate: f64, loc := #caller_location) {
+	h, ok := handle_get(handle, "canvas_set_frame_rate", loc)
+	if ok do h.canvas.frame_rate = rate
+}
+
+// For the backends, at each of the screen's frames (at `now` seconds) with a redraw waiting: whether it is its turn.
+@(private)
+canvas_frame_due :: proc "contextless" (h: ^Canvas_State, now: f64) -> bool {
+	between := now - h.frame_seen
+	h.frame_seen = now
+	// The next frame would be further off. A clock that went round counts as due.
+	if h.canvas.frame_rate > 0 && between >= 0 && now - h.frame_last + between * 0.45 < 1 / h.canvas.frame_rate do return false
+	h.frame_last = now
+	return true
 }
 
 // Whether its picture goes straight to the compositor (Canvas.direct): asked for, and possible here.

@@ -39,6 +39,7 @@ _canvas_init :: proc(h: ^Canvas_State) {
 		{"mouseEntered:", auto_cast canvas_mouse_moved, "v@:@"},
 		{"mouseExited:", auto_cast canvas_mouse_exited, "v@:@"},
 		{"cursorUpdate:", auto_cast canvas_cursor_update, "v@:@"},
+		{"nvFrame:", auto_cast canvas_link_frame, "v@:@"},
 	})
 	obj := objc_alloc_with_handle(cls, h)
 	view := objc_own(send(^AK.View, (^AK.View)(obj), "initWithFrame:", NS.Rect{{0, 0}, {400, 300}}))

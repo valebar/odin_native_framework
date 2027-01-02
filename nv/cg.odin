@@ -9,6 +9,7 @@ package nv
 // NSFont and UIFont). The image decode (ImageIO → CGImage), draw_image and the download helpers
 // are shared the same way.
 
+import "base:intrinsics"
 import "base:runtime"
 import "core:hash"
 import "core:math"
@@ -425,7 +426,8 @@ _stroke_arc :: proc(p: ^Painter, cx, cy, radius, start, sweep: f64, color: Color
 	redraw_queued: bool,       // canvas_redraw was called while drawing
 	pending:       ^Apple_Canvas_Redraw, // macOS: the main-queue hop in flight, nil when none
 	metal:         ^Metal_Canvas,        // Canvas.metal's Metal_Canvas, nil without
-	link:          ^NS.Object,           // iOS: the CADisplayLink (canvas_link_resume), nil until needed
+	link:          ^NS.Object,           // the CADisplayLink (canvas_link_resume; macOS: for Canvas.frame_rate), nil until needed
+	link_rate:     f64,                  // the Canvas.frame_rate it runs at
 	touch:         ^NS.Object,           // iOS: the touch on_pointer follows (a pinch's second is the recognizer's)
 	hidden_held:   bool,                 // iOS: a redraw held while the canvas is in a hidden subtree (canvas_wake_hidden)
 	focus_wanted:  bool,                 // canvas_focus before the view was in a window: on the move into one
@@ -535,6 +537,7 @@ apple_canvas_flush_redraw :: proc(h: ^Canvas_State) {
 	when IS_IOS {
 		canvas_link_resume(h)
 	} else {
+		if h.canvas.frame_rate > 0 && canvas_link_resume(h) do return
 		c.redraw_queued = false
 		if c.pending != nil do return
 		t := new(Apple_Canvas_Redraw, nv_heap())
@@ -542,6 +545,54 @@ apple_canvas_flush_redraw :: proc(h: ^Canvas_State) {
 		c.pending = t
 		dispatch_async_f(&_dispatch_main_q, t, apple_canvas_redraw_main)
 	}
+}
+
+CA_Frame_Rate_Range :: struct { minimum, maximum, preferred: f32 }
+
+// A redraw asked for inside on_draw waits for a frame of a CADisplayLink (nvFrame:), which on iOS also
+// asks a ProMotion display for 120 Hz (UIKit alone commits at 60). The run loop owns the link until
+// apple_canvas_dispose invalidates it. False before macOS 14, whose views have none.
+@(private)
+canvas_link_resume :: proc "c" (h: ^Canvas_State) -> bool {
+	c := (^Apple_Canvas)(h.extra)
+	if c.link == nil {
+		view, frame := (^NS.Object)(h.view), intrinsics.objc_find_selector("nvFrame:")
+		when IS_IOS {
+			c.link = send(^NS.Object, CA_Display_Link, "displayLinkWithTarget:selector:", view, frame)
+		} else {
+			if !send(NS.BOOL, view, "respondsToSelector:", intrinsics.objc_find_selector("displayLinkWithTarget:selector:")) do return false
+			c.link = send(^NS.Object, view, "displayLinkWithTarget:selector:", view, frame)
+		}
+		send(nil, c.link, "addToRunLoop:forMode:", send(^NS.Object, NS.RunLoop, "mainRunLoop"), NS.RunLoopCommonModes)
+		c.link_rate = -1
+	}
+	if c.link_rate != h.canvas.frame_rate {
+		c.link_rate = h.canvas.frame_rate
+		rate := f32(c.link_rate)
+		send(nil, c.link, "setPreferredFrameRateRange:", rate > 0 ? CA_Frame_Rate_Range{rate, rate, rate} : {80, 120, 120})
+	}
+	send(nil, c.link, "setPaused:", NS.BOOL(false))
+	return true
+}
+
+// The link's nvFrame:. Pauses on the first frame with nothing to redraw (also a canvas that is no longer
+// displayed). UIKit still draws a canvas under a hidden view, so an animation there (a spinner) would run
+// on unseen: its redraw is held until canvas_wake_hidden shows the subtree again.
+@(private)
+canvas_link_frame :: proc "c" (self: NS.id, _: NS.SEL, link: NS.id) {
+	h := objc_handle(self, Canvas_State)
+	c := (^Apple_Canvas)(h.extra)
+	if c.redraw_queued {
+		if !canvas_frame_due(h, send(f64, (^NS.Object)(link), "timestamp")) do return
+		c.redraw_queued = false
+		when IS_IOS do c.hidden_held = canvas_in_hidden((^NS.Object)(self))
+		if !c.hidden_held {
+			context = h.ctx
+			_canvas_redraw(h)
+			return
+		}
+	}
+	send(nil, (^NS.Object)(link), "setPaused:", NS.BOOL(true))
 }
 
 @(private)

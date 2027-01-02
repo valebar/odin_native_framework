@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.view.Choreographer;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -14,13 +15,16 @@ import android.view.View;
 // Odin. `handle` is a ^Canvas_State. With `keys` (on_key) it is focusable, takes the focus on a
 // touch or focus(), and hands its keys to Odin; the ones Odin leaves go on as usual. A `passive`
 // one (no pointer, scroll, pinch or key) takes no touch: the view under it gets it.
-public final class NvCanvasView extends View {
+public final class NvCanvasView extends View implements Choreographer.FrameCallback {
     private final long handle;
     private final boolean keys, passive;
     private boolean focusWanted; // focus() before it was attached
     private final ScaleGestureDetector pinch;
     private float span0, spanY0; // the pinch's spans when it began
     private double angle = Double.NaN, lastAngle, turn; // the first two pointers' angle; the pinch's turn (degrees)
+    private float rate; // Canvas.frame_rate
+    private boolean drawing, waiting; // inside onDraw; for doFrame
+    private long seen, last; // ns: the screen's last frame, and the last one drawn for
 
     public NvCanvasView(Context context, long handle, boolean keys, boolean passive) {
         super(context);
@@ -54,7 +58,37 @@ public final class NvCanvasView extends View {
         pinch.setQuickScaleEnabled(false); // a double tap stays the app's
     }
 
-    @Override protected void onDraw(Canvas c) { nativeOnDraw(handle, c, getWidth(), getHeight()); }
+    @Override
+    protected void onDraw(Canvas c) {
+        drawing = true;
+        nativeOnDraw(handle, c, getWidth(), getHeight());
+        drawing = false;
+    }
+
+    // At the screen's next frame; asked for inside onDraw, when it is its turn by `wanted` a second (0: always).
+    void redraw(float wanted) {
+        rate = wanted;
+        if (!drawing || rate <= 0) {
+            invalidate();
+        } else if (!waiting) {
+            waiting = true;
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+    }
+
+    // As nv.odin's canvas_frame_due.
+    @Override
+    public void doFrame(long now) {
+        long between = now - seen;
+        seen = now;
+        if (rate > 0 && now - last + between * 0.45 < 1e9 / rate) {
+            Choreographer.getInstance().postFrameCallback(this);
+            return;
+        }
+        last = now;
+        waiting = false;
+        invalidate();
+    }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
