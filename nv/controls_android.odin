@@ -76,6 +76,8 @@ _select_init :: proc(h: ^Select_State) {
 	l := controls_listener(env, h)
 	adapter_view_set_on_item_selected_listener(env, sp, l)
 	h.root = View(android_own_ref(env, sp))
+	// The Spinner posts its selection: it may come after the scope died.
+	scope_on_dispose(proc(data: rawptr) { adapter_view_set_on_item_selected_listener(g_android.env, jobject(data), nil) }, rawptr(h.root))
 	h.control = rawptr(h.root)
 	h.target = rawptr(android_own_ref(env, adapter))
 	jni_delete_local_ref(env, adapter)

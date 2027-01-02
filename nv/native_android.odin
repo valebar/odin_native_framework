@@ -10,9 +10,6 @@ _native_init :: proc(h: ^Native_State) {
 	env := g_android.env
 	v := jobject(h.native.view)
 	// A view kept from a page or Scroll build that went is still in its old holder: addView would throw.
-	if parent := view_get_parent(env, v); parent != nil {
-		view_group_remove_view(env, parent, v)
-		jni_delete_local_ref(env, parent)
-	}
+	android_remove_from_parent(env, v)
 	h.root = View(android_own_ref(env, v))
 }

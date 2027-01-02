@@ -68,11 +68,7 @@ _dialog_close :: proc(h: ^Dialog_State) {
 	if h.card != nil do nv_input_listener_blur(env, jobject(h.card)) // a field's keyboard goes with it
 	for v in ([]rawptr{h.card, h.scrim}) {
 		if v == nil do continue
-		parent := view_get_parent(env, jobject(v)) // the decor view, a ViewGroup
-		if parent != nil {
-			view_group_remove_view(env, parent, jobject(v))
-			jni_delete_local_ref(env, parent)
-		}
+		android_remove_from_parent(env, jobject(v)) // the decor view
 		jni_delete_global_ref(env, jobject(v))
 	}
 	scope_retire(h.scope) // the body's global refs

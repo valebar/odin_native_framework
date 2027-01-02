@@ -111,7 +111,9 @@ jni_on_create :: proc "c" (env: JNI_Env, _: jclass, activity: jobject) {
 	g_android.env = env
 	if g_android.activity != nil do jni_delete_global_ref(env, g_android.activity)
 	g_android.activity = jni_new_global_ref(env, activity)
-	if g_android.title_view != nil { // the old Activity's
+	if g_android.title_view != nil { // the old Activity's; its bar views leave it as the page does below
+		view_group_remove_all_views(env, g_android.bar_leading)
+		view_group_remove_all_views(env, g_android.bar_trailing)
 		jni_delete_global_ref(env, g_android.title_view)
 		jni_delete_global_ref(env, g_android.bar_leading)
 		jni_delete_global_ref(env, g_android.bar_trailing)
@@ -141,6 +143,8 @@ jni_on_create :: proc "c" (env: JNI_Env, _: jclass, activity: jobject) {
 		set_content()
 		return
 	}
+	// The old Activity may still be on the screen: its views, whose scopes go now, must not draw again.
+	if host := jobject(g_nav[len(g_nav) - 1].native); host != nil do android_remove_from_parent(env, host)
 	nav_relaunch_root()
 	set_content()
 }
@@ -238,6 +242,14 @@ android_own_ref :: proc(env: JNI_Env, obj: jobject) -> jobject {
 	ref := jni_new_global_ref(env, obj)
 	scope_on_dispose(android_release_ref, rawptr(ref))
 	return ref
+}
+
+@(private)
+android_remove_from_parent :: proc(env: JNI_Env, v: jobject) {
+	parent := view_get_parent(env, v)
+	if parent == nil do return
+	view_group_remove_view(env, parent, v)
+	jni_delete_local_ref(env, parent)
 }
 
 @(private)

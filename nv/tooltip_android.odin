@@ -14,10 +14,7 @@ _canvas_tooltip :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {}
 _tip_bubble :: proc(h: ^Canvas_State, text: string, rect: [4]f64) {
 	env := g_android.env
 	if g_tip_bubble != nil {
-		if parent := view_get_parent(env, g_tip_bubble); parent != nil {
-			view_group_remove_view(env, parent, g_tip_bubble)
-			jni_delete_local_ref(env, parent)
-		}
+		android_remove_from_parent(env, g_tip_bubble)
 		jni_delete_global_ref(env, g_tip_bubble)
 		g_tip_bubble = nil
 	}
