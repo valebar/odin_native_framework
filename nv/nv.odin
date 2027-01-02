@@ -1980,6 +1980,10 @@ Canvas :: struct {
 	// macOS and iOS: a Metal layer under the canvas, for a 3D view: on_draw asks canvas_metal for its frame,
 	// and what it paints with the Painter lies on top. Opaque; ignored elsewhere.
 	metal:      bool,
+	// Android: an OpenGL ES 3 surface under the canvas, for a 3D view. Its context is current during
+	// on_draw (vendor:OpenGL loaded), or none while there is no surface; what on_draw paints with the
+	// Painter lies on top. Opaque; ignored elsewhere.
+	gles:       bool,
 	// How many times a second it animates (a canvas_redraw from inside on_draw), evenly spaced: every
 	// n-th of the screen's frames, the n that comes nearest. 0: every one. canvas_set_frame_rate
 	// changes it. Ignored on Windows, the web and macOS 13.

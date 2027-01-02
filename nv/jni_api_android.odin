@@ -72,6 +72,7 @@ jc_nv_click_listener := Jni_Class{name = "nv/NvClickListener"}
 jc_nv_input_listener := Jni_Class{name = "nv/NvInputListener"}
 jc_nv_list_adapter := Jni_Class{name = "nv/NvListAdapter"}
 jc_nv_canvas_view := Jni_Class{name = "nv/NvCanvasView"}
+jc_nv_gles_view := Jni_Class{name = "nv/NvGlesView"}
 jc_nv_dialog := Jni_Class{name = "nv/NvDialog"}
 jc_nv_holder_view := Jni_Class{name = "nv/NvHolderView"}
 jc_nv_scroll_view := Jni_Class{name = "nv/NvScrollView"}
@@ -1385,6 +1386,30 @@ nv_canvas_view_stroke_polyline :: proc "contextless" (env: JNI_Env, c: jobject, 
 jm_nv_canvas_view_fill_polygon := Jni_Method{cls = &jc_nv_canvas_view, name = "fillPolygon", sig = "(Landroid/graphics/Canvas;[FILandroid/graphics/Paint;)V", static = true}
 nv_canvas_view_fill_polygon :: proc "contextless" (env: JNI_Env, c: jobject, pts: jobject, n: int, paint: jobject) {
 	jni_call_void(env, nil, &jm_nv_canvas_view_fill_polygon, jv_obj(c), jv_obj(pts), jv_int(n), jv_obj(paint))
+}
+
+// nv.NvGlesView.<init>(android.content.Context, android.view.View)
+jm_nv_gles_view_new := Jni_Method{cls = &jc_nv_gles_view, name = "<init>", sig = "(Landroid/content/Context;Landroid/view/View;)V"}
+nv_gles_view_new :: proc "contextless" (env: JNI_Env, ctx: jobject, canvas: jobject) -> jobject {
+	return jni_new_object(env, &jm_nv_gles_view_new, jv_obj(ctx), jv_obj(canvas))
+}
+
+// nv.NvGlesView.begin()
+jm_nv_gles_view_begin := Jni_Method{cls = &jc_nv_gles_view, name = "begin", sig = "()Z"}
+nv_gles_view_begin :: proc "contextless" (env: JNI_Env, self: jobject) -> bool {
+	return jni_call_bool(env, self, &jm_nv_gles_view_begin)
+}
+
+// nv.NvGlesView.end()
+jm_nv_gles_view_end := Jni_Method{cls = &jc_nv_gles_view, name = "end", sig = "()V"}
+nv_gles_view_end :: proc "contextless" (env: JNI_Env, self: jobject) {
+	jni_call_void(env, self, &jm_nv_gles_view_end)
+}
+
+// nv.NvGlesView.release()
+jm_nv_gles_view_release := Jni_Method{cls = &jc_nv_gles_view, name = "release", sig = "()V"}
+nv_gles_view_release :: proc "contextless" (env: JNI_Env, self: jobject) {
+	jni_call_void(env, self, &jm_nv_gles_view_release)
 }
 
 // static nv.NvInputListener.focus(android.widget.EditText, boolean)

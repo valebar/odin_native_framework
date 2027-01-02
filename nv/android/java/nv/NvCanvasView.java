@@ -22,7 +22,7 @@ public final class NvCanvasView extends View implements Choreographer.FrameCallb
     private final ScaleGestureDetector pinch;
     private float span0, spanY0; // the pinch's spans when it began
     private double angle = Double.NaN, lastAngle, turn; // the first two pointers' angle; the pinch's turn (degrees)
-    private float rate; // Canvas.frame_rate
+    float rate; // Canvas.frame_rate
     private boolean drawing, waiting; // inside onDraw; for doFrame
     private long seen, last; // ns: the screen's last frame, and the last one drawn for
 
@@ -67,7 +67,10 @@ public final class NvCanvasView extends View implements Choreographer.FrameCallb
 
     // At the screen's next frame; asked for inside onDraw, when it is its turn by `wanted` a second (0: always).
     void redraw(float wanted) {
-        rate = wanted;
+        if (wanted != rate) {
+            rate = wanted;
+            if (getParent() instanceof NvGlesView) ((NvGlesView) getParent()).askRate();
+        }
         if (!drawing || rate <= 0) {
             invalidate();
         } else if (!waiting) {

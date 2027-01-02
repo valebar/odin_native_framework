@@ -3,6 +3,8 @@
 package nv
 
 import "core:math"
+import gl "vendor:OpenGL"
+import "vendor:egl"
 
 // Android canvas backend: nv.NvCanvasView (Java shim) forwards onDraw, touches and a mouse's wheel. Drawing goes
 // through android.graphics.Canvas, scaled by the display density so units are dp. Two
@@ -53,6 +55,12 @@ _canvas_init :: proc(h: ^Canvas_State) {
 	h.extra = c
 	rect := rect_f_new(env, 0, 0, 0, 0)
 	c.rect = android_own_ref(env, rect)
+	if h.canvas.gles {
+		under := nv_gles_view_new(env, g_android.activity, v)
+		h.root = View(android_own_ref(env, under))
+		scope_on_dispose(proc(data: rawptr) { nv_gles_view_release(g_android.env, jobject(data)) }, rawptr(h.root))
+		jni_delete_local_ref(env, under)
+	}
 	jni_delete_local_ref(env, rect)
 	jni_delete_local_ref(env, style)
 	jni_delete_local_ref(env, stroke)
@@ -218,11 +226,16 @@ jni_canvas_on_draw :: proc "c" (env: JNI_Env, _: jclass, handle: jlong, canvas: 
 	h := (^Canvas_State)(uintptr(handle))
 	context = h.ctx
 	g_android.env = env
+	callback_enter() // keeps h alive when on_draw pops its page
+	defer callback_exit()
 	c := (^Android_Canvas)(h.extra)
 	c.color_ok, c.width_ok, c.text_ok = {}, false, false // forget the Paints' state every frame
 	d := android_density()
 	canvas_scale(env, canvas, f32(d), f32(d))
+	gles := h.canvas.gles && nv_gles_view_begin(env, jobject(h.root))
+	if gles && gl.loaded_gles_up_to == {} do gl.load_gles_up_to(3, 0, egl.gl_set_proc_address)
 	canvas_draw_notify(h, rawptr(canvas), f64(width) / d, f64(height) / d)
+	if gles do nv_gles_view_end(env, jobject(h.root))
 }
 
 // KeyEvent's META_SHIFT_ON, META_ALT_ON, META_CTRL_ON, META_META_ON.
